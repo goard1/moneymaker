@@ -98,6 +98,10 @@
         <button id="btnReplay" class="px-3 py-1.5 rounded-lg font-medium border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] transition-colors">
           리플레이 ▶
         </button>
+
+        <button id="btnStreet" class="px-3 py-1.5 rounded-lg font-semibold border border-[var(--warning)] text-[var(--warning)] bg-[var(--background)] hover:opacity-90 transition-all" title="스트릿TV 이평선·추세·양방헷지 관점 표기">
+          🔥 스트릿 관점
+        </button>
       </div>
 
       <!-- Right: Overlays & Zoom -->
@@ -153,6 +157,36 @@
       <div class="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-[var(--muted-foreground)]">
         <span>드래그: 좌우 이동 · 휠/핀치: 확대·축소 · 더블클릭: 최신 캔들로 복귀</span>
         <span id="replayStatus"></span>
+      </div>
+    </div>
+
+    <!-- StreetTV Strategy Mode Panel (toggled by #btnStreet) -->
+    <div id="streetPanel" class="hidden bg-[var(--card)] border border-[var(--warning)] rounded-xl p-3 sm:p-4 space-y-2.5 text-xs">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border)]">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="font-semibold text-sm text-[var(--warning)]">🔥 스트릿TV 매매법 관점 (이평선 · 추세 · 양방헷지)</span>
+          <span id="streetBiasBadge" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-[var(--background)] border border-[var(--border)]">-</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-3 font-mono tabular-nums text-[var(--muted-foreground)]">
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-0.5 bg-[#f59e0b] inline-block"></span>EMA20</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-0.5 bg-[#06b6d4] inline-block"></span>EMA50</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-0.5 bg-[#a855f7] inline-block"></span>EMA200</span>
+          <span>무효화(손절) 기준: <strong id="streetInvalidation" class="text-[var(--foreground)]">-</strong></span>
+        </div>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+        <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-2.5 space-y-0.5">
+          <div class="text-[var(--muted-foreground)]">이평선 배열 & 생명선</div>
+          <div id="streetMaStatus" class="font-semibold text-[var(--foreground)]">-</div>
+        </div>
+        <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-2.5 space-y-0.5">
+          <div class="text-[var(--muted-foreground)]">진입 / 헷지 근거</div>
+          <div id="streetReason" class="font-medium text-[var(--foreground)]">-</div>
+        </div>
+        <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-2.5 space-y-0.5">
+          <div class="text-[var(--muted-foreground)]">리스크 주의 (고배율·물타기 경고)</div>
+          <div id="streetRiskNote" class="font-medium text-[var(--warning)]">-</div>
+        </div>
       </div>
     </div>
 
@@ -250,6 +284,7 @@ const state = {
   replayTimer: null,
   replayIdx: 0,
   botState: null,
+  streetMode: false,
 };
 
 function parseSeed(sym, tf) {
@@ -443,6 +478,169 @@ function analyzeStructure(candles) {
   return { atr, highs, lows, sup, res, boxLow, boxHigh, boxPos, supBroken, resBroken, nearSup, nearRes };
 }
 
+function analyzeStreetMode(candles, struct, ema20, ema50, ema200, volSma) {
+  const n = candles.length;
+  if (n < 25) return null;
+
+  const markers = [];
+  let lastMarkIdx = -10;
+  let lastBias = "";
+
+  for (let i = 20; i < n; i++) {
+    const c = candles[i];
+    const prev = candles[i - 1];
+    const e20 = ema20[i];
+    const pe20 = ema20[i - 1];
+    const e50 = ema50[i];
+    const pe50 = ema50[i - 1];
+    const e200 = ema200[i];
+    if (e20 == null || pe20 == null) continue;
+
+    const volSpike = volSma[i] ? (c.v || 0) > volSma[i] * 1.15 : false;
+    const crossUp20 = prev.c <= pe20 && c.c > e20;
+    const crossDn20 = prev.c >= pe20 && c.c < e20;
+    const bullAlign = e50 != null ? (c.c > e20 && e20 > e50) : (c.c > e20);
+    const bearAlign = e50 != null ? (c.c < e20 && e20 < e50) : (c.c < e20);
+    const goldenCross = e50 != null && pe50 != null && pe20 <= pe50 && e20 > e50;
+    const deadCross = e50 != null && pe50 != null && pe20 >= pe50 && e20 < e50;
+
+    if (i - lastMarkIdx < 6) continue;
+
+    let type = null;
+    let label = "";
+    if (goldenCross || (crossUp20 && (e50 == null || c.c > e50 || volSpike))) {
+      if (lastBias !== "LONG") {
+        type = "LONG";
+        label = goldenCross ? "▲ 롱(골든)" : "▲ 롱";
+      }
+    } else if (deadCross || (crossDn20 && (e50 == null || c.c < e50 || volSpike))) {
+      if (lastBias !== "SHORT") {
+        type = "SHORT";
+        label = deadCross ? "▼ 숏(데드)" : "▼ 숏";
+      }
+    } else if (e50 != null && e20 > e50 && crossDn20 && lastBias !== "HEDGE") {
+      type = "HEDGE";
+      label = "◆ 헷지(숏)";
+    } else if (e50 != null && e20 < e50 && crossUp20 && lastBias !== "HEDGE") {
+      type = "HEDGE";
+      label = "◆ 헷지(롱)";
+    }
+
+    if (type) {
+      markers.push({ idx: i, type, label, price: type === "LONG" ? c.l : c.h });
+      lastMarkIdx = i;
+      lastBias = type;
+    }
+  }
+
+  // Current bar verdict combining Moving Averages + Diagonal Trendlines + Range Box
+  const idx = n - 1;
+  const last = candles[idx];
+  const e20 = ema20[idx];
+  const e50 = ema50[idx];
+  const e200 = ema200[idx];
+  const atr = struct ? struct.atr : computeATR(candles, 14);
+
+  let score = 0; // + bullish, - bearish
+  const reasons = [];
+
+  if (e20 != null) {
+    if (last.c > e20) { score += 25; reasons.push("EMA20(생명선) 상회"); }
+    else { score -= 25; reasons.push("EMA20(생명선) 이탈"); }
+  }
+  if (e20 != null && e50 != null) {
+    if (e20 > e50 && last.c > e50) { score += 25; reasons.push("단·중기 정배열"); }
+    else if (e20 < e50 && last.c < e50) { score -= 25; reasons.push("단·중기 역배열"); }
+    else { reasons.push("EMA20/50 혼조(추세 전환 경계)"); }
+  }
+  if (e200 != null) {
+    if (last.c > e200) score += 15;
+    else score -= 15;
+  }
+
+  if (struct) {
+    if (struct.resBroken) { score += 25; reasons.push("저항 빗각 상향 돌파"); }
+    if (struct.supBroken) { score -= 25; reasons.push("지지 빗각 하향 이탈"); }
+    if (struct.nearSup && !struct.supBroken) { score += 10; reasons.push("지지 빗각/박스 하단 지지 테스트"); }
+    if (struct.nearRes && !struct.resBroken) { score -= 10; reasons.push("저항 빗각/박스 상단 저항 구간"); }
+  }
+
+  const volOk = volSma[idx] ? (last.v || 0) >= volSma[idx] : false;
+  if (volOk) reasons.push("거래량 평균 이상 동반");
+
+  let bias = "WAIT";
+  let biasText = "관망 / 방향 탐색";
+  let invalidationPrice = e20 || last.c;
+  let riskNote = "이평선 수렴 구간 — 추세 확정 전 고배율 추격 진입 자제";
+
+  const isConflict = e20 != null && e50 != null && ((e20 > e50 && last.c < e20) || (e20 < e50 && last.c > e20));
+
+  if (score >= 35 && !isConflict) {
+    bias = "LONG";
+    biasText = `LONG 타점 우위 (${Math.min(95, 50 + Math.round(score * 0.5))}%)`;
+    invalidationPrice = Math.min(e20 || last.c, struct?.sup?.projected || last.c) - 0.35 * atr;
+    riskNote = "생명선(EMA20) 이탈 시 물타기·무한 버티기 금지, 지정 손절가 준수";
+  } else if (score <= -35 && !isConflict) {
+    bias = "SHORT";
+    biasText = `SHORT 타점 우위 (${Math.min(95, 50 + Math.round(Math.abs(score) * 0.5))}%)`;
+    invalidationPrice = Math.max(e20 || last.c, struct?.res?.projected || last.c) + 0.35 * atr;
+    riskNote = "역배열·지지 이탈 구간 — 급반등 숏스퀴즈 대비 손절가(EMA20 상단) 필수";
+  } else if (isConflict || (struct && (struct.supBroken || struct.resBroken))) {
+    bias = "HEDGE";
+    biasText = "양방 헷지 / 추세 전환 경계";
+    invalidationPrice = e50 || e20 || last.c;
+    riskNote = "변동성 휩쏘 시 롱·숏 양쪽 연쇄 손절 위험 — 레버리지 축소 권장";
+  }
+
+  let maStatus = "-";
+  if (e20 != null && e50 != null) {
+    if (last.c > e20 && e20 > e50) maStatus = e200 != null && e50 > e200 ? "완전 정배열 (상승 추세)" : "단기 정배열 (매수 우위)";
+    else if (last.c < e20 && e20 < e50) maStatus = e200 != null && e50 < e200 ? "완전 역배열 (하락 추세)" : "단기 역배열 (매도 우위)";
+    else maStatus = "이평선 혼조 / 크로스 진행";
+  }
+
+  return {
+    markers,
+    bias,
+    biasText,
+    maStatus,
+    reason: reasons.slice(0, 3).join(" · ") || "추세 확인 중",
+    invalidationPrice,
+    riskNote,
+  };
+}
+
+function updateStreetPanel(street) {
+  const panel = document.getElementById("streetPanel");
+  if (!panel) return;
+  if (!state.streetMode || !street) {
+    panel.classList.add("hidden");
+    return;
+  }
+  panel.classList.remove("hidden");
+
+  const badge = document.getElementById("streetBiasBadge");
+  badge.textContent = street.biasText;
+  if (street.bias === "LONG") {
+    badge.style.color = "var(--success)";
+    badge.style.borderColor = "var(--success)";
+  } else if (street.bias === "SHORT") {
+    badge.style.color = "var(--error)";
+    badge.style.borderColor = "var(--error)";
+  } else if (street.bias === "HEDGE") {
+    badge.style.color = "var(--warning)";
+    badge.style.borderColor = "var(--warning)";
+  } else {
+    badge.style.color = "var(--muted-foreground)";
+    badge.style.borderColor = "var(--border)";
+  }
+
+  document.getElementById("streetInvalidation").textContent = `$${fmtPrice(street.invalidationPrice, state.symbol)}`;
+  document.getElementById("streetMaStatus").textContent = street.maStatus;
+  document.getElementById("streetReason").textContent = street.reason;
+  document.getElementById("streetRiskNote").textContent = street.riskNote;
+}
+
 function setStatus(mode, text) {
   const dot = document.getElementById("statusDot");
   const txt = document.getElementById("statusText");
@@ -550,8 +748,12 @@ function draw() {
   updateHeaderAndDiagnostics(struct);
   updateBotPanel();
   const ema20 = computeEMA(candles, 20);
+  const ema50 = state.streetMode ? computeEMA(candles, 50) : [];
+  const ema200 = state.streetMode ? computeEMA(candles, 200) : [];
   const showVol = document.getElementById("chkVol")?.checked ?? true;
-  const volSma = showVol ? computeVolumeSMA(candles, 20) : [];
+  const volSma = (showVol || state.streetMode) ? computeVolumeSMA(candles, 20) : [];
+  const street = state.streetMode ? analyzeStreetMode(candles, struct, ema20, ema50, ema200, volSma) : null;
+  updateStreetPanel(street);
 
   const padL = 10, padR = 72, padT = 18, padB = 26;
   const plotW = Math.max(100, W - padL - padR);
@@ -663,19 +865,27 @@ function draw() {
     ctx.setLineDash([]);
   }
 
-  // EMA 20 Overlay
-  if (document.getElementById("chkEma").checked) {
-    ctx.strokeStyle = colors.warn;
-    ctx.lineWidth = 1.5;
+  // EMA Overlays (EMA 20 + StreetTV EMA 50/200)
+  const drawEmaLine = (arr, stroke, width = 1.5) => {
+    if (!arr || !arr.length) return;
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = width;
     ctx.beginPath();
     let started = false;
     for (let i = Math.max(0, startBar); i <= endBar; i++) {
-      if (ema20[i] == null) continue;
-      const x = xOf(i), y = yOf(ema20[i]);
+      if (arr[i] == null) continue;
+      const x = xOf(i), y = yOf(arr[i]);
       if (!started) { ctx.moveTo(x, y); started = true; }
       else ctx.lineTo(x, y);
     }
     ctx.stroke();
+  };
+  if (document.getElementById("chkEma").checked || state.streetMode) {
+    drawEmaLine(ema20, colors.warn, 1.5);
+  }
+  if (state.streetMode) {
+    drawEmaLine(ema50, "#06b6d4", 1.7);
+    drawEmaLine(ema200, "#a855f7", 1.7);
   }
 
   // Candlesticks
@@ -820,6 +1030,69 @@ function draw() {
       const marker = isClose ? `✕TP` : (isLong ? `▲L${tr.layer || 1}` : `▼S${tr.layer || 1}`);
       ctx.fillText(marker, x, isLong ? y + 6 : y - 6);
     }
+  }
+
+  // StreetTV Strategy Markers, Invalidation Line & HUD Badge
+  if (state.streetMode && street) {
+    // 1. Invalidation / Stop-Loss reference line
+    if (street.invalidationPrice && Number.isFinite(street.invalidationPrice)) {
+      const sy = yOf(street.invalidationPrice);
+      if (sy >= padT && sy <= padT + plotH) {
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = "#f59e0b";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(padL, sy);
+        ctx.lineTo(padL + plotW, sy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        const slLabel = `🔥 손절기준 ${fmtPrice(street.invalidationPrice, state.symbol)}`;
+        ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
+        const slW = ctx.measureText(slLabel).width + 10;
+        ctx.fillStyle = "rgba(245,158,11,0.9)";
+        ctx.fillRect(padL + plotW - slW - 6, sy - 9, slW, 18);
+        ctx.fillStyle = "#111827";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText(slLabel, padL + plotW - slW - 1, sy);
+      }
+    }
+
+    // 2. Historical & current StreetTV Long/Short/Hedge markers
+    ctx.font = "bold 11px sans-serif";
+    ctx.textAlign = "center";
+    for (const m of street.markers) {
+      if (m.idx < startBar || m.idx > endBar) continue;
+      const mx = xOf(m.idx);
+      const isLong = m.type === "LONG";
+      const isShort = m.type === "SHORT";
+      const bg = isLong ? colors.up : (isShort ? colors.down : colors.warn);
+      const my = isLong ? yOf(m.price) + 14 : yOf(m.price) - 14;
+      if (my < padT + 10 || my > padT + plotH - 10) continue;
+
+      const tw = ctx.measureText(m.label).width + 8;
+      ctx.fillStyle = bg;
+      ctx.fillRect(mx - tw / 2, my - 8, tw, 16);
+      ctx.fillStyle = isLong || isShort ? "#ffffff" : "#111827";
+      ctx.textBaseline = "middle";
+      ctx.fillText(m.label, mx, my);
+    }
+
+    // 3. Top-left HUD badge on canvas
+    const hudColor = street.bias === "LONG" ? colors.up : street.bias === "SHORT" ? colors.down : street.bias === "HEDGE" ? colors.warn : colors.muted;
+    const hudText = `🔥 스트릿 관점: ${street.biasText}`;
+    ctx.font = "bold 12px sans-serif";
+    const hudW = ctx.measureText(hudText).width + 16;
+    ctx.fillStyle = "rgba(11, 15, 23, 0.85)";
+    ctx.fillRect(padL + 8, padT + 8, hudW, 24);
+    ctx.strokeStyle = hudColor;
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(padL + 8, padT + 8, hudW, 24);
+    ctx.fillStyle = hudColor;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(hudText, padL + 16, padT + 20);
   }
 
   // Crosshair (Price Pane)
@@ -1090,6 +1363,11 @@ function syncActiveButtons() {
     btn.style.backgroundColor = active ? "var(--primary)" : "transparent";
     btn.style.color = active ? "var(--primary-foreground)" : "var(--muted-foreground)";
   });
+  const streetBtn = document.getElementById("btnStreet");
+  if (streetBtn) {
+    streetBtn.style.backgroundColor = state.streetMode ? "var(--warning)" : "var(--background)";
+    streetBtn.style.color = state.streetMode ? "#111827" : "var(--warning)";
+  }
 }
 
 document.querySelectorAll(".sym-btn").forEach(btn => {
@@ -1194,6 +1472,11 @@ async function fetchBotState() {
 
 document.getElementById("btnLive").addEventListener("click", connectLive);
 document.getElementById("btnReplay").addEventListener("click", toggleReplay);
+document.getElementById("btnStreet").addEventListener("click", () => {
+  state.streetMode = !state.streetMode;
+  syncActiveButtons();
+  draw();
+});
 ["chkTrendlines", "chkBox", "chkPivots", "chkEma", "chkVol"].forEach(id => {
   document.getElementById(id).addEventListener("change", draw);
 });
