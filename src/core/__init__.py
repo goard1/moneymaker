@@ -8,6 +8,7 @@ from src.core.indicators import (
     compute_rsi,
     compute_snapshot,
     compute_volume_sma,
+    is_macro_bull_4h,
 )
 from src.core.risk import RiskManager
 from src.core.strategy import AdaptiveHedgeMartingaleStrategy
@@ -22,4 +23,5 @@ __all__ = [
     "compute_rsi",
     "compute_snapshot",
     "compute_volume_sma",
+    "is_macro_bull_4h",
 ]

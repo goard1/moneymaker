@@ -178,6 +178,18 @@ def _regime_at_1h_index(tf_1h: _PrecomputedTF, idx: int, params: StrategyParams)
     return MarketRegime.RANGE
 
 
+def _is_macro_bull_4h_index(tf_4h: _PrecomputedTF, idx: int, params: StrategyParams) -> bool:
+    """Equivalent to is_macro_bull_4h(candles_4h[:idx+1], params) in O(1)."""
+    min_required = max(params.ema_fast, params.ema_slow)
+    if idx < 0 or idx + 1 < min_required:
+        return False
+    ef = float(tf_4h.ema_fast[idx])
+    es = float(tf_4h.ema_slow[idx])
+    if not (np.isfinite(ef) and np.isfinite(es)) or es <= 0.0:
+        return False
+    return tf_4h.candles[idx].close > es and ef > es * 1.005
+
+
 def _tf_summary_entry(
     tf: _PrecomputedTF,
     idx: int,
@@ -821,6 +833,9 @@ class HedgeBacktestEngine:
 
                     pos = positions[sym]
                     recent_5m = tf_5m[sym].candles[c5_idx : c5_idx + 1]
+                    macro_bull_4h = _is_macro_bull_4h_index(
+                        tf_4h[sym], idx_4h[sym], self.config.strategy
+                    )
                     for leg in (pos.long_leg, pos.short_leg):
                         u_pnl_now = total_unrealized_pnl()
                         equity_now = cash + u_pnl_now
@@ -834,6 +849,7 @@ class HedgeBacktestEngine:
                             snap_5m=snap_5m,
                             prev_snap_5m=prev_snap_5m,
                             allocated_equity=allocated_eq,
+                            macro_bull_4h=macro_bull_4h,
                         )
                         if intent is None:
                             continue

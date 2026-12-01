@@ -13,6 +13,7 @@ from src.core.indicators import (
     compute_rsi,
     compute_snapshot,
     compute_volume_sma,
+    is_macro_bull_4h,
 )
 from src.core.risk import RiskManager
 from src.core.strategy import AdaptiveHedgeMartingaleStrategy
@@ -829,4 +830,36 @@ def test_block_countertrend_dca_and_maker_fixed_tp(config: AppConfig) -> None:
     assert tp_intent.action == OrderAction.CLOSE_TP
     assert tp_intent.is_maker is True
     assert tp_intent.limit_price == 50250.0
+
+
+def test_macro_bull_4h_and_disable_short(config: AppConfig) -> None:
+    bull_4h = build_trend_candles(60, start_price=40000.0, step=150.0, interval_ms=4 * 3_600_000)
+    bear_4h = build_trend_candles(60, start_price=60000.0, step=-150.0, interval_ms=4 * 3_600_000)
+    assert is_macro_bull_4h(bull_4h, config.strategy) is True
+    assert is_macro_bull_4h(bear_4h, config.strategy) is False
+    assert is_macro_bull_4h(bull_4h[:10], config.strategy) is False
+
+    cfg = config.model_copy(deep=True)
+    cfg.strategy.macro_bull_disable_short = True
+    cfg.strategy.block_countertrend_dca = True
+    strat = AdaptiveHedgeMartingaleStrategy(cfg)
+
+    snap_overbought = IndicatorsSnapshot(ema_fast=50000.0, ema_slow=49900.0, atr=100.0, rsi=72.0, adx=20.0)
+    candle_hi = [make_candle(50150.0, open_=50050.0)]
+    short_l0 = PositionLeg(symbol="BTCUSDT", side=Side.SHORT)
+
+    # Normal RANGE without macro bull allows SHORT L1
+    intent_ok = strat.evaluate_entry_and_dca(
+        "BTCUSDT", short_l0, MarketRegime.RANGE, candle_hi, snap_overbought, None, 5000.0, macro_bull_4h=False
+    )
+    assert intent_ok is not None
+
+    # Macro bull 4h blocks SHORT L1 even when 1h regime is RANGE
+    assert (
+        strat.evaluate_entry_and_dca(
+            "BTCUSDT", short_l0, MarketRegime.RANGE, candle_hi, snap_overbought, None, 5000.0, macro_bull_4h=True
+        )
+        is None
+    )
+
 

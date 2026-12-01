@@ -213,6 +213,7 @@ class StrategyParams(BaseModel):
     layer_atr_gaps: list[float] = Field(default_factory=lambda: [1.2, 1.8, 2.7, 4.0, 5.5])
     reversal_required_from_layer: int = 3
     block_countertrend_dca: bool = False
+    macro_bull_disable_short: bool = False
     tp_light_mode: Literal["trailing", "maker_fixed"] = "trailing"
     tp_light_maker_pct: float = 0.005
     tp_light_activation_atr: float = 1.0

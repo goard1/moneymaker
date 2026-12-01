@@ -11,7 +11,7 @@ from typing import Any
 import websockets
 
 from src.ai.gate import AIReviewGate
-from src.core.indicators import classify_regime_1h, compute_snapshot
+from src.core.indicators import classify_regime_1h, compute_snapshot, is_macro_bull_4h
 from src.core.risk import RiskManager
 from src.core.strategy import AdaptiveHedgeMartingaleStrategy
 from src.data.bybit_fetcher import BybitDataFetcher
@@ -779,6 +779,7 @@ class PaperBroker:
             active_regime = regime_1h
 
         pos = self.positions[symbol]
+        macro_bull_4h = is_macro_bull_4h(self.candles_4h[symbol], self.config.strategy)
         for leg in (pos.long_leg, pos.short_leg):
             equity_now = self.total_equity()
             allocated_eq = equity_now * self.config.symbols[symbol].allocation
@@ -791,6 +792,7 @@ class PaperBroker:
                 snap_5m=snap_5m,
                 prev_snap_5m=prev_snap_5m,
                 allocated_equity=allocated_eq,
+                macro_bull_4h=macro_bull_4h,
             )
             if intent is None:
                 continue

@@ -284,3 +284,22 @@ def classify_regime_1h(
     if ema_fast_val < ema_slow_val:
         return MarketRegime.DOWNTREND
     return MarketRegime.RANGE
+
+
+def is_macro_bull_4h(
+    candles_4h: list[Candle],
+    params: StrategyParams,
+) -> bool:
+    """Return True if 4h chart is in a confirmed macro bull trend (close > EMA50 and EMA20 > EMA50 * 1.005)."""
+    min_required = max(params.ema_fast, params.ema_slow)
+    if len(candles_4h) < min_required:
+        return False
+
+    ema_fast_arr = compute_ema(candles_4h, params.ema_fast)
+    ema_slow_arr = compute_ema(candles_4h, params.ema_slow)
+    ef = float(ema_fast_arr[-1])
+    es = float(ema_slow_arr[-1])
+    if not (np.isfinite(ef) and np.isfinite(es)) or es <= 0.0:
+        return False
+
+    return candles_4h[-1].close > es and ef > es * 1.005

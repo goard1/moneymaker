@@ -98,6 +98,7 @@ class AdaptiveHedgeMartingaleStrategy:
         snap_5m: IndicatorsSnapshot,
         prev_snap_5m: IndicatorsSnapshot | None,
         allocated_equity: float,
+        macro_bull_4h: bool = False,
     ) -> OrderIntent | None:
         """Evaluate Layer 1 entry or Martingale DCA layer (2..max_layers) on 5m close."""
         if regime == MarketRegime.EXTREME_RISK:
@@ -113,6 +114,14 @@ class AdaptiveHedgeMartingaleStrategy:
             return None
 
         side = leg.side
+        if (
+            self.strategy_params.macro_bull_disable_short
+            and macro_bull_4h
+            and side == Side.SHORT
+        ):
+            if leg.layers == 0 or self.strategy_params.block_countertrend_dca:
+                return None
+
         is_countertrend = self._is_countertrend(side, regime)
         base_qty = (allocated_equity * self.strategy_params.base_notional_pct) / close
 

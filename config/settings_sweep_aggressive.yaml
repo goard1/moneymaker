@@ -48,6 +48,7 @@ strategy:
   layer_atr_gaps: [1.8, 2.8, 4.2, 6.0, 8.5]
   reversal_required_from_layer: 3
   block_countertrend_dca: true
+  macro_bull_disable_short: false  # Optional flag; full Hedge Mode beat 4h EMA macro lock in both 2024 bull & 2025-2026 bear tests
 
   # 100% Maker TP tiers
   tp_light_mode: "maker_fixed"
