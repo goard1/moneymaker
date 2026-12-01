@@ -123,6 +123,14 @@
           <span>EMA 20</span>
         </label>
         <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+          <input id="chkIchimoku" type="checkbox" checked class="accent-[var(--primary)]" />
+          <span>이치모쿠</span>
+        </label>
+        <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+          <input id="chkSupertrend" type="checkbox" checked class="accent-[var(--primary)]" />
+          <span>슈퍼트렌드</span>
+        </label>
+        <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
           <input id="chkVol" type="checkbox" checked class="accent-[var(--primary)]" />
           <span>거래량(Vol)</span>
         </label>
@@ -274,7 +282,7 @@ const state = {
   candles: [],
   fullCandles: [],
   visibleCount: 85,
-  rightOffset: 6,
+  rightOffset: 16,
   hoverIdx: -1,
   dragging: false,
   dragStartX: 0,
@@ -365,6 +373,103 @@ function computeEMA(candles, period = 20) {
     out[i] = alpha * candles[i].c + (1 - alpha) * out[i - 1];
   }
   return out;
+}
+
+function computeIchimoku(candles, convPeriod = 9, basePeriod = 26, spanBPeriod = 52, displacement = 26) {
+  const n = candles.length;
+  const shift = displacement - 1; // 25 bars forward/back in TradingView standard (9, 26, 52, 26)
+  const totalLen = n + shift;
+  const tenkan = new Array(n).fill(null);
+  const kijun = new Array(n).fill(null);
+  const chikou = new Array(n).fill(null);
+  const spanA = new Array(totalLen).fill(null);
+  const spanB = new Array(totalLen).fill(null);
+
+  const donchianMid = (idx, len) => {
+    if (idx < len - 1) return null;
+    let hi = -Infinity, lo = Infinity;
+    for (let j = idx - len + 1; j <= idx; j++) {
+      if (candles[j].h > hi) hi = candles[j].h;
+      if (candles[j].l < lo) lo = candles[j].l;
+    }
+    return (hi + lo) / 2;
+  };
+
+  for (let i = 0; i < n; i++) {
+    tenkan[i] = donchianMid(i, convPeriod);
+    kijun[i] = donchianMid(i, basePeriod);
+    if (i >= shift) {
+      chikou[i - shift] = candles[i].c;
+    }
+    if (tenkan[i] != null && kijun[i] != null) {
+      spanA[i + shift] = (tenkan[i] + kijun[i]) / 2;
+    }
+    const sb = donchianMid(i, spanBPeriod);
+    if (sb != null) {
+      spanB[i + shift] = sb;
+    }
+  }
+  return { tenkan, kijun, chikou, spanA, spanB, shift };
+}
+
+function computeSupertrend(candles, period = 10, multiplier = 3.0) {
+  const n = candles.length;
+  const values = new Array(n).fill(null);
+  const dirs = new Array(n).fill(0); // 1 = bullish (green), -1 = bearish (red)
+  if (n < period + 1) return { values, dirs };
+
+  const tr = new Array(n);
+  tr[0] = candles[0].h - candles[0].l;
+  for (let i = 1; i < n; i++) {
+    const hl = candles[i].h - candles[i].l;
+    const hc = Math.abs(candles[i].h - candles[i - 1].c);
+    const lc = Math.abs(candles[i].l - candles[i - 1].c);
+    tr[i] = Math.max(hl, hc, lc);
+  }
+
+  const atr = new Array(n).fill(null);
+  let sum = 0;
+  for (let i = 0; i < period; i++) sum += tr[i];
+  atr[period - 1] = sum / period;
+  for (let i = period; i < n; i++) {
+    atr[i] = (atr[i - 1] * (period - 1) + tr[i]) / period;
+  }
+
+  const finalUpper = new Array(n).fill(null);
+  const finalLower = new Array(n).fill(null);
+
+  for (let i = period - 1; i < n; i++) {
+    const hl2 = (candles[i].h + candles[i].l) / 2;
+    const basicUpper = hl2 + multiplier * atr[i];
+    const basicLower = hl2 - multiplier * atr[i];
+
+    if (i === period - 1) {
+      finalUpper[i] = basicUpper;
+      finalLower[i] = basicLower;
+      dirs[i] = candles[i].c >= hl2 ? 1 : -1;
+      values[i] = dirs[i] === 1 ? finalLower[i] : finalUpper[i];
+      continue;
+    }
+
+    const prevC = candles[i - 1].c;
+    finalUpper[i] = (basicUpper < finalUpper[i - 1] || prevC > finalUpper[i - 1])
+      ? basicUpper
+      : finalUpper[i - 1];
+    finalLower[i] = (basicLower > finalLower[i - 1] || prevC < finalLower[i - 1])
+      ? basicLower
+      : finalLower[i - 1];
+
+    const prevDir = dirs[i - 1];
+    if (prevDir === -1 && candles[i].c > finalUpper[i]) {
+      dirs[i] = 1;
+    } else if (prevDir === 1 && candles[i].c < finalLower[i]) {
+      dirs[i] = -1;
+    } else {
+      dirs[i] = prevDir;
+    }
+    values[i] = dirs[i] === 1 ? finalLower[i] : finalUpper[i];
+  }
+  return { values, dirs };
 }
 
 function extractCausalPivots(candles, leftBars = 3, rightBars = 3) {
@@ -751,7 +856,11 @@ function draw() {
   const ema50 = state.streetMode ? computeEMA(candles, 50) : [];
   const ema200 = state.streetMode ? computeEMA(candles, 200) : [];
   const showVol = document.getElementById("chkVol")?.checked ?? true;
+  const showIchimoku = document.getElementById("chkIchimoku")?.checked ?? false;
+  const showSupertrend = document.getElementById("chkSupertrend")?.checked ?? false;
   const volSma = (showVol || state.streetMode) ? computeVolumeSMA(candles, 20) : [];
+  const ichi = showIchimoku ? computeIchimoku(candles) : null;
+  const supertrend = showSupertrend ? computeSupertrend(candles, 10, 3.0) : null;
   const street = state.streetMode ? analyzeStreetMode(candles, struct, ema20, ema50, ema200, volSma) : null;
   updateStreetPanel(street);
 
@@ -769,6 +878,7 @@ function draw() {
 
   const startBar = Math.max(0, Math.floor(startPos));
   const endBar = Math.min(candles.length - 1, Math.ceil(endPos));
+  const endCloudBar = ichi ? Math.min(ichi.spanA.length - 1, Math.ceil(endPos)) : endBar;
 
   let minP = Infinity, maxP = -Infinity;
   let maxVol = 0;
@@ -776,6 +886,22 @@ function draw() {
     if (candles[i].l < minP) minP = candles[i].l;
     if (candles[i].h > maxP) maxP = candles[i].h;
     if (showVol && (candles[i].v || 0) > maxVol) maxVol = candles[i].v || 0;
+    if (supertrend && supertrend.values[i] != null) {
+      minP = Math.min(minP, supertrend.values[i]);
+      maxP = Math.max(maxP, supertrend.values[i]);
+    }
+  }
+  if (ichi) {
+    for (let i = startBar; i <= endCloudBar; i++) {
+      if (ichi.spanA[i] != null) {
+        minP = Math.min(minP, ichi.spanA[i]);
+        maxP = Math.max(maxP, ichi.spanA[i]);
+      }
+      if (ichi.spanB[i] != null) {
+        minP = Math.min(minP, ichi.spanB[i]);
+        maxP = Math.max(maxP, ichi.spanB[i]);
+      }
+    }
   }
   if (struct && document.getElementById("chkBox").checked) {
     minP = Math.min(minP, struct.boxLow);
@@ -865,6 +991,67 @@ function draw() {
     ctx.setLineDash([]);
   }
 
+  // Ichimoku Cloud (9, 26, 52, 26)
+  if (ichi) {
+    // 1. Kumo Cloud fill between Span A and Span B
+    for (let i = startBar; i < endCloudBar; i++) {
+      const a0 = ichi.spanA[i], b0 = ichi.spanB[i];
+      const a1 = ichi.spanA[i + 1], b1 = ichi.spanB[i + 1];
+      if (a0 == null || b0 == null || a1 == null || b1 == null) continue;
+      const x0 = xOf(i), x1 = xOf(i + 1);
+      const d0 = a0 - b0, d1 = a1 - b1;
+      if ((d0 >= 0 && d1 >= 0) || (d0 <= 0 && d1 <= 0)) {
+        ctx.fillStyle = (d0 + d1) >= 0 ? "rgba(16, 185, 129, 0.15)" : "rgba(239, 68, 68, 0.15)";
+        ctx.beginPath();
+        ctx.moveTo(x0, yOf(a0));
+        ctx.lineTo(x1, yOf(a1));
+        ctx.lineTo(x1, yOf(b1));
+        ctx.lineTo(x0, yOf(b0));
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        const t = Math.abs(d0) / (Math.abs(d0) + Math.abs(d1));
+        const xm = x0 + (x1 - x0) * t;
+        const ym = yOf(a0 + (a1 - a0) * t);
+        ctx.fillStyle = d0 >= 0 ? "rgba(16, 185, 129, 0.15)" : "rgba(239, 68, 68, 0.15)";
+        ctx.beginPath();
+        ctx.moveTo(x0, yOf(a0));
+        ctx.lineTo(xm, ym);
+        ctx.lineTo(x0, yOf(b0));
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = d1 >= 0 ? "rgba(16, 185, 129, 0.15)" : "rgba(239, 68, 68, 0.15)";
+        ctx.beginPath();
+        ctx.moveTo(xm, ym);
+        ctx.lineTo(x1, yOf(a1));
+        ctx.lineTo(x1, yOf(b1));
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+
+    const drawSeries = (arr, maxIdx, stroke, width = 1.2) => {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      let started = false;
+      for (let i = Math.max(0, startBar); i <= maxIdx; i++) {
+        if (arr[i] == null) continue;
+        const x = xOf(i), y = yOf(arr[i]);
+        if (!started) { ctx.moveTo(x, y); started = true; }
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    };
+
+    drawSeries(ichi.spanA, endCloudBar, "rgba(16, 185, 129, 0.65)", 1.0);
+    drawSeries(ichi.spanB, endCloudBar, "rgba(239, 68, 68, 0.65)", 1.0);
+    drawSeries(ichi.chikou, endBar, "#22c55e", 1.1);
+    drawSeries(ichi.tenkan, endBar, "#3b82f6", 1.3);
+    drawSeries(ichi.kijun, endBar, "#ef4444", 1.3);
+  }
+
   // EMA Overlays (EMA 20 + StreetTV EMA 50/200)
   const drawEmaLine = (arr, stroke, width = 1.5) => {
     if (!arr || !arr.length) return;
@@ -886,6 +1073,35 @@ function draw() {
   if (state.streetMode) {
     drawEmaLine(ema50, "#06b6d4", 1.7);
     drawEmaLine(ema200, "#a855f7", 1.7);
+  }
+
+  // Supertrend (10, 3.0) Overlay
+  if (supertrend) {
+    ctx.lineWidth = 1.9;
+    for (let i = Math.max(1, startBar); i <= endBar; i++) {
+      const v0 = supertrend.values[i - 1], v1 = supertrend.values[i];
+      const d0 = supertrend.dirs[i - 1], d1 = supertrend.dirs[i];
+      if (v1 == null || d1 === 0) continue;
+      const col = d1 === 1 ? colors.up : colors.down;
+      if (v0 != null && d0 === d1) {
+        ctx.strokeStyle = col;
+        ctx.beginPath();
+        ctx.moveTo(xOf(i - 1), yOf(v0));
+        ctx.lineTo(xOf(i), yOf(v1));
+        ctx.stroke();
+      } else {
+        // Trend flip dot + subtle label
+        const fx = xOf(i), fy = yOf(v1);
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(fx, fy, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.font = "bold 10px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = d1 === 1 ? "top" : "bottom";
+        ctx.fillText(d1 === 1 ? "▲ST" : "▼ST", fx, d1 === 1 ? fy + 4 : fy - 4);
+      }
+    }
   }
 
   // Candlesticks
@@ -1095,6 +1311,41 @@ function draw() {
     ctx.fillText(hudText, padL + 16, padT + 20);
   }
 
+  // Top-left Indicator Legend (Ichimoku 9 26 52 26 & Supertrend 10 3.0)
+  const legendIdx = state.hoverIdx >= 0 && state.hoverIdx < candles.length ? state.hoverIdx : candles.length - 1;
+  let legendY = (state.streetMode && street) ? padT + 40 : padT + 10;
+  ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  if (ichi) {
+    const parts = [
+      { text: "이치모쿠 9 26 52 26 ", color: colors.muted },
+      { text: `${fmtPrice(ichi.tenkan[legendIdx], state.symbol)} `, color: "#3b82f6" },
+      { text: `${fmtPrice(ichi.kijun[legendIdx], state.symbol)} `, color: "#ef4444" },
+      { text: `${fmtPrice(ichi.chikou[legendIdx], state.symbol)} `, color: "#22c55e" },
+      { text: `${fmtPrice(ichi.spanA[legendIdx], state.symbol)} `, color: "#10b981" },
+      { text: `${fmtPrice(ichi.spanB[legendIdx], state.symbol)}`, color: "#f87171" },
+    ];
+    let lx = padL + 10;
+    for (const p of parts) {
+      ctx.fillStyle = p.color;
+      ctx.fillText(p.text, lx, legendY);
+      lx += ctx.measureText(p.text).width;
+    }
+    legendY += 16;
+  }
+  if (supertrend) {
+    const stVal = supertrend.values[legendIdx];
+    const stDir = supertrend.dirs[legendIdx];
+    ctx.fillStyle = colors.muted;
+    const prefix = "슈퍼트렌드 10 3.0 ";
+    ctx.fillText(prefix, padL + 10, legendY);
+    const stX = padL + 10 + ctx.measureText(prefix).width;
+    ctx.fillStyle = stDir === 1 ? colors.up : stDir === -1 ? colors.down : colors.muted;
+    const stLabel = stVal != null ? `${fmtPrice(stVal, state.symbol)} (${stDir === 1 ? "상승" : "하락"})` : "-";
+    ctx.fillText(stLabel, stX, legendY);
+  }
+
   // Crosshair (Price Pane)
   const activeIdx = state.hoverIdx >= 0 && state.hoverIdx < candles.length ? state.hoverIdx : candles.length - 1;
   if (state.hoverIdx >= 0 && state.hoverIdx < candles.length) {
@@ -1209,7 +1460,7 @@ function loadSeedData() {
   state.fullCandles = full;
   state.candles = full.slice();
   state.visibleCount = Math.min(85, Math.max(30, full.length));
-  state.rightOffset = 6;
+  state.rightOffset = 16;
   state.hoverIdx = -1;
   setStatus("seed", "내장 실데이터 (OKX 캐시)");
   draw();
@@ -1333,7 +1584,7 @@ function toggleReplay() {
   state.replayIdx = 30;
   state.candles = state.fullCandles.slice(0, state.replayIdx);
   state.visibleCount = 75;
-  state.rightOffset = 6;
+  state.rightOffset = 16;
   document.getElementById("btnReplay").textContent = "정지 ■";
   setStatus("replay", "실시간 리플레이 (빗각 동적 추적)");
 
@@ -1477,7 +1728,7 @@ document.getElementById("btnStreet").addEventListener("click", () => {
   syncActiveButtons();
   draw();
 });
-["chkTrendlines", "chkBox", "chkPivots", "chkEma", "chkVol"].forEach(id => {
+["chkTrendlines", "chkBox", "chkPivots", "chkEma", "chkIchimoku", "chkSupertrend", "chkVol"].forEach(id => {
   document.getElementById(id).addEventListener("change", draw);
 });
 document.getElementById("zoomIn").addEventListener("click", () => {
@@ -1490,7 +1741,7 @@ document.getElementById("zoomOut").addEventListener("click", () => {
 });
 document.getElementById("zoomReset").addEventListener("click", () => {
   state.visibleCount = Math.min(85, Math.max(30, state.candles.length));
-  state.rightOffset = 6;
+  state.rightOffset = 16;
   draw();
 });
 
@@ -1530,7 +1781,7 @@ canvas.addEventListener("mouseleave", () => {
   draw();
 });
 canvas.addEventListener("dblclick", () => {
-  state.rightOffset = 6;
+  state.rightOffset = 16;
   state.visibleCount = Math.min(85, Math.max(30, state.candles.length));
   draw();
 });
