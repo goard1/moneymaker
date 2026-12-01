@@ -194,7 +194,8 @@ async def run_live_command(args: argparse.Namespace) -> int:
 
         # Perform initial poll-and-evaluate cycle; loop until duration or interrupt
         start_time = asyncio.get_running_loop().time()
-        fetcher = BybitDataFetcher(testnet=testnet, graceful_fallback=True)
+        fetcher_testnet = False if (base_url and "api-demo" in base_url.lower()) else testnet
+        fetcher = BybitDataFetcher(testnet=fetcher_testnet, graceful_fallback=True)
         try:
             while True:
                 now_ms = utc_now_ms()

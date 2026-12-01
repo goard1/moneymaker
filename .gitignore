@@ -7,4 +7,5 @@ data_cache/
 logs/
 *.log
 reports/
+paper_state.json
 .DS_Store
