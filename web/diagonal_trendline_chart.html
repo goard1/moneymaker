@@ -112,6 +112,10 @@
         <button id="btnStreet" class="px-3 py-1.5 rounded-lg font-semibold border border-[var(--warning)] text-[var(--warning)] bg-[var(--background)] hover:opacity-90 transition-all" title="스트릿TV 이평선·추세·양방헷지 관점 표기">
           🔥 스트릿 관점
         </button>
+
+        <button id="btnSehui" class="px-3 py-1.5 rounded-lg font-semibold border border-[#06b6d4] text-[#06b6d4] bg-[var(--background)] hover:opacity-90 transition-all" title="세희클럽 지지·저항 구간 돌파, 페이크아웃 경계, 현금화 관점 표기">
+          🛡️ 세희클럽 관점
+        </button>
       </div>
 
       <!-- Right: Overlays & Zoom -->
@@ -224,6 +228,35 @@
       </div>
     </div>
 
+    <!-- SehuiClub Strategy Mode Panel (toggled by #btnSehui) -->
+    <div id="sehuiPanel" class="hidden bg-[var(--card)] border border-[#06b6d4] rounded-xl p-3 sm:p-4 space-y-2.5 text-xs">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border)]">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="font-semibold text-sm text-[#06b6d4]">🛡️ 세희클럽 관점 (핵심 지지·저항 · 페이크아웃 · 현금화)</span>
+          <span id="sehuiBiasBadge" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-[var(--background)] border border-[var(--border)]">-</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-3 font-mono tabular-nums text-[var(--muted-foreground)]">
+          <span>핵심 저항: <strong id="sehuiKeyRes" class="text-[var(--error)]">-</strong></span>
+          <span>핵심 지지: <strong id="sehuiKeySup" class="text-[var(--success)]">-</strong></span>
+          <span>탈출/현금화 기준: <strong id="sehuiExitPrice" class="text-[var(--foreground)]">-</strong></span>
+        </div>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+        <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-2.5 space-y-0.5">
+          <div class="text-[var(--muted-foreground)]">가짜 돌파(Fakeout) 판별</div>
+          <div id="sehuiFakeout" class="font-semibold text-[var(--foreground)]">-</div>
+        </div>
+        <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-2.5 space-y-0.5">
+          <div class="text-[var(--muted-foreground)]">시장 심리 & 공포 구간</div>
+          <div id="sehuiSentiment" class="font-medium text-[var(--foreground)]">-</div>
+        </div>
+        <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-2.5 space-y-0.5">
+          <div class="text-[var(--muted-foreground)]">확인 매매 액션 가이드</div>
+          <div id="sehuiAction" class="font-medium text-[#06b6d4]">-</div>
+        </div>
+      </div>
+    </div>
+
     <!-- Structure Diagnostics Cards -->
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
       <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-1">
@@ -319,6 +352,7 @@ const state = {
   replayIdx: 0,
   botState: null,
   streetMode: false,
+  sehuiMode: false,
 };
 
 function parseSeed(sym, tf) {
@@ -879,6 +913,137 @@ function updateStreetPanel(street) {
   document.getElementById("streetRiskNote").textContent = street.riskNote;
 }
 
+function analyzeSehuiMode(candles, struct, rsi, volSma) {
+  const n = candles.length;
+  if (n < 25 || !struct) return null;
+
+  const boxHigh = struct.boxHigh;
+  const boxLow = struct.boxLow;
+  const keyRes = struct.res ? Math.min(boxHigh, struct.res.projected) : boxHigh;
+  const keySup = struct.sup ? Math.max(boxLow, struct.sup.projected) : boxLow;
+
+  const markers = [];
+  let lastMarkIdx = -8;
+  for (let i = 20; i < n; i++) {
+    if (i - lastMarkIdx < 6) continue;
+    const c = candles[i];
+    const prev = candles[i - 1];
+    const volOk = volSma[i] ? (c.v || 0) >= volSma[i] * 1.1 : false;
+
+    // 1. Fakeout upper wick above boxHigh, closed back inside
+    if (c.h > boxHigh && c.c < boxHigh) {
+      markers.push({ idx: i, type: "FAKE", label: "⚠ 페이크(상단)", price: c.h });
+      lastMarkIdx = i;
+      continue;
+    }
+    // 2. Fakeout lower wick below boxLow, closed back inside (spring/stop-hunt)
+    if (c.l < boxLow && c.c > boxLow) {
+      markers.push({ idx: i, type: "SPRING", label: "✓ 털기후반등", price: c.l });
+      lastMarkIdx = i;
+      continue;
+    }
+    // 3. Confirmed breakout above boxHigh
+    if (prev.c <= boxHigh && c.c > boxHigh && volOk) {
+      markers.push({ idx: i, type: "BREAK_UP", label: "✓ 돌파안착(롱)", price: c.l });
+      lastMarkIdx = i;
+      continue;
+    }
+    // 4. Confirmed breakdown below boxLow -> Cash/Exit
+    if (prev.c >= boxLow && c.c < boxLow) {
+      markers.push({ idx: i, type: "BREAK_DN", label: "✕ 이탈/현금화", price: c.h });
+      lastMarkIdx = i;
+    }
+  }
+
+  const last = candles[n - 1];
+  const curRsi = rsi && rsi[n - 1] != null ? rsi[n - 1] : 50;
+  const isUpperFake = last.h > boxHigh && last.c < boxHigh;
+  const isLowerSpring = last.l < boxLow && last.c > boxLow;
+
+  let fakeoutText = "특이 페이크아웃 없음 (구간 내 등락)";
+  if (isUpperFake) fakeoutText = "상단 거짓 돌파(윗꼬리) 포착 — 추격 매수 금지";
+  else if (isLowerSpring) fakeoutText = "하단 개미털기(아랫꼬리) 후 복귀 — 저점 매집 후보";
+  else if (struct.resBroken) fakeoutText = "저항 빗각 돌파 진행 — 거래량·종가 안착 확인 필요";
+  else if (struct.supBroken) fakeoutText = "핵심 지지 이탈 — 반등 시 현금화/방어 우선";
+
+  let sentimentText = `RSI ${curRsi.toFixed(1)} · 중립 구간`;
+  if (curRsi <= 30) sentimentText = `RSI ${curRsi.toFixed(1)} · 극단적 공포 (분할 반등 주시)`;
+  else if (curRsi <= 40) sentimentText = `RSI ${curRsi.toFixed(1)} · 공포/약세 구간 (확인 매매)`;
+  else if (curRsi >= 70) sentimentText = `RSI ${curRsi.toFixed(1)} · 과열/탐욕 (분할 익절·현금화 경계)`;
+
+  let bias = "WAIT";
+  let biasText = "박스권 확인 대기 (현금 관망)";
+  let exitPrice = keySup;
+  let action = `핵심 저항($${fmtPrice(keyRes, state.symbol)}) 종가 안착 또는 지지($${fmtPrice(keySup, state.symbol)}) 반등 확인 후 진입`;
+
+  if (struct.supBroken || last.c < boxLow) {
+    bias = "CASH";
+    biasText = "핵심 지지 이탈 · 탈출/현금화 우선";
+    exitPrice = keySup;
+    action = "무작정 물타기 금지 — 지지선 회복 전까지 매수 보류 및 현금 비중 유지";
+  } else if (isUpperFake) {
+    bias = "FAKE";
+    biasText = "가짜 돌파 경계 · 매수 금지";
+    exitPrice = boxHigh;
+    action = "거짓 돌파 구간 — 추격 롱 금지, 박스 상단 재돌파 안착 여부 확인";
+  } else if ((struct.resBroken || last.c > boxHigh) && !isUpperFake) {
+    bias = "LONG";
+    biasText = "저항 돌파 안착 · 상승 우위";
+    exitPrice = boxHigh - 0.3 * struct.atr;
+    action = `돌파 자리($${fmtPrice(boxHigh, state.symbol)}) 지지 전환 확인 시 롱 대응, 이탈 시 즉시 현금화`;
+  } else if (isLowerSpring || (struct.nearSup && curRsi <= 38)) {
+    bias = "LONG_WAIT";
+    biasText = "공포/지지 테스트 · 반등 타점 주시";
+    exitPrice = boxLow - 0.3 * struct.atr;
+    action = `핵심 지지($${fmtPrice(boxLow, state.symbol)}) 이탈 시 즉시 손절 조건으로만 분할 접근`;
+  }
+
+  return {
+    markers,
+    keyRes,
+    keySup,
+    exitPrice,
+    bias,
+    biasText,
+    fakeoutText,
+    sentimentText,
+    action,
+  };
+}
+
+function updateSehuiPanel(sehui) {
+  const panel = document.getElementById("sehuiPanel");
+  if (!panel) return;
+  if (!state.sehuiMode || !sehui) {
+    panel.classList.add("hidden");
+    return;
+  }
+  panel.classList.remove("hidden");
+
+  const badge = document.getElementById("sehuiBiasBadge");
+  badge.textContent = sehui.biasText;
+  if (sehui.bias === "LONG" || sehui.bias === "LONG_WAIT") {
+    badge.style.color = "var(--success)";
+    badge.style.borderColor = "var(--success)";
+  } else if (sehui.bias === "CASH") {
+    badge.style.color = "var(--error)";
+    badge.style.borderColor = "var(--error)";
+  } else if (sehui.bias === "FAKE") {
+    badge.style.color = "var(--warning)";
+    badge.style.borderColor = "var(--warning)";
+  } else {
+    badge.style.color = "#06b6d4";
+    badge.style.borderColor = "#06b6d4";
+  }
+
+  document.getElementById("sehuiKeyRes").textContent = `$${fmtPrice(sehui.keyRes, state.symbol)}`;
+  document.getElementById("sehuiKeySup").textContent = `$${fmtPrice(sehui.keySup, state.symbol)}`;
+  document.getElementById("sehuiExitPrice").textContent = `$${fmtPrice(sehui.exitPrice, state.symbol)}`;
+  document.getElementById("sehuiFakeout").textContent = sehui.fakeoutText;
+  document.getElementById("sehuiSentiment").textContent = sehui.sentimentText;
+  document.getElementById("sehuiAction").textContent = sehui.action;
+}
+
 function setStatus(mode, text) {
   const dot = document.getElementById("statusDot");
   const txt = document.getElementById("statusText");
@@ -1014,15 +1179,17 @@ function draw() {
   }
   const curH = canvas.parentElement.getBoundingClientRect().height;
 
-  const volSma = (showVol || state.streetMode) ? computeVolumeSMA(candles, 20) : [];
+  const volSma = (showVol || state.streetMode || state.sehuiMode) ? computeVolumeSMA(candles, 20) : [];
   const ichi = showIchimoku ? computeIchimoku(candles) : null;
   const supertrend = showSupertrend ? computeSupertrend(candles, 10, 3.0) : null;
   const bb = showBB ? computeBollingerBands(candles, 20, 2.0) : null;
   const vwap = showVWAP ? computeVWAP(candles) : null;
-  const rsi = showRSI ? computeRSI(candles, 14) : null;
+  const rsi = (showRSI || state.sehuiMode) ? computeRSI(candles, 14) : null;
   const macdData = showMACD ? computeMACD(candles, 12, 26, 9) : null;
   const street = state.streetMode ? analyzeStreetMode(candles, struct, ema20, ema50, ema200, volSma) : null;
   updateStreetPanel(street);
+  const sehui = state.sehuiMode ? analyzeSehuiMode(candles, struct, rsi, volSma) : null;
+  updateSehuiPanel(sehui);
 
   const padL = 10, padR = 72, padT = 18, padB = 26;
   const plotW = Math.max(100, W - padL - padR);
@@ -1512,9 +1679,70 @@ function draw() {
     ctx.fillText(hudText, padL + 16, padT + 20);
   }
 
+  // SehuiClub Strategy Markers, Exit Line & HUD Badge
+  if (state.sehuiMode && sehui) {
+    if (sehui.exitPrice && Number.isFinite(sehui.exitPrice)) {
+      const ey = yOf(sehui.exitPrice);
+      if (ey >= padT && ey <= padT + plotH) {
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = "#06b6d4";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(padL, ey);
+        ctx.lineTo(padL + plotW, ey);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        const exLabel = `🛡️ 현금화기준 ${fmtPrice(sehui.exitPrice, state.symbol)}`;
+        ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
+        const exW = ctx.measureText(exLabel).width + 10;
+        ctx.fillStyle = "rgba(6, 182, 212, 0.9)";
+        ctx.fillRect(padL + plotW - exW - 6, ey - 9, exW, 18);
+        ctx.fillStyle = "#111827";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText(exLabel, padL + plotW - exW - 1, ey);
+      }
+    }
+
+    ctx.font = "bold 11px sans-serif";
+    ctx.textAlign = "center";
+    for (const m of sehui.markers) {
+      if (m.idx < startBar || m.idx > endBar) continue;
+      const mx = xOf(m.idx);
+      const isUp = m.type === "BREAK_UP" || m.type === "SPRING";
+      const isDn = m.type === "BREAK_DN";
+      const bg = isUp ? colors.up : (isDn ? colors.down : colors.warn);
+      const my = isUp ? yOf(m.price) + 28 : yOf(m.price) - 28;
+      if (my < padT + 10 || my > padT + plotH - 10) continue;
+
+      const tw = ctx.measureText(m.label).width + 8;
+      ctx.fillStyle = bg;
+      ctx.fillRect(mx - tw / 2, my - 8, tw, 16);
+      ctx.fillStyle = (isUp || isDn) ? "#ffffff" : "#111827";
+      ctx.textBaseline = "middle";
+      ctx.fillText(m.label, mx, my);
+    }
+
+    const shColor = (sehui.bias === "LONG" || sehui.bias === "LONG_WAIT") ? colors.up : sehui.bias === "CASH" ? colors.down : sehui.bias === "FAKE" ? colors.warn : "#06b6d4";
+    const shText = `🛡️ 세희클럽: ${sehui.biasText}`;
+    const shTop = (state.streetMode && street) ? padT + 38 : padT + 8;
+    ctx.font = "bold 12px sans-serif";
+    const shW = ctx.measureText(shText).width + 16;
+    ctx.fillStyle = "rgba(11, 15, 23, 0.85)";
+    ctx.fillRect(padL + 8, shTop, shW, 24);
+    ctx.strokeStyle = shColor;
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(padL + 8, shTop, shW, 24);
+    ctx.fillStyle = shColor;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(shText, padL + 16, shTop + 12);
+  }
+
   // Top-left Indicator Legend (Ichimoku 9 26 52 26 & Supertrend 10 3.0)
   const legendIdx = state.hoverIdx >= 0 && state.hoverIdx < candles.length ? state.hoverIdx : candles.length - 1;
-  let legendY = (state.streetMode && street) ? padT + 40 : padT + 10;
+  let legendY = padT + 10 + ((state.streetMode && street) ? 30 : 0) + ((state.sehuiMode && sehui) ? 30 : 0);
   ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
   ctx.textAlign = "left";
   ctx.textBaseline = "top";
@@ -1957,6 +2185,11 @@ function syncActiveButtons() {
     streetBtn.style.backgroundColor = state.streetMode ? "var(--warning)" : "var(--background)";
     streetBtn.style.color = state.streetMode ? "#111827" : "var(--warning)";
   }
+  const sehuiBtn = document.getElementById("btnSehui");
+  if (sehuiBtn) {
+    sehuiBtn.style.backgroundColor = state.sehuiMode ? "#06b6d4" : "var(--background)";
+    sehuiBtn.style.color = state.sehuiMode ? "#111827" : "#06b6d4";
+  }
 }
 
 function selectSymbol(rawSym) {
@@ -2080,6 +2313,11 @@ document.getElementById("btnLive").addEventListener("click", connectLive);
 document.getElementById("btnReplay").addEventListener("click", toggleReplay);
 document.getElementById("btnStreet").addEventListener("click", () => {
   state.streetMode = !state.streetMode;
+  syncActiveButtons();
+  draw();
+});
+document.getElementById("btnSehui").addEventListener("click", () => {
+  state.sehuiMode = !state.sehuiMode;
   syncActiveButtons();
   draw();
 });
