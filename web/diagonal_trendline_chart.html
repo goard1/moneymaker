@@ -144,6 +144,22 @@
           <input id="chkVol" type="checkbox" checked class="accent-[var(--primary)]" />
           <span>거래량(Vol)</span>
         </label>
+        <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+          <input id="chkBB" type="checkbox" class="accent-[var(--primary)]" />
+          <span>볼린저(BB)</span>
+        </label>
+        <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+          <input id="chkVWAP" type="checkbox" class="accent-[var(--primary)]" />
+          <span>VWAP</span>
+        </label>
+        <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+          <input id="chkRSI" type="checkbox" checked class="accent-[var(--primary)]" />
+          <span>RSI(14)</span>
+        </label>
+        <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+          <input id="chkMACD" type="checkbox" class="accent-[var(--primary)]" />
+          <span>MACD</span>
+        </label>
         <div class="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--background)]">
           <button id="zoomOut" class="px-2.5 py-1 hover:text-[var(--primary)] font-mono" title="축소">−</button>
           <button id="zoomReset" class="px-2 py-1 border-x border-[var(--border)] hover:text-[var(--primary)]" title="기본 보기">Fit</button>
@@ -168,7 +184,7 @@
         </div>
       </div>
 
-      <div class="relative w-full h-[400px] sm:h-[520px] min-w-0">
+      <div id="chartContainer" class="relative w-full h-[440px] sm:h-[580px] min-w-0">
         <canvas id="chartCanvas" class="w-full h-full block rounded-lg cursor-crosshair"></canvas>
       </div>
 
@@ -484,6 +500,109 @@ function computeSupertrend(candles, period = 10, multiplier = 3.0) {
     values[i] = dirs[i] === 1 ? finalLower[i] : finalUpper[i];
   }
   return { values, dirs };
+}
+
+function computeBollingerBands(candles, period = 20, mult = 2.0) {
+  const n = candles.length;
+  const upper = new Array(n).fill(null);
+  const basis = new Array(n).fill(null);
+  const lower = new Array(n).fill(null);
+  if (n < period) return { upper, basis, lower };
+  for (let i = period - 1; i < n; i++) {
+    let sum = 0;
+    for (let j = i - period + 1; j <= i; j++) sum += candles[j].c;
+    const mean = sum / period;
+    let sq = 0;
+    for (let j = i - period + 1; j <= i; j++) {
+      const d = candles[j].c - mean;
+      sq += d * d;
+    }
+    const sd = Math.sqrt(sq / period);
+    basis[i] = mean;
+    upper[i] = mean + mult * sd;
+    lower[i] = mean - mult * sd;
+  }
+  return { upper, basis, lower };
+}
+
+function computeVWAP(candles) {
+  const n = candles.length;
+  const out = new Array(n).fill(null);
+  let cumPV = 0;
+  let cumV = 0;
+  let lastDay = -1;
+  for (let i = 0; i < n; i++) {
+    const day = Math.floor(candles[i].t / 86_400_000);
+    if (day !== lastDay) {
+      cumPV = 0;
+      cumV = 0;
+      lastDay = day;
+    }
+    const tp = (candles[i].h + candles[i].l + candles[i].c) / 3;
+    const v = candles[i].v || 0;
+    cumPV += tp * v;
+    cumV += v;
+    out[i] = cumV > 0 ? cumPV / cumV : tp;
+  }
+  return out;
+}
+
+function computeRSI(candles, period = 14) {
+  const n = candles.length;
+  const out = new Array(n).fill(null);
+  if (n <= period) return out;
+  let gainSum = 0, lossSum = 0;
+  for (let i = 1; i <= period; i++) {
+    const diff = candles[i].c - candles[i - 1].c;
+    if (diff >= 0) gainSum += diff;
+    else lossSum -= diff;
+  }
+  let avgGain = gainSum / period;
+  let avgLoss = lossSum / period;
+  out[period] = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
+  for (let i = period + 1; i < n; i++) {
+    const diff = candles[i].c - candles[i - 1].c;
+    const gain = diff > 0 ? diff : 0;
+    const loss = diff < 0 ? -diff : 0;
+    avgGain = (avgGain * (period - 1) + gain) / period;
+    avgLoss = (avgLoss * (period - 1) + loss) / period;
+    out[i] = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
+  }
+  return out;
+}
+
+function computeMACD(candles, fast = 12, slow = 26, signal = 9) {
+  const n = candles.length;
+  const emaFast = computeEMA(candles, fast);
+  const emaSlow = computeEMA(candles, slow);
+  const macd = new Array(n).fill(null);
+  const signalArr = new Array(n).fill(null);
+  const hist = new Array(n).fill(null);
+
+  const macdVals = [];
+  const macdIdx = [];
+  for (let i = 0; i < n; i++) {
+    if (emaFast[i] != null && emaSlow[i] != null) {
+      macd[i] = emaFast[i] - emaSlow[i];
+      macdVals.push(macd[i]);
+      macdIdx.push(i);
+    }
+  }
+  if (macdVals.length >= signal) {
+    let sum = 0;
+    for (let k = 0; k < signal; k++) sum += macdVals[k];
+    let prevSig = sum / signal;
+    const alpha = 2 / (signal + 1);
+    signalArr[macdIdx[signal - 1]] = prevSig;
+    hist[macdIdx[signal - 1]] = macdVals[signal - 1] - prevSig;
+    for (let k = signal; k < macdVals.length; k++) {
+      prevSig = alpha * macdVals[k] + (1 - alpha) * prevSig;
+      const origIdx = macdIdx[k];
+      signalArr[origIdx] = prevSig;
+      hist[origIdx] = macdVals[k] - prevSig;
+    }
+  }
+  return { macd, signal: signalArr, hist };
 }
 
 function extractCausalPivots(candles, leftBars = 3, rightBars = 3) {
@@ -872,19 +991,54 @@ function draw() {
   const showVol = document.getElementById("chkVol")?.checked ?? true;
   const showIchimoku = document.getElementById("chkIchimoku")?.checked ?? false;
   const showSupertrend = document.getElementById("chkSupertrend")?.checked ?? false;
+  const showBB = document.getElementById("chkBB")?.checked ?? false;
+  const showVWAP = document.getElementById("chkVWAP")?.checked ?? false;
+  const showRSI = document.getElementById("chkRSI")?.checked ?? false;
+  const showMACD = document.getElementById("chkMACD")?.checked ?? false;
+
+  const container = document.getElementById("chartContainer");
+  if (container) {
+    const isSm = window.innerWidth >= 640;
+    const baseH = isSm ? 500 : 400;
+    const extraH = (showVol ? (isSm ? 55 : 45) : 0) + (showRSI ? (isSm ? 85 : 70) : 0) + (showMACD ? (isSm ? 85 : 70) : 0);
+    const targetH = baseH + extraH;
+    if (container.style.height !== `${targetH}px`) {
+      container.style.height = `${targetH}px`;
+      const newRect = container.getBoundingClientRect();
+      if (canvas.width !== Math.floor(newRect.width * dpr) || canvas.height !== Math.floor(newRect.height * dpr)) {
+        canvas.width = Math.floor(newRect.width * dpr);
+        canvas.height = Math.floor(newRect.height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+    }
+  }
+  const curH = canvas.parentElement.getBoundingClientRect().height;
+
   const volSma = (showVol || state.streetMode) ? computeVolumeSMA(candles, 20) : [];
   const ichi = showIchimoku ? computeIchimoku(candles) : null;
   const supertrend = showSupertrend ? computeSupertrend(candles, 10, 3.0) : null;
+  const bb = showBB ? computeBollingerBands(candles, 20, 2.0) : null;
+  const vwap = showVWAP ? computeVWAP(candles) : null;
+  const rsi = showRSI ? computeRSI(candles, 14) : null;
+  const macdData = showMACD ? computeMACD(candles, 12, 26, 9) : null;
   const street = state.streetMode ? analyzeStreetMode(candles, struct, ema20, ema50, ema200, volSma) : null;
   updateStreetPanel(street);
 
   const padL = 10, padR = 72, padT = 18, padB = 26;
   const plotW = Math.max(100, W - padL - padR);
-  const totalPlotH = Math.max(120, H - padT - padB);
-  const volGap = showVol ? 10 : 0;
-  const volH = showVol ? Math.max(46, Math.round(totalPlotH * 0.19)) : 0;
-  const plotH = totalPlotH - volH - volGap;
-  const volTop = padT + plotH + volGap;
+  const totalPlotH = Math.max(120, curH - padT - padB);
+  const subGap = 10;
+  const volH = showVol ? Math.max(44, Math.round(totalPlotH * 0.14)) : 0;
+  const rsiH = showRSI ? Math.max(66, Math.round(totalPlotH * 0.15)) : 0;
+  const macdH = showMACD ? Math.max(66, Math.round(totalPlotH * 0.15)) : 0;
+  const subTotal = (showVol ? volH + subGap : 0) + (showRSI ? rsiH + subGap : 0) + (showMACD ? macdH + subGap : 0);
+  const plotH = Math.max(160, totalPlotH - subTotal);
+  let nextTop = padT + plotH + subGap;
+  const volTop = showVol ? nextTop : 0;
+  if (showVol) nextTop += volH + subGap;
+  const rsiTop = showRSI ? nextTop : 0;
+  if (showRSI) nextTop += rsiH + subGap;
+  const macdTop = showMACD ? nextTop : 0;
 
   const totalSlots = state.visibleCount;
   const endPos = candles.length - 1 + state.rightOffset;
@@ -903,6 +1057,14 @@ function draw() {
     if (supertrend && supertrend.values[i] != null) {
       minP = Math.min(minP, supertrend.values[i]);
       maxP = Math.max(maxP, supertrend.values[i]);
+    }
+    if (bb && bb.upper[i] != null && bb.lower[i] != null) {
+      minP = Math.min(minP, bb.lower[i]);
+      maxP = Math.max(maxP, bb.upper[i]);
+    }
+    if (vwap && vwap[i] != null) {
+      minP = Math.min(minP, vwap[i]);
+      maxP = Math.max(maxP, vwap[i]);
     }
   }
   if (ichi) {
@@ -1087,6 +1249,31 @@ function draw() {
   if (state.streetMode) {
     drawEmaLine(ema50, "#06b6d4", 1.7);
     drawEmaLine(ema200, "#a855f7", 1.7);
+  }
+
+  // Bollinger Bands (20, 2.0)
+  if (bb) {
+    ctx.fillStyle = "rgba(96, 165, 250, 0.08)";
+    for (let i = Math.max(1, startBar); i <= endBar; i++) {
+      if (bb.upper[i - 1] == null || bb.upper[i] == null) continue;
+      ctx.beginPath();
+      ctx.moveTo(xOf(i - 1), yOf(bb.upper[i - 1]));
+      ctx.lineTo(xOf(i), yOf(bb.upper[i]));
+      ctx.lineTo(xOf(i), yOf(bb.lower[i]));
+      ctx.lineTo(xOf(i - 1), yOf(bb.lower[i - 1]));
+      ctx.closePath();
+      ctx.fill();
+    }
+    drawEmaLine(bb.upper, "rgba(96, 165, 250, 0.75)", 1.2);
+    ctx.setLineDash([3, 3]);
+    drawEmaLine(bb.basis, "rgba(148, 163, 184, 0.8)", 1.1);
+    ctx.setLineDash([]);
+    drawEmaLine(bb.lower, "rgba(96, 165, 250, 0.75)", 1.2);
+  }
+
+  // VWAP Overlay
+  if (vwap) {
+    drawEmaLine(vwap, "#ec4899", 1.5);
   }
 
   // Supertrend (10, 3.0) Overlay
@@ -1385,8 +1572,8 @@ function draw() {
     ctx.strokeStyle = colors.border;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(padL, volTop - volGap / 2);
-    ctx.lineTo(W - padR, volTop - volGap / 2);
+    ctx.moveTo(padL, volTop - subGap / 2);
+    ctx.lineTo(W - padR, volTop - subGap / 2);
     ctx.stroke();
 
     ctx.beginPath();
@@ -1425,6 +1612,133 @@ function draw() {
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
     ctx.fillText(`Vol ${fmtVol(maxVol)}`, W - padR + 6, volTop);
+  }
+
+  // RSI (14) Sub-Pane
+  if (rsi && rsiH > 0) {
+    const yRsi = v => rsiTop + ((100 - v) / 100) * (rsiH - 6) + 3;
+    ctx.save();
+    ctx.strokeStyle = colors.border;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padL, rsiTop - subGap / 2);
+    ctx.lineTo(W - padR, rsiTop - subGap / 2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.rect(padL, rsiTop, plotW, rsiH);
+    ctx.clip();
+
+    // 70 / 30 background tint
+    ctx.fillStyle = "rgba(239, 68, 68, 0.06)";
+    ctx.fillRect(padL, rsiTop, plotW, yRsi(70) - rsiTop);
+    ctx.fillStyle = "rgba(16, 185, 129, 0.06)";
+    ctx.fillRect(padL, yRsi(30), plotW, rsiTop + rsiH - yRsi(30));
+
+    // 70 / 50 / 30 reference lines
+    ctx.setLineDash([3, 3]);
+    for (const lvl of [70, 50, 30]) {
+      const ly = yRsi(lvl);
+      ctx.strokeStyle = lvl === 50 ? colors.grid : "rgba(148, 163, 184, 0.4)";
+      ctx.beginPath();
+      ctx.moveTo(padL, ly);
+      ctx.lineTo(padL + plotW, ly);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    // RSI Line
+    ctx.strokeStyle = "#c084fc";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    let rStarted = false;
+    for (let i = startBar; i <= endBar; i++) {
+      if (rsi[i] == null) continue;
+      const x = xOf(i), y = yRsi(rsi[i]);
+      if (!rStarted) { ctx.moveTo(x, y); rStarted = true; }
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.restore();
+
+    const curRsi = rsi[activeIdx];
+    ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.fillStyle = curRsi != null && curRsi >= 70 ? colors.down : curRsi != null && curRsi <= 30 ? colors.up : "#c084fc";
+    ctx.fillText(`RSI ${curRsi != null ? curRsi.toFixed(1) : "-"}`, W - padR + 6, rsiTop + 2);
+    ctx.fillStyle = colors.muted;
+    ctx.fillText("70 / 30", W - padR + 6, rsiTop + 18);
+  }
+
+  // MACD (12, 26, 9) Sub-Pane
+  if (macdData && macdH > 0) {
+    let maxAbs = 0;
+    for (let i = startBar; i <= endBar; i++) {
+      if (macdData.macd[i] != null) maxAbs = Math.max(maxAbs, Math.abs(macdData.macd[i]));
+      if (macdData.signal[i] != null) maxAbs = Math.max(maxAbs, Math.abs(macdData.signal[i]));
+      if (macdData.hist[i] != null) maxAbs = Math.max(maxAbs, Math.abs(macdData.hist[i]));
+    }
+    if (maxAbs <= 0) maxAbs = 1;
+    const yMacd = v => macdTop + macdH / 2 - (v / maxAbs) * ((macdH - 10) / 2);
+
+    ctx.save();
+    ctx.strokeStyle = colors.border;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padL, macdTop - subGap / 2);
+    ctx.lineTo(W - padR, macdTop - subGap / 2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.rect(padL, macdTop, plotW, macdH);
+    ctx.clip();
+
+    const yZero = yMacd(0);
+    ctx.strokeStyle = colors.grid;
+    ctx.beginPath();
+    ctx.moveTo(padL, yZero);
+    ctx.lineTo(padL + plotW, yZero);
+    ctx.stroke();
+
+    // Histogram
+    for (let i = startBar; i <= endBar; i++) {
+      const hv = macdData.hist[i];
+      if (hv == null) continue;
+      const x = xOf(i);
+      const yv = yMacd(hv);
+      ctx.globalAlpha = 0.55;
+      ctx.fillStyle = hv >= 0 ? colors.up : colors.down;
+      ctx.fillRect(x - candleW / 2, Math.min(yZero, yv), candleW, Math.max(1, Math.abs(yv - yZero)));
+    }
+    ctx.globalAlpha = 1.0;
+
+    // MACD & Signal lines
+    const drawMacdLine = (arr, stroke) => {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      let started = false;
+      for (let i = startBar; i <= endBar; i++) {
+        if (arr[i] == null) continue;
+        const x = xOf(i), y = yMacd(arr[i]);
+        if (!started) { ctx.moveTo(x, y); started = true; }
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    };
+    drawMacdLine(macdData.macd, "#3b82f6");
+    drawMacdLine(macdData.signal, "#f59e0b");
+    ctx.restore();
+
+    const curM = macdData.macd[activeIdx];
+    ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.fillStyle = "#3b82f6";
+    ctx.fillText(`MACD`, W - padR + 6, macdTop + 2);
+    ctx.fillStyle = curM != null && curM >= 0 ? colors.up : colors.down;
+    ctx.fillText(curM != null ? curM.toFixed(curM < 1 ? 4 : 2) : "-", W - padR + 6, macdTop + 17);
   }
 
   // Current Price Tag on Right Axis
@@ -1769,7 +2083,7 @@ document.getElementById("btnStreet").addEventListener("click", () => {
   syncActiveButtons();
   draw();
 });
-["chkTrendlines", "chkBox", "chkPivots", "chkEma", "chkIchimoku", "chkSupertrend", "chkVol"].forEach(id => {
+["chkTrendlines", "chkBox", "chkPivots", "chkEma", "chkIchimoku", "chkSupertrend", "chkVol", "chkBB", "chkVWAP", "chkRSI", "chkMACD"].forEach(id => {
   document.getElementById(id).addEventListener("change", draw);
 });
 document.getElementById("zoomIn").addEventListener("click", () => {
