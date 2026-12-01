@@ -17,9 +17,10 @@ from src.ai.gate import AIReviewGate
 from src.ai.providers import MockAIReviewer, create_ai_reviewer
 from src.backtest.engine import HedgeBacktestEngine
 from src.backtest.report import format_backtest_report, save_backtest_report
-from src.core.indicators import classify_regime_1h, compute_snapshot
+from src.core.indicators import classify_regime_1h, compute_snapshot, is_macro_bull_4h
 from src.core.risk import RiskManager
 from src.core.strategy import AdaptiveHedgeMartingaleStrategy
+from src.core.structure import analyze_market_structure
 from src.data.bybit_fetcher import BybitDataFetcher
 from src.data.news_fetcher import NewsFetcher
 from src.data.synthetic import (
@@ -176,18 +177,20 @@ async def run_live_command(args: argparse.Namespace) -> int:
     strategy = AdaptiveHedgeMartingaleStrategy(config)
     risk_manager = RiskManager(config)
 
+    base_url = os.getenv("BYBIT_BASE_URL", "").strip() or None
     async with BybitLiveBroker(
         config=config,
         api_key=api_key,
         api_secret=api_secret,
         testnet=testnet,
+        base_url=base_url,
     ) as broker:
         await broker.set_hedge_mode(coin="USDT")
         for sym in config.symbols:
             await broker.set_leverage(sym, config.exchange.leverage)
 
         wallet = await broker.get_wallet_balance()
-        logger.info("Connected to Bybit live broker (testnet=%s, wallet keys=%s)", testnet, list(wallet.keys()))
+        logger.info("Connected to Bybit live broker (testnet=%s, base_url=%s, wallet keys=%s)", testnet, broker.base_url, list(wallet.keys()))
 
         # Perform initial poll-and-evaluate cycle; loop until duration or interrupt
         start_time = asyncio.get_running_loop().time()
@@ -226,7 +229,8 @@ async def run_live_command(args: argparse.Namespace) -> int:
                 if not risk_manager.is_in_cooldown(now_ms):
                     for sym in config.symbols:
                         c5 = fetcher.fetch_klines(sym, "5m", now_ms - 12 * 3_600_000, now_ms)
-                        c1h = fetcher.fetch_klines(sym, "1h", now_ms - 120 * 3_600_000, now_ms)
+                        c1h = fetcher.fetch_klines(sym, "1h", now_ms - 180 * 3_600_000, now_ms)
+                        c4h = fetcher.fetch_klines(sym, "4h", now_ms - 480 * 3_600_000, now_ms)
                         if not c5:
                             continue
                         mark_prices.setdefault(sym, c5[-1].close)
@@ -235,6 +239,8 @@ async def run_live_command(args: argparse.Namespace) -> int:
                             continue
                         prev_snap = compute_snapshot(c5[:-1], config.strategy) if len(c5) >= 2 else None
                         regime_1h = classify_regime_1h(c1h, config.strategy)
+                        macro_bull_4h = is_macro_bull_4h(c4h, config.strategy)
+                        structure = analyze_market_structure(c1h, c4h, config.strategy)
                         for leg in (pos_map[sym].long_leg, pos_map[sym].short_leg):
                             if leg.is_open:
                                 exit_intent = strategy.evaluate_exit(
@@ -252,6 +258,8 @@ async def run_live_command(args: argparse.Namespace) -> int:
                                 snap_5m,
                                 prev_snap,
                                 total_equity * config.symbols[sym].allocation,
+                                macro_bull_4h=macro_bull_4h,
+                                structure=structure,
                             )
                             if intent is None:
                                 continue
@@ -261,11 +269,17 @@ async def run_live_command(args: argparse.Namespace) -> int:
                             if not ok:
                                 continue
                             if ai_gate is not None:
+                                tf_summary = (
+                                    {"structure": structure.as_dict()}
+                                    if structure is not None
+                                    else {}
+                                )
                                 ctx = MarketContext(
                                     symbol=sym,
                                     timestamp_ms=now_ms,
                                     current_price=mark_prices[sym],
                                     regime_1h=regime_1h,
+                                    timeframe_summary=tf_summary,
                                     news_headlines=news_fetcher.fetch_headlines(limit=5),
                                     proposed_order=intent.model_dump(mode="json"),
                                 )
