@@ -243,6 +243,11 @@ class StrategyParams(BaseModel):
     structure_box_short_min: float = 0.25
     structure_touch_atr: float = 0.8
     structure_break_atr: float = 0.5
+    structure_sizing_enabled: bool = False
+    structure_favorable_mult: float = 1.25
+    structure_unfavorable_mult: float = 0.50
+    structure_box_fav_long_max: float = 0.30
+    structure_box_fav_short_min: float = 0.70
     tp_light_mode: Literal["trailing", "maker_fixed"] = "trailing"
     tp_light_maker_pct: float = 0.005
     tp_light_activation_atr: float = 1.0

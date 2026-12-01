@@ -49,6 +49,10 @@ strategy:
   reversal_required_from_layer: 3
   block_countertrend_dca: true
   macro_bull_disable_short: false  # Optional flag; full Hedge Mode beat 4h EMA macro lock in both 2024 bull & 2025-2026 bear tests
+  structure_filter_enabled: false
+  structure_sizing_enabled: true   # 빗각/박스권 한계 기반 비중 틸트 (+9.69%→+19.14% 상승장 / +18.89%→+27.17% 하락장)
+  structure_favorable_mult: 1.25
+  structure_unfavorable_mult: 0.50
 
   # 100% Maker TP tiers
   tp_light_mode: "maker_fixed"

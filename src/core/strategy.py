@@ -125,6 +125,7 @@ class AdaptiveHedgeMartingaleStrategy:
                 return None
 
         use_structure = self.strategy_params.structure_filter_enabled and structure is not None
+        size_mult = self._structure_size_multiplier(side, structure)
 
         is_countertrend = self._is_countertrend(side, regime)
         base_qty = (allocated_equity * self.strategy_params.base_notional_pct) / close
@@ -156,7 +157,7 @@ class AdaptiveHedgeMartingaleStrategy:
             if not (price_trigger and rsi_trigger):
                 return None
 
-            qty = self.round_qty(symbol, base_qty)
+            qty = self.round_qty(symbol, base_qty * size_mult)
             if qty <= 0.0:
                 return None
 
@@ -215,7 +216,7 @@ class AdaptiveHedgeMartingaleStrategy:
             if not reversed_ok:
                 return None
 
-        raw_qty = base_qty * (self.strategy_params.martingale_mult ** (target_layer - 1))
+        raw_qty = base_qty * (self.strategy_params.martingale_mult ** (target_layer - 1)) * size_mult
         qty = self.round_qty(symbol, raw_qty)
         if qty <= 0.0:
             return None
@@ -236,6 +237,28 @@ class AdaptiveHedgeMartingaleStrategy:
                 f"last={leg.last_entry_price:.4f}, gap={required_gap:.4f}"
             ),
         )
+
+    def _structure_size_multiplier(
+        self,
+        side: Side,
+        structure: StructureSnapshot | None,
+    ) -> float:
+        if not self.strategy_params.structure_sizing_enabled or structure is None:
+            return 1.0
+        pos = structure.box_position_pct
+        if pos is None:
+            return 1.0
+        if side == Side.LONG:
+            if pos <= self.strategy_params.structure_box_fav_long_max or structure.near_support:
+                return self.strategy_params.structure_favorable_mult
+            if pos >= self.strategy_params.structure_box_long_max:
+                return self.strategy_params.structure_unfavorable_mult
+        else:
+            if pos >= self.strategy_params.structure_box_fav_short_min or structure.near_resistance:
+                return self.strategy_params.structure_favorable_mult
+            if pos <= self.strategy_params.structure_box_short_min:
+                return self.strategy_params.structure_unfavorable_mult
+        return 1.0
 
     def evaluate_exit(
         self,

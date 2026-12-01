@@ -53,6 +53,10 @@ strategy:
   layer_atr_gaps: [2.0, 3.0, 4.5, 6.5, 9.0]
   reversal_required_from_layer: 3
   block_countertrend_dca: true
+  structure_filter_enabled: false
+  structure_sizing_enabled: true
+  structure_favorable_mult: 1.25
+  structure_unfavorable_mult: 0.50
 
   # 100% Maker TP tiers (validated Sweet Spot: H1 +7.22%, H2 +10.04%, 1Y +12.88%)
   tp_light_mode: "maker_fixed"

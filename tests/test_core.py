@@ -1082,3 +1082,57 @@ def test_range_box_and_structure_strategy_filters(config: AppConfig) -> None:
         )
         is not None
     )
+
+
+def test_structure_soft_sizing_tilt(config: AppConfig) -> None:
+    """Verify structure_sizing_enabled scales favorable vs stretched limit entries cleanly."""
+    snap_oversold = IndicatorsSnapshot(
+        ema_fast=50000.0, ema_slow=49950.0, atr=100.0, rsi=25.0, adx=18.0
+    )
+    snap_overbought = IndicatorsSnapshot(
+        ema_fast=50000.0, ema_slow=50050.0, atr=100.0, rsi=75.0, adx=18.0
+    )
+    prev_snap = IndicatorsSnapshot(
+        ema_fast=50000.0, ema_slow=49950.0, atr=100.0, rsi=20.0, adx=18.0
+    )
+    c_low = [make_candle(49850.0, open_=49800.0)]
+    c_hi = [make_candle(50150.0, open_=50200.0)]
+
+    cfg = config.model_copy(deep=True)
+    cfg.strategy.structure_filter_enabled = False
+    cfg.strategy.structure_sizing_enabled = True
+    cfg.strategy.structure_favorable_mult = 1.25
+    cfg.strategy.structure_unfavorable_mult = 0.50
+    strat = AdaptiveHedgeMartingaleStrategy(cfg)
+
+    base_strat = AdaptiveHedgeMartingaleStrategy(config)
+    long_l0 = PositionLeg(symbol="BTCUSDT", side=Side.LONG)
+    short_l0 = PositionLeg(symbol="BTCUSDT", side=Side.SHORT)
+
+    base_long_qty = base_strat.evaluate_entry_and_dca(
+        "BTCUSDT", long_l0, MarketRegime.RANGE, c_low, snap_oversold, prev_snap, 10_000.0
+    ).qty
+    base_short_qty = base_strat.evaluate_entry_and_dca(
+        "BTCUSDT", short_l0, MarketRegime.RANGE, c_hi, snap_overbought, prev_snap, 10_000.0
+    ).qty
+
+    floor_struct = StructureSnapshot(box_low=49500.0, box_high=51500.0, box_position_pct=0.18, near_support=True)
+    ceil_struct = StructureSnapshot(box_low=48500.0, box_high=50500.0, box_position_pct=0.85, near_resistance=True)
+
+    fav_long = strat.evaluate_entry_and_dca(
+        "BTCUSDT", long_l0, MarketRegime.RANGE, c_low, snap_oversold, prev_snap, 10_000.0, structure=floor_struct
+    )
+    unfav_long = strat.evaluate_entry_and_dca(
+        "BTCUSDT", long_l0, MarketRegime.RANGE, c_low, snap_oversold, prev_snap, 10_000.0, structure=ceil_struct
+    )
+    fav_short = strat.evaluate_entry_and_dca(
+        "BTCUSDT", short_l0, MarketRegime.RANGE, c_hi, snap_overbought, prev_snap, 10_000.0, structure=ceil_struct
+    )
+    unfav_short = strat.evaluate_entry_and_dca(
+        "BTCUSDT", short_l0, MarketRegime.RANGE, c_hi, snap_overbought, prev_snap, 10_000.0, structure=floor_struct
+    )
+
+    assert fav_long is not None and fav_long.qty > base_long_qty
+    assert unfav_long is not None and unfav_long.qty < base_long_qty
+    assert fav_short is not None and fav_short.qty > base_short_qty
+    assert unfav_short is not None and unfav_short.qty < base_short_qty
