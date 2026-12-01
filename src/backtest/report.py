@@ -31,6 +31,15 @@ def format_backtest_report(result: BacktestResult) -> str:
         ("Circuit Breakers", f"{result.circuit_breakers}"),
         ("Layer Distribution", layer_dist_str),
     ]
+    if result.total_capital_injected > 0.0 or result.sweep_count > 0 or result.blowup_count > 0:
+        rows.extend(
+            [
+                ("Profit Sweeps", f"{result.sweep_count}"),
+                ("Vault Swept", f"${result.vault_swept_total:,.2f}"),
+                ("Sub-Account Blowups", f"{result.blowup_count}"),
+                ("Total Injected", f"${result.total_capital_injected:,.2f}"),
+            ]
+        )
 
     key_w = max(len(k) for k, _ in rows)
     val_w = max(len(v) for _, v in rows)

@@ -172,6 +172,10 @@ class BacktestResult(BaseModel):
     trades: list[TradeRecord] = Field(default_factory=list)
     equity_curve: list[tuple[int, float]] = Field(default_factory=list)
     layer_distribution: dict[int, int] = Field(default_factory=dict)
+    sweep_count: int = 0
+    vault_swept_total: float = 0.0
+    blowup_count: int = 0
+    total_capital_injected: float = 0.0
 
 
 class SymbolConfig(BaseModel):
@@ -220,6 +224,14 @@ class StrategyParams(BaseModel):
     partial_unwind_min_opp_layer: int = 3
 
 
+class ProfitSweepConfig(BaseModel):
+    enabled: bool = False
+    wallet_unit: float = 1000.0
+    sweep_target: float = 2000.0
+    auto_refill_on_blowup: bool = True
+    blowup_floor_pct: float = 0.15
+
+
 class RiskParams(BaseModel):
     initial_capital: float = 1000.0
     max_symbol_margin_pct: float = 0.30
@@ -227,6 +239,7 @@ class RiskParams(BaseModel):
     max_hold_hours: float = 72.0
     circuit_breaker_dd_pct: float = 0.20
     circuit_breaker_cooldown_hours: float = 6.0
+    profit_sweep: ProfitSweepConfig = Field(default_factory=ProfitSweepConfig)
 
 
 class AIGateConfig(BaseModel):

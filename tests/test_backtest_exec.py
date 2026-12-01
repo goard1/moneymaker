@@ -935,3 +935,87 @@ class TestAdditionalEdgeCases:
         assert result.total_trades >= 1
         assert result.liquidations == 0
 
+    def test_profit_sweep_vault_and_paper_broker_persistence(self, tmp_path: Path) -> None:
+        """Profit Sweep sweeps excess equity above sweep_target to vault and persists metrics."""
+        cfg = AppConfig.from_yaml("config/settings_sweep_aggressive.yaml")
+        cfg.symbols = {"XRPUSDT": cfg.symbols["XRPUSDT"]}
+        cfg.symbols["XRPUSDT"].allocation = 1.0
+        cfg.strategy.entry_atr_mult = 0.2
+        cfg.strategy.rsi_oversold = 48.0
+        cfg.strategy.base_notional_pct = 1.5
+        cfg.strategy.tp_light_maker_pct = 0.05  # +5% maker TP
+        cfg.risk.profit_sweep.wallet_unit = 1000.0
+        cfg.risk.profit_sweep.sweep_target = 1050.0  # +5% on 1.5x notional (+7.5%) triggers sweep
+
+        candles: list[Candle] = []
+        price = 1.0
+        t = BASE_TS
+
+        for i in range(250):
+            step = 0.004 if (i % 4 < 2) else -0.004
+            candles.append(
+                Candle(
+                    timestamp=t,
+                    open=price,
+                    high=price + 0.006,
+                    low=price - 0.006,
+                    close=price + step,
+                    volume=5000.0,
+                )
+            )
+            price += step
+            t += ONE_MIN_MS
+
+        # Dip on 5m bar to trigger LONG L1
+        for _ in range(5):
+            next_px = price - 0.015
+            candles.append(
+                Candle(
+                    timestamp=t,
+                    open=price,
+                    high=price + 0.002,
+                    low=next_px - 0.002,
+                    close=next_px,
+                    volume=8000.0,
+                )
+            )
+            price = next_px
+            t += ONE_MIN_MS
+
+        # Bounce +6% to hit +5% maker TP and trigger Profit Sweep
+        candles.append(
+            Candle(
+                timestamp=t,
+                open=price,
+                high=price * 1.06,
+                low=price,
+                close=price * 1.055,
+                volume=10000.0,
+            )
+        )
+
+        res = HedgeBacktestEngine(cfg).run({"XRPUSDT": candles})
+        assert res.sweep_count >= 1
+        assert res.vault_swept_total >= 50.0
+        assert res.total_capital_injected == pytest.approx(1000.0)
+        report_txt = format_backtest_report(res)
+        assert "Profit Sweeps" in report_txt
+        assert "Vault Swept" in report_txt
+
+        # Verify PaperBroker direct sweep + state persistence
+        state_file = tmp_path / "sweep_paper_state.json"
+        broker = PaperBroker(cfg, state_path=state_file)
+        assert broker.profit_sweep_enabled is True
+        assert broker.cash == pytest.approx(1000.0)
+        broker.cash = 1120.0
+        broker._check_profit_sweep_when_flat()
+        assert broker.sweep_count == 1
+        assert broker.vault_swept_total == pytest.approx(120.0)
+        assert broker.cash == pytest.approx(1000.0)
+        broker.save_state(state_file)
+
+        restored = PaperBroker(cfg, state_path=state_file)
+        assert restored.sweep_count == 1
+        assert restored.vault_swept_total == pytest.approx(120.0)
+
+

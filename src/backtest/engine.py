@@ -236,7 +236,15 @@ class HedgeBacktestEngine:
         """Run chronological 1m simulation across all configured symbols."""
         self.risk_manager = RiskManager(self.config)
         initial_capital = float(self.config.risk.initial_capital)
-        cash = initial_capital
+        ps_cfg = self.config.risk.profit_sweep
+        ps_enabled = bool(ps_cfg.enabled)
+        wallet_unit = float(ps_cfg.wallet_unit) if ps_enabled else initial_capital
+        reserve_base = max(initial_capital, wallet_unit) if ps_enabled else initial_capital
+        cash = wallet_unit if ps_enabled else initial_capital
+        total_capital_injected = wallet_unit if ps_enabled else 0.0
+        vault_swept_total = 0.0
+        sweep_count = 0
+        blowup_count = 0
 
         active_gate: AIReviewGate | None = None
         if use_ai_gate:
@@ -325,8 +333,8 @@ class HedgeBacktestEngine:
         equity_curve: list[tuple[int, float]] = []
         layer_distribution: dict[int, int] = {}
 
-        peak_equity = initial_capital
-        cb_anchor_equity = initial_capital
+        peak_equity = reserve_base
+        cb_anchor_equity = wallet_unit
         max_drawdown_pct = 0.0
         liquidations = 0
         circuit_breakers = 0
@@ -343,6 +351,25 @@ class HedgeBacktestEngine:
                 total += pos.long_leg.unrealized_pnl(px)
                 total += pos.short_leg.unrealized_pnl(px)
             return total
+
+        def any_leg_open() -> bool:
+            return any(p.long_leg.is_open or p.short_leg.is_open for p in positions.values())
+
+        def check_profit_sweep_when_flat() -> None:
+            nonlocal cash, vault_swept_total, sweep_count, blowup_count, total_capital_injected, cb_anchor_equity
+            if not ps_enabled or any_leg_open():
+                return
+            if cash >= ps_cfg.sweep_target:
+                vault_swept_total += cash - wallet_unit
+                cash = wallet_unit
+                sweep_count += 1
+                cb_anchor_equity = wallet_unit
+            elif cash <= wallet_unit * ps_cfg.blowup_floor_pct:
+                blowup_count += 1
+                if ps_cfg.auto_refill_on_blowup:
+                    total_capital_injected += max(0.0, wallet_unit - cash)
+                    cash = wallet_unit
+                    cb_anchor_equity = wallet_unit
 
         def execute_open(
             sym: str,
@@ -613,6 +640,13 @@ class HedgeBacktestEngine:
                                 ts,
                                 f"Cross MMR Liquidation {leg.side.value} L{leg.layers}: eq={cash + worst_upnl:.2f} <= mm={total_maint_margin:.2f}",
                             )
+                    if ps_enabled:
+                        blowup_count += 1
+                        if ps_cfg.auto_refill_on_blowup:
+                            cash = max(cash, 0.0)
+                            total_capital_injected += max(0.0, wallet_unit - cash)
+                            cash = wallet_unit
+                            cb_anchor_equity = wallet_unit
             else:
                 for sym in symbols:
                     c1m = candles_1m_map[sym].get(ts)
@@ -759,6 +793,8 @@ class HedgeBacktestEngine:
                             )
                             partial_unwind_count += 1
 
+            check_profit_sweep_when_flat()
+
             # 6. Closed 5m bar boundaries -> Entry & DCA evaluation
             if closed_5m_symbols and not self.risk_manager.is_in_cooldown(ts):
                 for sym in closed_5m_symbols:
@@ -831,17 +867,23 @@ class HedgeBacktestEngine:
                         execute_open(sym, leg, intent, fill_px, ts)
 
             # 7. Equity curve & drawdown update
-            equity_end = cash + total_unrealized_pnl()
+            check_profit_sweep_when_flat()
+            u_pnl_end = total_unrealized_pnl()
+            if ps_enabled:
+                equity_end = reserve_base + vault_swept_total + cash + u_pnl_end - total_capital_injected
+            else:
+                equity_end = cash + u_pnl_end
             peak_equity = max(peak_equity, equity_end)
             if peak_equity > 0.0:
                 dd_pct = ((peak_equity - equity_end) / peak_equity) * 100.0
                 max_drawdown_pct = max(max_drawdown_pct, dd_pct)
             equity_curve.append((ts, equity_end))
 
-        final_equity = equity_curve[-1][1] if equity_curve else initial_capital
+        base_cap = reserve_base if ps_enabled else initial_capital
+        final_equity = equity_curve[-1][1] if equity_curve else base_cap
         total_return_pct = (
-            ((final_equity - initial_capital) / initial_capital) * 100.0
-            if initial_capital > 0.0
+            ((final_equity - base_cap) / base_cap) * 100.0
+            if base_cap > 0.0
             else 0.0
         )
 
@@ -859,7 +901,7 @@ class HedgeBacktestEngine:
         )
 
         return BacktestResult(
-            initial_capital=initial_capital,
+            initial_capital=base_cap,
             final_equity=final_equity,
             total_return_pct=total_return_pct,
             max_drawdown_pct=max_drawdown_pct,
@@ -875,4 +917,8 @@ class HedgeBacktestEngine:
             trades=trades,
             equity_curve=equity_curve,
             layer_distribution=dict(sorted(layer_distribution.items())),
+            sweep_count=sweep_count,
+            vault_swept_total=vault_swept_total,
+            blowup_count=blowup_count,
+            total_capital_injected=total_capital_injected,
         )

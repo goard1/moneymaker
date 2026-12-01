@@ -68,8 +68,17 @@ class PaperBroker:
         self.strategy = AdaptiveHedgeMartingaleStrategy(config)
         self.risk_manager = RiskManager(config)
 
-        self.cash: float = float(config.risk.initial_capital)
+        ps_cfg = config.risk.profit_sweep
+        self.profit_sweep_enabled: bool = bool(ps_cfg.enabled)
+        self.wallet_unit: float = (
+            float(ps_cfg.wallet_unit) if self.profit_sweep_enabled else float(config.risk.initial_capital)
+        )
+        self.cash: float = self.wallet_unit
         self.peak_equity: float = self.cash
+        self.vault_swept_total: float = 0.0
+        self.sweep_count: int = 0
+        self.blowup_count: int = 0
+        self.total_capital_injected: float = self.wallet_unit if self.profit_sweep_enabled else 0.0
         self.positions: dict[str, SymbolPositions] = {
             sym: SymbolPositions.empty(sym) for sym in config.symbols
         }
@@ -115,6 +124,48 @@ class PaperBroker:
 
     def total_equity(self) -> float:
         return self.cash + self.unrealized_pnl_total()
+
+    def _any_leg_open(self) -> bool:
+        return any(
+            pos.long_leg.is_open or pos.short_leg.is_open
+            for pos in self.positions.values()
+        )
+
+    def _check_profit_sweep_when_flat(self) -> None:
+        if not self.profit_sweep_enabled or self._any_leg_open():
+            return
+        ps_cfg = self.config.risk.profit_sweep
+        if self.cash >= ps_cfg.sweep_target:
+            swept = self.cash - self.wallet_unit
+            self.vault_swept_total += swept
+            self.cash = self.wallet_unit
+            self.sweep_count += 1
+            self._cb_anchor_equity = self.wallet_unit
+            logger.info(
+                "[PROFIT SWEEP #%d] Swept $%.2f to Safe Vault (Vault Total: $%.2f, Wallet reset to $%.2f)",
+                self.sweep_count,
+                swept,
+                self.vault_swept_total,
+                self.wallet_unit,
+            )
+        elif self.cash <= self.wallet_unit * ps_cfg.blowup_floor_pct:
+            self.blowup_count += 1
+            if ps_cfg.auto_refill_on_blowup:
+                refill = max(0.0, self.wallet_unit - max(self.cash, 0.0))
+                self.total_capital_injected += refill
+                self.cash = self.wallet_unit
+                self._cb_anchor_equity = self.wallet_unit
+                logger.warning(
+                    "[BLOWUP REFILL #%d] Sub-account refilled by $%.2f (Total Injected: $%.2f)",
+                    self.blowup_count,
+                    refill,
+                    self.total_capital_injected,
+                )
+
+    def net_profit(self) -> float:
+        if not self.profit_sweep_enabled:
+            return self.total_equity() - float(self.config.risk.initial_capital)
+        return self.vault_swept_total + self.total_equity() - self.total_capital_injected
 
     def update_funding_rate(self, symbol: str, rate: float) -> None:
         self.funding_rates[symbol] = float(rate)
@@ -540,6 +591,20 @@ class PaperBroker:
                         )
                         if rec is not None:
                             executed.append(rec)
+                if self.profit_sweep_enabled:
+                    self.blowup_count += 1
+                    if self.config.risk.profit_sweep.auto_refill_on_blowup:
+                        self.cash = max(self.cash, 0.0)
+                        refill = max(0.0, self.wallet_unit - self.cash)
+                        self.total_capital_injected += refill
+                        self.cash = self.wallet_unit
+                        self._cb_anchor_equity = self.wallet_unit
+                        logger.warning(
+                            "[BLOWUP REFILL #%d] Liquidated; refilled $%.2f (Total Injected: $%.2f)",
+                            self.blowup_count,
+                            refill,
+                            self.total_capital_injected,
+                        )
         else:
             for leg in (pos.long_leg, pos.short_leg):
                 if not leg.is_open or leg.avg_price <= 0.0:
@@ -638,6 +703,7 @@ class PaperBroker:
                             executed.append(unwind_rec)
                             self.partial_unwind_count += 1
 
+        self._check_profit_sweep_when_flat()
         self.peak_equity = max(self.peak_equity, self.total_equity())
         if self.state_path is not None:
             self.save_state(self.state_path)
@@ -918,6 +984,10 @@ class PaperBroker:
         payload = {
             "cash": self.cash,
             "peak_equity": self.peak_equity,
+            "vault_swept_total": self.vault_swept_total,
+            "sweep_count": self.sweep_count,
+            "blowup_count": self.blowup_count,
+            "total_capital_injected": self.total_capital_injected,
             "mark_prices": self.mark_prices,
             "liquidations": self.liquidations,
             "circuit_breakers": self.circuit_breakers,
@@ -935,6 +1005,10 @@ class PaperBroker:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
         self.cash = float(raw.get("cash", self.cash))
         self.peak_equity = float(raw.get("peak_equity", self.cash))
+        self.vault_swept_total = float(raw.get("vault_swept_total", self.vault_swept_total))
+        self.sweep_count = int(raw.get("sweep_count", self.sweep_count))
+        self.blowup_count = int(raw.get("blowup_count", self.blowup_count))
+        self.total_capital_injected = float(raw.get("total_capital_injected", self.total_capital_injected))
         self.mark_prices = {k: float(v) for k, v in raw.get("mark_prices", {}).items()}
         self.liquidations = int(raw.get("liquidations", 0))
         self.circuit_breakers = int(raw.get("circuit_breakers", 0))
