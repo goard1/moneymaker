@@ -22,6 +22,7 @@ from src.core.indicators import (
 )
 from src.core.risk import RiskManager
 from src.core.strategy import AdaptiveHedgeMartingaleStrategy
+from src.core.structure import analyze_market_structure
 from src.data.synthetic import resample_candles
 from src.models import (
     AppConfig,
@@ -35,6 +36,7 @@ from src.models import (
     PositionLeg,
     Side,
     StrategyParams,
+    StructureSnapshot,
     SymbolPositions,
     TradeRecord,
 )
@@ -340,6 +342,7 @@ class HedgeBacktestEngine:
         idx_15m: dict[str, int] = {sym: -1 for sym in symbols}
         idx_1h: dict[str, int] = {sym: -1 for sym in symbols}
         idx_4h: dict[str, int] = {sym: -1 for sym in symbols}
+        structure_cache: dict[str, StructureSnapshot | None] = {sym: None for sym in symbols}
 
         trades: list[TradeRecord] = []
         equity_curve: list[tuple[int, float]] = []
@@ -512,6 +515,8 @@ class HedgeBacktestEngine:
                 entry = _tf_summary_entry(tf_map[sym], ptr_map[sym])
                 if entry is not None:
                     summary[name] = entry
+            if structure_cache[sym] is not None:
+                summary["structure"] = structure_cache[sym].as_dict()
 
             pos = positions[sym]
             px = mark_prices[sym]
@@ -569,11 +574,12 @@ class HedgeBacktestEngine:
                 if c1m is not None:
                     mark_prices[sym] = c1m.close
 
-                for tf_map, ptr_map, is_5m in (
-                    (tf_5m, idx_5m, True),
-                    (tf_15m, idx_15m, False),
-                    (tf_1h, idx_1h, False),
-                    (tf_4h, idx_4h, False),
+                structure_dirty = False
+                for tf_key, tf_map, ptr_map in (
+                    ("5m", tf_5m, idx_5m),
+                    ("15m", tf_15m, idx_15m),
+                    ("1h", tf_1h, idx_1h),
+                    ("4h", tf_4h, idx_4h),
                 ):
                     tf_obj = tf_map[sym]
                     advanced = False
@@ -583,8 +589,23 @@ class HedgeBacktestEngine:
                     ):
                         ptr_map[sym] += 1
                         advanced = True
-                    if is_5m and advanced:
+                    if tf_key == "5m" and advanced:
                         closed_5m_symbols.append(sym)
+                    elif tf_key in ("1h", "4h") and advanced:
+                        structure_dirty = True
+
+                if structure_dirty and idx_1h[sym] >= 0:
+                    end_1h = idx_1h[sym] + 1
+                    end_4h = idx_4h[sym] + 1 if idx_4h[sym] >= 0 else 0
+                    c1h_slice = tf_1h[sym].candles[max(0, end_1h - 180) : end_1h]
+                    c4h_slice = (
+                        tf_4h[sym].candles[max(0, end_4h - 120) : end_4h]
+                        if end_4h > 0
+                        else []
+                    )
+                    structure_cache[sym] = analyze_market_structure(
+                        c1h_slice, c4h_slice, self.config.strategy
+                    )
 
             # 1. 8h Funding settlement
             for sym in symbols:
@@ -850,6 +871,7 @@ class HedgeBacktestEngine:
                             prev_snap_5m=prev_snap_5m,
                             allocated_equity=allocated_eq,
                             macro_bull_4h=macro_bull_4h,
+                            structure=structure_cache[sym],
                         )
                         if intent is None:
                             continue

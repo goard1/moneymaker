@@ -65,4 +65,26 @@
 | `ETHUSDT` 단독 | `-3.91%` | `-4.60%` | `15.93%` / `22.18%` | 상승·하락 모두 손실 (제외 권장) |
 | `BTC 50% + ETH 50%` | `+2.48%` | `-13.20%` | `10.28%` / `29.42%` | 180일 블로우업 2회 발생 (비추천) |
 
+---
 
+## 5. 인과성 기반 추세선(빗각) + 박스권 구조 모델 A/B 검증 (`src/core/structure.py`)
+
+- **구현 방식**: 미래 캔들 참조 없는 인과적 스윙 피벗(`left=3, right=3`) 기반 `1h` + `4h` 상승/하락 추세선(빗각) 투영, `1h` 수평 박스권(`box_low`, `box_high`, `box_position_pct`), 터치(`near_support`/`near_resistance`) 및 이탈(`support_broken`/`resistance_broken`) 판별.
+- **엔진 통합**: `MarketContext.timeframe_summary["structure"]`로 AI Review Gate에 항상 전달되며, 코어 진입/물타기 차단은 `structure_filter_enabled` 옵션(`false` 기본값)으로 제어.
+
+| 프리셋 (`BTC 50% + XRP 50%`) | 빗각/박스권 필터 모드 | 2024 상승장 92일 | 최근 하락장 165일 | 상승/하락 MDD |
+| :--- | :--- | :---: | :---: | :---: |
+| **`Sweep_Aggressive`** | **`A_Baseline` (필터 OFF, 기본값)** | `+9.69%` | **`+18.89%`** | `14.40%` / `10.50%` |
+| `Sweep_Aggressive` | `B_PauseBreak` (이탈 시 물타기 중단) | **`+11.45%`** | `-6.89%` | **`12.04%`** / `15.97%` |
+| `Sweep_Aggressive` | `C_BadZone+Pause` (고점/저점 L1 차단 + 중단) | `+5.69%` | `+11.19%` (블로우업 `0`회) | `13.60%` / **`9.85%`** |
+| `Sweep_Aggressive` | `D_BadZoneOnly` (박스권 끝단 L1 차단만) | `+7.35%` | `+13.75%` | `14.34%` / `10.09%` |
+| `Sweep_Aggressive` | `E_StrictTouch+Pause` (엄격 터치 진입만) | `-6.89%` | `-6.25%` | `10.63%` / `15.19%` |
+| **`Sweet_Spot_5m`** | **`A_Baseline` (필터 OFF)** | `-4.89%` | **`+7.52%`** | `27.11%` / **`20.83%`** |
+| `Sweet_Spot_5m` | `B_PauseBreak` | `-10.04%` | `-2.75%` | `28.44%` / `21.95%` |
+| `Sweet_Spot_5m` | `C_BadZone+Pause` | `-15.21%` | `-8.31%` | `30.32%` / `22.05%` |
+| `Sweet_Spot_5m` | `D_BadZoneOnly` | `-9.65%` | `+2.40%` | `28.37%` / `22.70%` |
+| `Sweet_Spot_5m` | `E_StrictTouch+Pause` | `-6.34%` | `-15.60%` | **`20.82%`** / `28.86%` |
+
+- **결론**:
+  - 2024 상승장에서는 `B_PauseBreak`가 수익(`+9.69% → +11.45%`)·MDD(`14.40% → 12.04%`)를 개선했고, 하락장에서는 `C_BadZone+Pause`가 블로우업 `0`회·최저 MDD(`9.85%`)로 방어력을 높였으나, 마틴게일 특성상 추세선 이탈 구간에서 물타기를 정지하거나 거래 횟수를 과도하게 줄이면 평균회귀 반등 복구가 늦어져 합산 수익은 기본 Hedge-Martingale(`A_Baseline`)이 우위.
+  - 따라서 코어 룰 차단은 **기본 `false` 옵션**으로 유지해 검증된 기본 수익률을 보존하면서, AI Gate가 실시간으로 빗각/박스권 구조를 판단할 수 있도록 `MarketContext`에 상시 연동함.

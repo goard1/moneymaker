@@ -17,6 +17,12 @@ from src.core.indicators import (
 )
 from src.core.risk import RiskManager
 from src.core.strategy import AdaptiveHedgeMartingaleStrategy
+from src.core.structure import (
+    analyze_market_structure,
+    compute_range_box,
+    extract_causal_pivots,
+    fit_pivot_trendline,
+)
 from src.models import (
     AppConfig,
     Candle,
@@ -27,6 +33,7 @@ from src.models import (
     PositionLeg,
     Side,
     StrategyParams,
+    StructureSnapshot,
     SymbolPositions,
 )
 
@@ -863,3 +870,215 @@ def test_macro_bull_4h_and_disable_short(config: AppConfig) -> None:
     )
 
 
+def test_causal_pivots_zero_lookahead() -> None:
+    """Confirm pivots extracted on candles[:k] never depend on bars >= k."""
+    closes = [
+        100.0, 102.0, 104.0, 108.0, 105.0, 102.0, 99.0,  # high pivot at idx 3
+        96.0, 93.0, 97.0, 101.0, 104.0,                  # low pivot at idx 8
+        106.0, 110.0, 107.0, 103.0, 101.0,               # high pivot at idx 13
+        98.0, 100.0, 103.0, 105.0,
+    ]
+    candles = [
+        make_candle(
+            c,
+            open_=c - 0.5,
+            high=c + 1.0,
+            low=c - 1.0,
+            ts=1_700_000_000_000 + i * 3_600_000,
+        )
+        for i, c in enumerate(closes)
+    ]
+
+    k = 13  # Up to index 12 closed
+    highs_prefix, lows_prefix = extract_causal_pivots(candles[:k], left_bars=3, right_bars=3)
+    assert highs_prefix == [(3, 109.0)]
+    assert lows_prefix == [(8, 92.0)]
+
+    # Mutate future bars >= k wildly and verify earlier confirmed pivots remain identical
+    mutated = list(candles[:k]) + [
+        make_candle(500.0, high=520.0, low=10.0, ts=1_700_000_000_000 + j * 3_600_000)
+        for j in range(k, len(candles))
+    ]
+    highs_mutated, lows_mutated = extract_causal_pivots(mutated, left_bars=3, right_bars=3)
+    assert [p for p in highs_mutated if p[0] < k - 3] == highs_prefix
+    assert [p for p in lows_mutated if p[0] < k - 3] == lows_prefix
+
+
+def test_diagonal_trendline_projection_and_break(config: AppConfig) -> None:
+    """Verify ascending diagonal support (빗각) projection, touch, and break detection."""
+    # Construct 30 1h candles with two rising swing lows:
+    # - Low pivot #1 around idx 6 (~100.0)
+    # - Low pivot #2 around idx 16 (~110.0 -> slope = +1.0/bar)
+    # - Projected support at idx 29 should be near 123.0
+    candles_1h: list[Candle] = []
+    for i in range(30):
+        base_sup = 94.0 + i * 1.0
+        # Add clean wave above base_sup touching at idx 6 and idx 16
+        dist_6 = abs(i - 6)
+        dist_16 = abs(i - 16)
+        if i <= 11:
+            c = base_sup + min(dist_6, 5) * 1.5
+        else:
+            c = base_sup + min(dist_16, 5) * 1.5
+        candles_1h.append(
+            make_candle(
+                c,
+                open_=c - 0.3,
+                high=c + 0.8,
+                low=c - 0.5,
+                ts=1_700_000_000_000 + i * 3_600_000,
+            )
+        )
+
+    # Touch case: last candle sits right near projected ascending support (~123)
+    snap_touch = analyze_market_structure(candles_1h, [], config.strategy)
+    assert snap_touch is not None
+    assert snap_touch.support_1h is not None
+    assert snap_touch.support_slope_1h is not None
+    assert snap_touch.support_slope_1h > 0.5
+    assert snap_touch.box_low is not None and snap_touch.box_high is not None
+
+    # Breakdown case: last candle closes well below projected ascending support
+    broken_candles = list(candles_1h[:-1]) + [
+        make_candle(
+            105.0,
+            open_=115.0,
+            high=116.0,
+            low=104.0,
+            ts=candles_1h[-1].timestamp,
+        )
+    ]
+    snap_broken = analyze_market_structure(broken_candles, [], config.strategy)
+    assert snap_broken is not None
+    assert snap_broken.support_broken is True
+
+
+def test_range_box_and_structure_strategy_filters(config: AppConfig) -> None:
+    """Verify L1 box-zone blocking, touch requirement, and DCA pause on break."""
+    snap_oversold = IndicatorsSnapshot(
+        ema_fast=50000.0, ema_slow=49950.0, atr=100.0, rsi=25.0, adx=18.0
+    )
+    prev_snap = IndicatorsSnapshot(
+        ema_fast=50000.0, ema_slow=49950.0, atr=100.0, rsi=20.0, adx=18.0
+    )
+    candle_low = [make_candle(49850.0, open_=49800.0)]
+
+    # 1. Default (structure_filter_enabled=False) ignores structure snapshot
+    strat_default = AdaptiveHedgeMartingaleStrategy(config)
+    long_l0 = PositionLeg(symbol="BTCUSDT", side=Side.LONG)
+    bad_structure = StructureSnapshot(
+        box_low=48000.0,
+        box_high=50000.0,
+        box_position_pct=0.92,
+        near_support=False,
+        support_broken=True,
+    )
+    assert (
+        strat_default.evaluate_entry_and_dca(
+            "BTCUSDT",
+            long_l0,
+            MarketRegime.RANGE,
+            candle_low,
+            snap_oversold,
+            prev_snap,
+            5000.0,
+            structure=bad_structure,
+        )
+        is not None
+    )
+
+    # 2. Enabled structure_block_bad_zone_l1 blocks LONG near box top (>0.75)
+    cfg_struct = config.model_copy(deep=True)
+    cfg_struct.strategy.structure_filter_enabled = True
+    cfg_struct.strategy.structure_block_bad_zone_l1 = True
+    cfg_struct.strategy.structure_pause_dca_on_break = True
+    strat_struct = AdaptiveHedgeMartingaleStrategy(cfg_struct)
+
+    assert (
+        strat_struct.evaluate_entry_and_dca(
+            "BTCUSDT",
+            long_l0,
+            MarketRegime.RANGE,
+            candle_low,
+            snap_oversold,
+            prev_snap,
+            5000.0,
+            structure=bad_structure,
+        )
+        is None
+    )
+
+    good_structure = StructureSnapshot(
+        box_low=49500.0,
+        box_high=51500.0,
+        box_position_pct=0.18,
+        near_support=True,
+        support_broken=False,
+    )
+    assert (
+        strat_struct.evaluate_entry_and_dca(
+            "BTCUSDT",
+            long_l0,
+            MarketRegime.RANGE,
+            candle_low,
+            snap_oversold,
+            prev_snap,
+            5000.0,
+            structure=good_structure,
+        )
+        is not None
+    )
+
+    # 3. Require touch L1 blocks entries away from support/resistance
+    cfg_touch = cfg_struct.model_copy(deep=True)
+    cfg_touch.strategy.structure_require_touch_l1 = True
+    strat_touch = AdaptiveHedgeMartingaleStrategy(cfg_touch)
+    mid_no_touch = StructureSnapshot(
+        box_low=49000.0,
+        box_high=51000.0,
+        box_position_pct=0.45,
+        near_support=False,
+        support_broken=False,
+    )
+    assert (
+        strat_touch.evaluate_entry_and_dca(
+            "BTCUSDT",
+            long_l0,
+            MarketRegime.RANGE,
+            candle_low,
+            snap_oversold,
+            prev_snap,
+            5000.0,
+            structure=mid_no_touch,
+        )
+        is None
+    )
+
+    # 4. DCA paused when diagonal support is broken
+    long_l1 = PositionLeg(symbol="BTCUSDT", side=Side.LONG, layers=1, qty=0.01, avg_price=50100.0, last_entry_price=50100.0)
+    assert (
+        strat_struct.evaluate_entry_and_dca(
+            "BTCUSDT",
+            long_l1,
+            MarketRegime.RANGE,
+            candle_low,
+            snap_oversold,
+            prev_snap,
+            5000.0,
+            structure=bad_structure,
+        )
+        is None
+    )
+    assert (
+        strat_struct.evaluate_entry_and_dca(
+            "BTCUSDT",
+            long_l1,
+            MarketRegime.RANGE,
+            candle_low,
+            snap_oversold,
+            prev_snap,
+            5000.0,
+            structure=good_structure,
+        )
+        is not None
+    )

@@ -56,6 +56,27 @@ class IndicatorsSnapshot(BaseModel):
     volume_sma: float | None = None
 
 
+class StructureSnapshot(BaseModel):
+    """Causal diagonal trendline (빗각) + horizontal range box market structure snapshot."""
+
+    support_1h: float | None = None
+    resistance_1h: float | None = None
+    support_slope_1h: float | None = None
+    resistance_slope_1h: float | None = None
+    support_4h: float | None = None
+    resistance_4h: float | None = None
+    box_low: float | None = None
+    box_high: float | None = None
+    box_position_pct: float | None = None
+    near_support: bool = False
+    near_resistance: bool = False
+    support_broken: bool = False
+    resistance_broken: bool = False
+
+    def as_dict(self) -> dict[str, float | bool | None]:
+        return self.model_dump()
+
+
 class PositionLeg(BaseModel):
     symbol: str
     side: Side
@@ -214,6 +235,14 @@ class StrategyParams(BaseModel):
     reversal_required_from_layer: int = 3
     block_countertrend_dca: bool = False
     macro_bull_disable_short: bool = False
+    structure_filter_enabled: bool = False
+    structure_block_bad_zone_l1: bool = True
+    structure_require_touch_l1: bool = False
+    structure_pause_dca_on_break: bool = True
+    structure_box_long_max: float = 0.75
+    structure_box_short_min: float = 0.25
+    structure_touch_atr: float = 0.8
+    structure_break_atr: float = 0.5
     tp_light_mode: Literal["trailing", "maker_fixed"] = "trailing"
     tp_light_maker_pct: float = 0.005
     tp_light_activation_atr: float = 1.0

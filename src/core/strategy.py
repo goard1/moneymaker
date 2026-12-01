@@ -14,6 +14,7 @@ from src.models import (
     OrderIntent,
     PositionLeg,
     Side,
+    StructureSnapshot,
     SymbolConfig,
 )
 
@@ -99,6 +100,7 @@ class AdaptiveHedgeMartingaleStrategy:
         prev_snap_5m: IndicatorsSnapshot | None,
         allocated_equity: float,
         macro_bull_4h: bool = False,
+        structure: StructureSnapshot | None = None,
     ) -> OrderIntent | None:
         """Evaluate Layer 1 entry or Martingale DCA layer (2..max_layers) on 5m close."""
         if regime == MarketRegime.EXTREME_RISK:
@@ -122,6 +124,8 @@ class AdaptiveHedgeMartingaleStrategy:
             if leg.layers == 0 or self.strategy_params.block_countertrend_dca:
                 return None
 
+        use_structure = self.strategy_params.structure_filter_enabled and structure is not None
+
         is_countertrend = self._is_countertrend(side, regime)
         base_qty = (allocated_equity * self.strategy_params.base_notional_pct) / close
 
@@ -129,6 +133,18 @@ class AdaptiveHedgeMartingaleStrategy:
         if leg.layers == 0:
             if is_countertrend:
                 return None
+
+            if use_structure and structure is not None:
+                if self.strategy_params.structure_block_bad_zone_l1 and structure.box_position_pct is not None:
+                    if side == Side.LONG and structure.box_position_pct > self.strategy_params.structure_box_long_max:
+                        return None
+                    if side == Side.SHORT and structure.box_position_pct < self.strategy_params.structure_box_short_min:
+                        return None
+                if self.strategy_params.structure_require_touch_l1:
+                    if side == Side.LONG and not structure.near_support:
+                        return None
+                    if side == Side.SHORT and not structure.near_resistance:
+                        return None
 
             if side == Side.LONG:
                 price_trigger = close <= snap_5m.ema_fast - self.strategy_params.entry_atr_mult * snap_5m.atr
@@ -162,6 +178,11 @@ class AdaptiveHedgeMartingaleStrategy:
         # Layers 2..max_layers (Capped Martingale DCA)
         if self.strategy_params.block_countertrend_dca and is_countertrend:
             return None
+        if use_structure and structure is not None and self.strategy_params.structure_pause_dca_on_break:
+            if side == Side.LONG and structure.support_broken:
+                return None
+            if side == Side.SHORT and structure.resistance_broken:
+                return None
         if leg.last_entry_price <= 0.0:
             return None
 

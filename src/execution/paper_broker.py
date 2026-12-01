@@ -14,6 +14,7 @@ from src.ai.gate import AIReviewGate
 from src.core.indicators import classify_regime_1h, compute_snapshot, is_macro_bull_4h
 from src.core.risk import RiskManager
 from src.core.strategy import AdaptiveHedgeMartingaleStrategy
+from src.core.structure import analyze_market_structure
 from src.data.bybit_fetcher import BybitDataFetcher
 from src.data.news_fetcher import NewsFetcher
 from src.data.synthetic import resample_candles
@@ -26,6 +27,7 @@ from src.models import (
     OrderIntent,
     PositionLeg,
     Side,
+    StructureSnapshot,
     SymbolPositions,
     TradeRecord,
     utc_now_ms,
@@ -90,6 +92,7 @@ class PaperBroker:
         self.candles_15m: dict[str, list[Candle]] = {sym: [] for sym in config.symbols}
         self.candles_1h: dict[str, list[Candle]] = {sym: [] for sym in config.symbols}
         self.candles_4h: dict[str, list[Candle]] = {sym: [] for sym in config.symbols}
+        self._structure_cache: dict[str, tuple[tuple[int, int, int, int], StructureSnapshot | None]] = {}
 
         self.funding_rates: dict[str, float] = {sym: 0.0 for sym in config.symbols}
         self._last_funding_bucket: dict[str, int] = {}
@@ -363,6 +366,26 @@ class PaperBroker:
             return None
         return round(((latest_oi - ref_oi) / ref_oi) * 100.0, 4)
 
+    def _get_structure(self, symbol: str) -> StructureSnapshot | None:
+        c1h = self.candles_1h[symbol]
+        c4h = self.candles_4h[symbol]
+        key = (
+            len(c1h),
+            c1h[-1].timestamp if c1h else 0,
+            len(c4h),
+            c4h[-1].timestamp if c4h else 0,
+        )
+        cached = self._structure_cache.get(symbol)
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        snap = analyze_market_structure(
+            c1h[-180:] if len(c1h) > 180 else c1h,
+            c4h[-120:] if len(c4h) > 120 else c4h,
+            self.config.strategy,
+        )
+        self._structure_cache[symbol] = (key, snap)
+        return snap
+
     def build_market_context(
         self,
         symbol: str,
@@ -401,6 +424,10 @@ class PaperBroker:
                     "adx": snap.adx,
                     "volume_ratio": round(vol_ratio, 3),
                 }
+
+        structure = self._get_structure(symbol)
+        if structure is not None:
+            timeframe_summary["structure"] = structure.as_dict()
 
         px = self.mark_prices.get(symbol, 0.0)
         if px <= 0.0 and self.candles_5m[symbol]:
@@ -780,6 +807,7 @@ class PaperBroker:
 
         pos = self.positions[symbol]
         macro_bull_4h = is_macro_bull_4h(self.candles_4h[symbol], self.config.strategy)
+        structure = self._get_structure(symbol)
         for leg in (pos.long_leg, pos.short_leg):
             equity_now = self.total_equity()
             allocated_eq = equity_now * self.config.symbols[symbol].allocation
@@ -793,6 +821,7 @@ class PaperBroker:
                 prev_snap_5m=prev_snap_5m,
                 allocated_equity=allocated_eq,
                 macro_bull_4h=macro_bull_4h,
+                structure=structure,
             )
             if intent is None:
                 continue
