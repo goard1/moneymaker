@@ -1,0 +1,597 @@
+"""Unit tests for the AI Review Gate, provider adapters, fail-safes, and shadow logger."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+
+import httpx
+import pytest
+
+from src.ai import (
+    AIResponseParseError,
+    AIReviewGate,
+    ClaudeReviewer,
+    GeminiReviewer,
+    MockAIReviewer,
+    OpenAIReviewer,
+    ShadowLogger,
+    build_review_prompts,
+    create_ai_reviewer,
+    parse_ai_response,
+)
+from src.models import (
+    AIDecision,
+    AIDecisionType,
+    AIGateConfig,
+    MarketContext,
+    MarketRegime,
+    OrderAction,
+    OrderIntent,
+    Side,
+)
+
+
+def _make_context(
+    symbol: str = "BTCUSDT",
+    price: float = 65000.0,
+    regime: MarketRegime = MarketRegime.RANGE,
+    timestamp_ms: int = 1_700_000_000_000,
+    headlines: list[str] | None = None,
+) -> MarketContext:
+    return MarketContext(
+        symbol=symbol,
+        timestamp_ms=timestamp_ms,
+        current_price=price,
+        regime_1h=regime,
+        timeframe_summary={
+            "5m": {"close": price, "ema20": 65200.0, "rsi14": 29.5, "atr14": 250.0},
+            "1h": {"ema20": 65100.0, "ema50": 65050.0, "adx14": 18.4},
+        },
+        position_state={
+            "long_layers": 2,
+            "long_avg_price": 65600.0,
+            "short_layers": 0,
+            "margin_usage_pct": 0.12,
+        },
+        derivatives_data={
+            "funding_rate": 0.0001,
+            "oi_change_1h_pct": 1.8,
+            "oi_change_4h_pct": 3.2,
+            "volatility_spike": False,
+        },
+        news_headlines=headlines if headlines is not None else ["BTC ETF inflows steady"],
+        proposed_order={
+            "side": "LONG",
+            "action": "OPEN_LAYER",
+            "target_layer": 3,
+            "qty": 0.045,
+        },
+    )
+
+
+def _make_intent(
+    symbol: str = "BTCUSDT",
+    side: Side = Side.LONG,
+    action: OrderAction = OrderAction.OPEN_LAYER,
+    qty: float = 0.1,
+    target_layer: int = 3,
+    requires_ai_review: bool = True,
+    limit_price: float | None = 65000.0,
+) -> OrderIntent:
+    return OrderIntent(
+        symbol=symbol,
+        side=side,
+        action=action,
+        qty=qty,
+        limit_price=limit_price,
+        target_layer=target_layer,
+        requires_ai_review=requires_ai_review,
+        reason="test intent",
+    )
+
+
+# ---------------------------------------------------------------------------
+# 1. Prompt builder & JSON parsing tests
+# ---------------------------------------------------------------------------
+
+
+def test_build_review_prompts_contains_all_context_blocks() -> None:
+    ctx = _make_context()
+    sys_prompt, user_prompt = build_review_prompts(ctx, mode="entry")
+
+    assert "size_multiplier" in sys_prompt
+    assert "EXTREME_RISK" in sys_prompt
+    assert "[1. Timeframe Summary]" in user_prompt
+    assert "[2. Position State]" in user_prompt
+    assert "[3. Derivatives Data]" in user_prompt
+    assert "[4. News Headlines]" in user_prompt
+    assert "[5. Proposed Order]" in user_prompt
+    assert "BTC ETF inflows steady" in user_prompt
+    assert "65000.0" in user_prompt
+
+
+def test_parse_ai_response_plain_and_code_fences() -> None:
+    plain = json.dumps(
+        {
+            "decision": "APPROVE",
+            "size_multiplier": 1.0,
+            "regime": "RANGE",
+            "confidence": 0.88,
+            "reason": "Clean mean-reversion setup.",
+        }
+    )
+    d1 = parse_ai_response(plain, provider="gemini", latency_ms=42.5)
+    assert d1.decision == AIDecisionType.APPROVE
+    assert d1.size_multiplier == 1.0
+    assert d1.regime == MarketRegime.RANGE
+    assert d1.confidence == pytest.approx(0.88)
+    assert d1.provider == "gemini"
+    assert d1.latency_ms == pytest.approx(42.5)
+    assert d1.is_fallback is False
+
+    fenced = (
+        "Here is my analysis:\n"
+        "```json\n"
+        '{"decision": "reduce", "size_multiplier": 0.5, "regime": "uptrend", '
+        '"confidence": 0.72, "reason": "Elevated OI."}\n'
+        "```"
+    )
+    d2 = parse_ai_response(fenced, provider="claude", latency_ms=110.0)
+    assert d2.decision == AIDecisionType.REDUCE
+    assert d2.size_multiplier == pytest.approx(0.5)
+    assert d2.regime == MarketRegime.UPTREND
+
+
+@pytest.mark.parametrize(
+    "bad_text",
+    [
+        "",
+        "   ",
+        "not json at all",
+        '{"decision": "APPROVE", "size_multiplier": 1.0',  # truncated
+        '["APPROVE"]',  # non-dict JSON
+        '{"size_multiplier": 1.0, "regime": "RANGE"}',  # missing decision
+        '{"decision": "HOLD", "size_multiplier": 1.0, "regime": "RANGE"}',  # invalid decision enum
+        '{"decision": "APPROVE", "size_multiplier": 1.0, "regime": "PANIC"}',  # invalid regime enum
+        '{"decision": "REDUCE", "size_multiplier": 1.5, "regime": "RANGE"}',  # > 1.0
+        '{"decision": "REDUCE", "size_multiplier": -0.1, "regime": "RANGE"}',  # < 0.0
+        '{"decision": "REDUCE", "size_multiplier": true, "regime": "RANGE"}',  # bool
+        '{"decision": "APPROVE", "size_multiplier": 1.0, "confidence": 1.2}',  # confidence > 1
+    ],
+)
+def test_parse_ai_response_rejects_invalid_payloads(bad_text: str) -> None:
+    with pytest.raises(AIResponseParseError):
+        parse_ai_response(bad_text, provider="openai", latency_ms=10.0)
+
+
+# ---------------------------------------------------------------------------
+# 2. AIReviewGate behavior: bypass, scaling, fail-safes, exits, regime cache
+# ---------------------------------------------------------------------------
+
+
+def test_gate_bypasses_llm_when_review_not_required() -> None:
+    reviewer = MockAIReviewer()
+    gate = AIReviewGate(reviewer, AIGateConfig(shadow_mode=False))
+    intent = _make_intent(target_layer=1, requires_ai_review=False)
+    ctx = _make_context(regime=MarketRegime.RANGE)
+
+    out_intent, decision = asyncio.run(gate.evaluate_order(intent, ctx))
+    assert out_intent is intent
+    assert decision is None
+    assert reviewer.call_count == 0
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        OrderAction.CLOSE_TP,
+        OrderAction.PARTIAL_UNWIND,
+        OrderAction.TIME_EXIT,
+        OrderAction.CIRCUIT_BREAKER,
+    ],
+)
+def test_gate_never_blocks_exit_or_risk_actions_even_in_extreme_risk(
+    action: OrderAction,
+) -> None:
+    reviewer = MockAIReviewer(
+        regime_decision=AIDecision(
+            decision=AIDecisionType.REJECT,
+            size_multiplier=0.0,
+            regime=MarketRegime.EXTREME_RISK,
+            confidence=0.99,
+            reason="Flash crash",
+        )
+    )
+    gate = AIReviewGate(reviewer, AIGateConfig(shadow_mode=False))
+    ctx = _make_context(regime=MarketRegime.EXTREME_RISK)
+
+    # Populate EXTREME_RISK in regime cache
+    cached_regime = asyncio.run(gate.refresh_regime_if_needed("BTCUSDT", ctx))
+    assert cached_regime == MarketRegime.EXTREME_RISK
+
+    exit_intent = _make_intent(action=action, requires_ai_review=True)
+    out_intent, decision = asyncio.run(gate.evaluate_order(exit_intent, ctx))
+
+    assert out_intent is exit_intent
+    assert decision is None
+    assert len(reviewer.entry_calls) == 0
+
+
+def test_gate_reduce_scales_quantity_and_logs_shadow(tmp_path: Path) -> None:
+    shadow_path = tmp_path / "shadow.jsonl"
+    shadow_logger = ShadowLogger(log_path=shadow_path)
+    reviewer = MockAIReviewer(
+        entry_decision=AIDecision(
+            decision=AIDecisionType.REDUCE,
+            size_multiplier=0.4,
+            regime=MarketRegime.UPTREND,
+            confidence=0.8,
+            reason="Trim DCA size in uptrend.",
+        )
+    )
+    gate = AIReviewGate(
+        reviewer,
+        AIGateConfig(shadow_mode=True),
+        shadow_logger=shadow_logger,
+    )
+    intent = _make_intent(qty=0.5, requires_ai_review=True)
+    ctx = _make_context(regime=MarketRegime.UPTREND)
+
+    out_intent, decision = asyncio.run(gate.evaluate_order(intent, ctx))
+
+    assert out_intent is not None
+    assert out_intent.qty == pytest.approx(0.2)
+    assert intent.qty == pytest.approx(0.5)  # original not mutated
+    assert decision is not None
+    assert decision.decision == AIDecisionType.REDUCE
+    assert len(shadow_logger.events) == 1
+    assert shadow_logger.events[0].avoided_qty == pytest.approx(0.3)
+    assert shadow_path.exists()
+
+
+def test_gate_timeout_triggers_failsafe_reject(tmp_path: Path) -> None:
+    shadow_logger = ShadowLogger(log_path=tmp_path / "shadow.jsonl")
+    reviewer = MockAIReviewer(delay_seconds=0.3)
+    config = AIGateConfig(
+        timeout_seconds=0.05,
+        fail_safe_on_error=AIDecisionType.REJECT,
+        shadow_mode=True,
+    )
+    gate = AIReviewGate(reviewer, config, shadow_logger=shadow_logger)
+    intent = _make_intent(requires_ai_review=True)
+    ctx = _make_context()
+
+    out_intent, decision = asyncio.run(gate.evaluate_order(intent, ctx))
+
+    assert out_intent is None
+    assert decision is not None
+    assert decision.decision == AIDecisionType.REJECT
+    assert decision.size_multiplier == 0.0
+    assert decision.is_fallback is True
+    assert "Timeout" in decision.reason
+    assert len(shadow_logger.events) == 1
+    assert shadow_logger.events[0].is_fallback is True
+
+
+def test_gate_error_triggers_failsafe_reject() -> None:
+    reviewer = MockAIReviewer(raise_error=AIResponseParseError("bad json"))
+    gate = AIReviewGate(
+        reviewer,
+        AIGateConfig(fail_safe_on_error=AIDecisionType.REJECT, shadow_mode=False),
+    )
+    intent = _make_intent(requires_ai_review=True)
+    ctx = _make_context()
+
+    out_intent, decision = asyncio.run(gate.evaluate_order(intent, ctx))
+
+    assert out_intent is None
+    assert decision is not None
+    assert decision.decision == AIDecisionType.REJECT
+    assert decision.is_fallback is True
+    assert "AIResponseParseError" in decision.reason
+
+
+def test_periodic_regime_caching_and_extreme_risk_halt() -> None:
+    decisions = [
+        AIDecision(
+            decision=AIDecisionType.APPROVE,
+            size_multiplier=1.0,
+            regime=MarketRegime.RANGE,
+            confidence=0.85,
+            reason="Normal ranging market",
+        ),
+        AIDecision(
+            decision=AIDecisionType.REJECT,
+            size_multiplier=0.0,
+            regime=MarketRegime.EXTREME_RISK,
+            confidence=0.97,
+            reason="Liquidation cascade detected",
+        ),
+    ]
+    call_idx = {"i": 0}
+
+    def regime_handler(_ctx: MarketContext) -> AIDecision:
+        d = decisions[min(call_idx["i"], len(decisions) - 1)]
+        call_idx["i"] += 1
+        return d
+
+    reviewer = MockAIReviewer(regime_handler=regime_handler)
+    gate = AIReviewGate(
+        reviewer,
+        AIGateConfig(regime_refresh_minutes=30, shadow_mode=False),
+    )
+
+    t0 = 1_700_000_000_000
+    # 1. Initial call hits reviewer -> RANGE
+    r1 = asyncio.run(gate.refresh_regime_if_needed("BTCUSDT", _make_context(timestamp_ms=t0)))
+    assert r1 == MarketRegime.RANGE
+    assert len(reviewer.regime_calls) == 1
+
+    # 2. Within 30m TTL (e.g. +15m) -> served from cache without calling reviewer
+    r2 = asyncio.run(
+        gate.refresh_regime_if_needed(
+            "BTCUSDT", _make_context(timestamp_ms=t0 + 15 * 60_000)
+        )
+    )
+    assert r2 == MarketRegime.RANGE
+    assert len(reviewer.regime_calls) == 1
+
+    # 3. After 30m TTL (+31m) -> refreshes and caches EXTREME_RISK + reason
+    r3 = asyncio.run(
+        gate.refresh_regime_if_needed(
+            "BTCUSDT", _make_context(timestamp_ms=t0 + 31 * 60_000)
+        )
+    )
+    assert r3 == MarketRegime.EXTREME_RISK
+    assert len(reviewer.regime_calls) == 2
+    cached = gate.get_cached_regime("BTCUSDT")
+    assert cached is not None
+    assert cached.reason == "Liquidation cascade detected"
+    assert gate.is_extreme_risk("BTCUSDT") is True
+
+    # 4. New Layer 1 entry (even with requires_ai_review=False) is blocked!
+    l1_intent = _make_intent(target_layer=1, requires_ai_review=False)
+    out_intent, block_decision = asyncio.run(
+        gate.evaluate_order(l1_intent, _make_context(timestamp_ms=t0 + 32 * 60_000))
+    )
+    assert out_intent is None
+    assert block_decision is not None
+    assert block_decision.decision == AIDecisionType.REJECT
+    assert block_decision.regime == MarketRegime.EXTREME_RISK
+    assert "Liquidation cascade detected" in block_decision.reason
+
+
+# ---------------------------------------------------------------------------
+# 3. ShadowLogger counterfactual evaluation tests
+# ---------------------------------------------------------------------------
+
+
+def test_shadow_logger_counterfactual_evaluation(tmp_path: Path) -> None:
+    log_path = tmp_path / "logs" / "shadow.jsonl"
+    shadow = ShadowLogger(log_path=log_path, eval_horizon_ms=60_000)
+
+    t0 = 1_700_000_000_000
+    long_intent = _make_intent(side=Side.LONG, qty=0.2, limit_price=65000.0)
+    long_ctx = _make_context(price=65000.0, timestamp_ms=t0)
+    reject_decision = AIDecision(
+        decision=AIDecisionType.REJECT,
+        size_multiplier=0.0,
+        regime=MarketRegime.DOWNTREND,
+        confidence=0.9,
+        reason="Falling knife",
+        provider="mock",
+    )
+
+    shadow.log_event(long_intent, long_ctx, reject_decision)
+
+    # Too early to evaluate
+    assert shadow.evaluate_counterfactuals("BTCUSDT", 64000.0, t0 + 30_000) == []
+
+    # Price drops to 63,000 after 60s -> rejected LONG avoided a $400 loss
+    evaluated = shadow.evaluate_counterfactuals("BTCUSDT", 63000.0, t0 + 60_000)
+    assert len(evaluated) == 1
+    ev = evaluated[0]
+    assert ev.evaluated is True
+    assert ev.counterfactual_pnl == pytest.approx(-400.0)
+    assert ev.avoided_pnl == pytest.approx(-400.0)
+    assert ev.eval_price == pytest.approx(63000.0)
+
+    summary = shadow.summary()
+    assert summary["total_events"] == 1
+    assert summary["rejected_count"] == 1
+    assert summary["evaluated_count"] == 1
+    assert summary["net_value_saved"] == pytest.approx(400.0)
+    assert summary["veto_accuracy"] == pytest.approx(1.0)
+
+    # Disk JSONL remains valid line-by-line JSON
+    lines = log_path.read_text(encoding="utf-8").strip().splitlines()
+    assert len(lines) == 1
+    reloaded = json.loads(lines[0])
+    assert reloaded["evaluated"] is True
+    assert reloaded["avoided_pnl"] == pytest.approx(-400.0)
+
+
+# ---------------------------------------------------------------------------
+# 4. httpx.MockTransport tests for Gemini, OpenAI, Claude adapters & factory
+# ---------------------------------------------------------------------------
+
+
+def test_gemini_reviewer_mock_transport() -> None:
+    captured: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        captured["api_key"] = request.headers.get("x-goog-api-key")
+        captured["body"] = json.loads(request.content.decode("utf-8"))
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {
+                                    "text": json.dumps(
+                                        {
+                                            "decision": "APPROVE",
+                                            "size_multiplier": 1.0,
+                                            "regime": "RANGE",
+                                            "confidence": 0.91,
+                                            "reason": "Support holding at 5m EMA.",
+                                        }
+                                    )
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+        )
+
+    reviewer = GeminiReviewer(
+        model="gemini-2.5-flash",
+        api_key="gem-secret",
+        transport=httpx.MockTransport(handler),
+    )
+    decision = asyncio.run(reviewer.review_entry(_make_context()))
+    asyncio.run(reviewer.close())
+
+    assert "models/gemini-2.5-flash:generateContent" in str(captured["url"])
+    assert captured["api_key"] == "gem-secret"
+    body = captured["body"]
+    assert isinstance(body, dict)
+    assert body["generationConfig"]["responseMimeType"] == "application/json"
+    assert decision.decision == AIDecisionType.APPROVE
+    assert decision.provider == "gemini"
+    assert decision.confidence == pytest.approx(0.91)
+
+
+def test_openai_reviewer_mock_transport() -> None:
+    captured: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        captured["auth"] = request.headers.get("authorization")
+        captured["body"] = json.loads(request.content.decode("utf-8"))
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": json.dumps(
+                                {
+                                    "decision": "REDUCE",
+                                    "size_multiplier": 0.6,
+                                    "regime": "DOWNTREND",
+                                    "confidence": 0.77,
+                                    "reason": "Counter-trend bounce lacks volume.",
+                                }
+                            ),
+                        }
+                    }
+                ]
+            },
+        )
+
+    reviewer = OpenAIReviewer(
+        model="gpt-4o-mini",
+        api_key="oai-secret",
+        transport=httpx.MockTransport(handler),
+    )
+    decision = asyncio.run(reviewer.review_entry(_make_context()))
+    asyncio.run(reviewer.close())
+
+    assert str(captured["url"]).endswith("/v1/chat/completions")
+    assert captured["auth"] == "Bearer oai-secret"
+    body = captured["body"]
+    assert isinstance(body, dict)
+    assert body["response_format"] == {"type": "json_object"}
+    assert decision.decision == AIDecisionType.REDUCE
+    assert decision.size_multiplier == pytest.approx(0.6)
+    assert decision.regime == MarketRegime.DOWNTREND
+    assert decision.provider == "openai"
+
+
+def test_claude_reviewer_mock_transport_and_http_error_failsafe() -> None:
+    captured: dict[str, object] = {}
+
+    def ok_handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        captured["api_key"] = request.headers.get("x-api-key")
+        captured["version"] = request.headers.get("anthropic-version")
+        captured["body"] = json.loads(request.content.decode("utf-8"))
+        return httpx.Response(
+            200,
+            json={
+                "id": "msg_123",
+                "type": "message",
+                "content": [
+                    {
+                        "type": "text",
+                        "text": (
+                            "```json\n"
+                            '{"decision": "REJECT", "size_multiplier": 0.0, '
+                            '"regime": "EXTREME_RISK", "confidence": 0.94, '
+                            '"reason": "Cascading liquidations across perps."}\n'
+                            "```"
+                        ),
+                    }
+                ],
+            },
+        )
+
+    reviewer = ClaudeReviewer(
+        model="claude-3-5-haiku-latest",
+        api_key="ant-secret",
+        transport=httpx.MockTransport(ok_handler),
+    )
+    decision = asyncio.run(reviewer.assess_regime(_make_context()))
+    asyncio.run(reviewer.close())
+
+    assert str(captured["url"]).endswith("/v1/messages")
+    assert captured["api_key"] == "ant-secret"
+    assert captured["version"] == "2023-06-01"
+    body = captured["body"]
+    assert isinstance(body, dict)
+    assert "system" in body
+    assert decision.decision == AIDecisionType.REJECT
+    assert decision.regime == MarketRegime.EXTREME_RISK
+    assert decision.provider == "claude"
+
+    # Now verify HTTP 500 from MockTransport triggers gate fail-safe REJECT
+    def err_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, json={"error": "upstream outage"})
+
+    failing_reviewer = ClaudeReviewer(
+        model="claude-3-5-haiku-latest",
+        api_key="ant-secret",
+        transport=httpx.MockTransport(err_handler),
+    )
+    gate = AIReviewGate(
+        failing_reviewer,
+        AIGateConfig(provider="claude", shadow_mode=False),
+    )
+    out_intent, err_decision = asyncio.run(
+        gate.evaluate_order(_make_intent(requires_ai_review=True), _make_context())
+    )
+    asyncio.run(failing_reviewer.close())
+
+    assert out_intent is None
+    assert err_decision is not None
+    assert err_decision.decision == AIDecisionType.REJECT
+    assert err_decision.is_fallback is True
+    assert "HTTPStatusError" in err_decision.reason
+
+
+def test_create_ai_reviewer_factory() -> None:
+    gem = create_ai_reviewer(AIGateConfig(provider="gemini", model="gemini-2.5-flash"))
+    oai = create_ai_reviewer(AIGateConfig(provider="openai", model="gpt-4o-mini"))
+    cla = create_ai_reviewer(AIGateConfig(provider="claude", model="claude-3-5-haiku-latest"))
+
+    assert isinstance(gem, GeminiReviewer)
+    assert isinstance(oai, OpenAIReviewer)
+    assert isinstance(cla, ClaudeReviewer)

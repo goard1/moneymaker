@@ -1,0 +1,418 @@
+"""Hybrid AI Review Gate: periodic regime cache, fail-safe entry veto, and shadow logger."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+import uuid
+from pathlib import Path
+from typing import Any
+
+from pydantic import BaseModel
+
+from src.ai.base import BaseAIReviewer
+from src.models import (
+    AIDecision,
+    AIDecisionType,
+    AIGateConfig,
+    MarketContext,
+    MarketRegime,
+    OrderAction,
+    OrderIntent,
+    Side,
+    utc_now_ms,
+)
+
+logger = logging.getLogger(__name__)
+
+EXIT_OR_RISK_ACTIONS: frozenset[OrderAction] = frozenset(
+    {
+        OrderAction.CLOSE_TP,
+        OrderAction.PARTIAL_UNWIND,
+        OrderAction.TIME_EXIT,
+        OrderAction.CIRCUIT_BREAKER,
+    }
+)
+
+
+class CachedRegime(BaseModel):
+    """Cached periodic market regime judgment for a symbol."""
+
+    regime: MarketRegime
+    reason: str = ""
+    updated_at_ms: int
+    provider: str = "unknown"
+    is_fallback: bool = False
+
+
+class ShadowEvent(BaseModel):
+    """Counterfactual record for an AI REJECT or REDUCE decision."""
+
+    event_id: str
+    timestamp_ms: int
+    symbol: str
+    side: Side
+    action: OrderAction
+    target_layer: int
+    original_qty: float
+    executed_qty: float
+    avoided_qty: float
+    entry_price: float
+    decision: AIDecisionType
+    size_multiplier: float
+    regime: MarketRegime
+    confidence: float
+    reason: str
+    provider: str
+    is_fallback: bool = False
+    evaluated: bool = False
+    eval_timestamp_ms: int | None = None
+    eval_price: float | None = None
+    counterfactual_pnl: float | None = None
+    avoided_pnl: float | None = None
+    counterfactual_return_pct: float | None = None
+
+
+class ShadowLogger:
+    """Records AI REJECT/REDUCE decisions to JSONL and evaluates counterfactual PnL."""
+
+    def __init__(
+        self,
+        log_path: str | Path = "logs/ai_shadow.jsonl",
+        eval_horizon_ms: int = 3_600_000,
+    ) -> None:
+        self.log_path = Path(log_path)
+        self.eval_horizon_ms = eval_horizon_ms
+        self.events: list[ShadowEvent] = []
+
+    def _append_event_to_disk(self, event: ShadowEvent) -> None:
+        self.log_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(self.log_path, "a", encoding="utf-8") as f:
+            f.write(event.model_dump_json() + "\n")
+
+    def _rewrite_disk(self) -> None:
+        self.log_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(self.log_path, "w", encoding="utf-8") as f:
+            for ev in self.events:
+                f.write(ev.model_dump_json() + "\n")
+
+    def log_event(
+        self,
+        intent: OrderIntent,
+        context: MarketContext,
+        decision: AIDecision,
+    ) -> ShadowEvent:
+        """Record a REJECT or REDUCE shadow event to memory and JSONL."""
+        executed_qty = (
+            0.0
+            if decision.decision == AIDecisionType.REJECT
+            else max(0.0, intent.qty * decision.size_multiplier)
+        )
+        avoided_qty = max(0.0, intent.qty - executed_qty)
+        entry_price = (
+            intent.limit_price if intent.limit_price is not None else context.current_price
+        )
+        timestamp_ms = context.timestamp_ms if context.timestamp_ms > 0 else utc_now_ms()
+
+        event = ShadowEvent(
+            event_id=uuid.uuid4().hex[:12],
+            timestamp_ms=timestamp_ms,
+            symbol=intent.symbol,
+            side=intent.side,
+            action=intent.action,
+            target_layer=intent.target_layer,
+            original_qty=intent.qty,
+            executed_qty=executed_qty,
+            avoided_qty=avoided_qty,
+            entry_price=entry_price,
+            decision=decision.decision,
+            size_multiplier=decision.size_multiplier,
+            regime=decision.regime,
+            confidence=decision.confidence,
+            reason=decision.reason,
+            provider=decision.provider,
+            is_fallback=decision.is_fallback,
+        )
+        self.events.append(event)
+        self._append_event_to_disk(event)
+        return event
+
+    def evaluate_counterfactuals(
+        self,
+        symbol: str,
+        current_price: float,
+        timestamp_ms: int,
+        min_age_ms: int | None = None,
+    ) -> list[ShadowEvent]:
+        """Evaluate unevaluated shadow events for ``symbol`` once ``min_age_ms`` has elapsed."""
+        horizon = self.eval_horizon_ms if min_age_ms is None else min_age_ms
+        newly_evaluated: list[ShadowEvent] = []
+
+        for event in self.events:
+            if event.evaluated or event.symbol != symbol:
+                continue
+            if timestamp_ms - event.timestamp_ms < horizon:
+                continue
+
+            if event.side == Side.LONG:
+                unit_pnl = current_price - event.entry_price
+            else:
+                unit_pnl = event.entry_price - current_price
+
+            event.counterfactual_pnl = unit_pnl * event.original_qty
+            event.avoided_pnl = unit_pnl * event.avoided_qty
+            event.counterfactual_return_pct = (
+                (unit_pnl / event.entry_price) * 100.0 if event.entry_price > 0 else 0.0
+            )
+            event.eval_price = current_price
+            event.eval_timestamp_ms = timestamp_ms
+            event.evaluated = True
+            newly_evaluated.append(event)
+
+        if newly_evaluated:
+            self._rewrite_disk()
+
+        return newly_evaluated
+
+    def summary(self) -> dict[str, Any]:
+        """Return aggregate statistics on shadow vetoes and avoided PnL."""
+        evaluated = [e for e in self.events if e.evaluated and e.avoided_pnl is not None]
+        total_avoided_pnl = sum(e.avoided_pnl for e in evaluated if e.avoided_pnl is not None)
+        losses_avoided = sum(1 for e in evaluated if (e.avoided_pnl or 0.0) < 0.0)
+        return {
+            "total_events": len(self.events),
+            "rejected_count": sum(
+                1 for e in self.events if e.decision == AIDecisionType.REJECT
+            ),
+            "reduced_count": sum(
+                1 for e in self.events if e.decision == AIDecisionType.REDUCE
+            ),
+            "evaluated_count": len(evaluated),
+            "total_avoided_pnl": total_avoided_pnl,
+            "net_value_saved": -total_avoided_pnl,
+            "veto_accuracy": (losses_avoided / len(evaluated)) if evaluated else 0.0,
+        }
+
+
+class AIReviewGate:
+    """Fail-safe hybrid AI decision gate wrapping a BaseAIReviewer."""
+
+    def __init__(
+        self,
+        reviewer: BaseAIReviewer,
+        config: AIGateConfig | None = None,
+        shadow_logger: ShadowLogger | None = None,
+    ) -> None:
+        self.reviewer = reviewer
+        self.config = config or AIGateConfig()
+        if shadow_logger is not None:
+            self.shadow_logger: ShadowLogger | None = shadow_logger
+        elif self.config.shadow_mode:
+            self.shadow_logger = ShadowLogger()
+        else:
+            self.shadow_logger = None
+        self._regime_cache: dict[str, CachedRegime] = {}
+
+    def get_cached_regime(self, symbol: str) -> CachedRegime | None:
+        """Return the cached regime record for ``symbol``, if any."""
+        return self._regime_cache.get(symbol)
+
+    def is_extreme_risk(self, symbol: str) -> bool:
+        """Return True if ``symbol`` is currently cached as EXTREME_RISK."""
+        cached = self._regime_cache.get(symbol)
+        return cached is not None and cached.regime == MarketRegime.EXTREME_RISK
+
+    async def refresh_regime_if_needed(
+        self,
+        symbol: str,
+        context: MarketContext,
+        force: bool = False,
+    ) -> MarketRegime:
+        """Refresh and cache market regime if TTL (``regime_refresh_minutes``) elapsed."""
+        now_ms = context.timestamp_ms if context.timestamp_ms > 0 else utc_now_ms()
+        ttl_ms = max(0, self.config.regime_refresh_minutes) * 60_000
+        cached = self._regime_cache.get(symbol)
+
+        if not force and cached is not None and 0 <= (now_ms - cached.updated_at_ms) < ttl_ms:
+            return cached.regime
+
+        if not self.config.enabled:
+            self._regime_cache[symbol] = CachedRegime(
+                regime=context.regime_1h,
+                reason="AI gate disabled; using rule-based 1h regime",
+                updated_at_ms=now_ms,
+                provider=self.reviewer.provider_name,
+                is_fallback=False,
+            )
+            return context.regime_1h
+
+        try:
+            decision = await asyncio.wait_for(
+                self.reviewer.assess_regime(context),
+                timeout=self.config.timeout_seconds,
+            )
+            self._regime_cache[symbol] = CachedRegime(
+                regime=decision.regime,
+                reason=decision.reason,
+                updated_at_ms=now_ms,
+                provider=decision.provider,
+                is_fallback=decision.is_fallback,
+            )
+            return decision.regime
+        except Exception as exc:
+            logger.warning(
+                "Regime assessment failed for %s (%s: %s); using fallback regime",
+                symbol,
+                type(exc).__name__,
+                exc,
+            )
+            fallback_regime = (
+                MarketRegime.EXTREME_RISK
+                if (cached is not None and cached.regime == MarketRegime.EXTREME_RISK)
+                else context.regime_1h
+            )
+            self._regime_cache[symbol] = CachedRegime(
+                regime=fallback_regime,
+                reason=f"Regime fallback on {type(exc).__name__}: {exc}",
+                updated_at_ms=now_ms,
+                provider=self.reviewer.provider_name,
+                is_fallback=True,
+            )
+            return fallback_regime
+
+    def _build_fallback_decision(
+        self,
+        context: MarketContext,
+        latency_ms: float,
+        exc: Exception,
+    ) -> AIDecision:
+        fallback_action = self.config.fail_safe_on_error
+        if fallback_action == AIDecisionType.REJECT:
+            size_mult = 0.0
+        elif fallback_action == AIDecisionType.REDUCE:
+            size_mult = 0.5
+        else:
+            size_mult = 1.0
+
+        return AIDecision(
+            decision=fallback_action,
+            size_multiplier=size_mult,
+            regime=context.regime_1h,
+            confidence=0.0,
+            reason=f"Fail-safe {fallback_action.value} on {type(exc).__name__}: {exc}",
+            latency_ms=latency_ms,
+            provider=self.reviewer.provider_name,
+            is_fallback=True,
+        )
+
+    def _record_shadow_if_needed(
+        self,
+        intent: OrderIntent,
+        context: MarketContext,
+        decision: AIDecision,
+    ) -> None:
+        if (
+            self.shadow_logger is not None
+            and self.config.shadow_mode
+            and decision.decision in (AIDecisionType.REJECT, AIDecisionType.REDUCE)
+        ):
+            self.shadow_logger.log_event(intent, context, decision)
+
+    async def evaluate_order(
+        self,
+        intent: OrderIntent,
+        context: MarketContext,
+    ) -> tuple[OrderIntent | None, AIDecision | None]:
+        """Evaluate an OrderIntent through the hybrid AI gate.
+
+        - Never blocks exit or risk actions (CLOSE_TP, PARTIAL_UNWIND, TIME_EXIT,
+          CIRCUIT_BREAKER).
+        - Blocks entries when cached (or context) regime is EXTREME_RISK.
+        - Bypasses the LLM call when ``intent.requires_ai_review`` is False and
+          regime is not EXTREME_RISK.
+        - Enforces ``timeout_seconds`` and fail-safe ``REJECT`` on timeout/errors.
+        - Scales ``intent.qty`` by ``size_multiplier`` on ``REDUCE``.
+        """
+        if intent.action in EXIT_OR_RISK_ACTIONS:
+            return intent, None
+
+        if not self.config.enabled:
+            return intent, None
+
+        cached = self._regime_cache.get(intent.symbol)
+        active_regime = cached.regime if cached is not None else context.regime_1h
+        if active_regime == MarketRegime.EXTREME_RISK:
+            cached_reason = cached.reason if cached is not None else "context EXTREME_RISK"
+            block_decision = AIDecision(
+                decision=AIDecisionType.REJECT,
+                size_multiplier=0.0,
+                regime=MarketRegime.EXTREME_RISK,
+                confidence=1.0,
+                reason=f"Entry blocked by EXTREME_RISK regime: {cached_reason}",
+                latency_ms=0.0,
+                provider=self.reviewer.provider_name,
+                is_fallback=False,
+            )
+            self._record_shadow_if_needed(intent, context, block_decision)
+            return None, block_decision
+
+        if not intent.requires_ai_review:
+            return intent, None
+
+        eval_context = (
+            context
+            if context.proposed_order
+            else context.model_copy(update={"proposed_order": intent.model_dump(mode="json")})
+        )
+
+        start = time.perf_counter()
+        try:
+            decision = await asyncio.wait_for(
+                self.reviewer.review_entry(eval_context),
+                timeout=self.config.timeout_seconds,
+            )
+        except Exception as exc:
+            elapsed_ms = (time.perf_counter() - start) * 1000.0
+            logger.warning(
+                "AI entry review failed for %s layer=%d (%s: %s); applying fail-safe %s",
+                intent.symbol,
+                intent.target_layer,
+                type(exc).__name__,
+                exc,
+                self.config.fail_safe_on_error.value,
+            )
+            decision = self._build_fallback_decision(eval_context, elapsed_ms, exc)
+
+        # If the model flags EXTREME_RISK during an entry review, update cache and halt.
+        if decision.regime == MarketRegime.EXTREME_RISK:
+            now_ms = context.timestamp_ms if context.timestamp_ms > 0 else utc_now_ms()
+            self._regime_cache[intent.symbol] = CachedRegime(
+                regime=MarketRegime.EXTREME_RISK,
+                reason=decision.reason,
+                updated_at_ms=now_ms,
+                provider=decision.provider,
+                is_fallback=decision.is_fallback,
+            )
+            if decision.decision != AIDecisionType.REJECT:
+                decision = decision.model_copy(
+                    update={
+                        "decision": AIDecisionType.REJECT,
+                        "size_multiplier": 0.0,
+                        "reason": f"[EXTREME_RISK halt] {decision.reason}",
+                    }
+                )
+
+        if decision.decision == AIDecisionType.REJECT:
+            self._record_shadow_if_needed(intent, eval_context, decision)
+            return None, decision
+
+        if decision.decision == AIDecisionType.REDUCE:
+            scaled_qty = intent.qty * decision.size_multiplier
+            self._record_shadow_if_needed(intent, eval_context, decision)
+            if scaled_qty <= 0.0:
+                return None, decision
+            scaled_intent = intent.model_copy(update={"qty": scaled_qty})
+            return scaled_intent, decision
+
+        return intent, decision

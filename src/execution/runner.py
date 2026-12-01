@@ -1,0 +1,355 @@
+"""Unified CLI runner for backtest, live paper trading, and live Bybit execution."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import logging
+import os
+import sys
+from pathlib import Path
+from typing import Sequence
+
+from dotenv import load_dotenv
+
+from src.ai.gate import AIReviewGate
+from src.ai.providers import MockAIReviewer, create_ai_reviewer
+from src.backtest.engine import HedgeBacktestEngine
+from src.backtest.report import format_backtest_report, save_backtest_report
+from src.core.indicators import classify_regime_1h, compute_snapshot
+from src.core.risk import RiskManager
+from src.core.strategy import AdaptiveHedgeMartingaleStrategy
+from src.data.bybit_fetcher import BybitDataFetcher
+from src.data.news_fetcher import NewsFetcher
+from src.data.synthetic import (
+    generate_synthetic_1m_candles,
+    generate_synthetic_funding,
+)
+from src.execution.bybit_broker import BybitLiveBroker
+from src.execution.paper_broker import BYBIT_PUBLIC_LINEAR_WS, PaperBroker
+from src.models import (
+    AppConfig,
+    BacktestResult,
+    Candle,
+    MarketContext,
+    MarketRegime,
+    OrderAction,
+    Side,
+    SymbolPositions,
+    utc_now_ms,
+)
+
+logger = logging.getLogger(__name__)
+
+_DEFAULT_SYNTHETIC_PRICES: dict[str, float] = {
+    "BTCUSDT": 42_000.0,
+    "ETHUSDT": 2_400.0,
+    "SOLUSDT": 100.0,
+    "XRPUSDT": 0.60,
+}
+
+
+def _build_ai_gate(config: AppConfig, force_mock: bool = False) -> AIReviewGate | None:
+    if not config.ai_gate.enabled:
+        return None
+    if force_mock:
+        return AIReviewGate(MockAIReviewer(), config.ai_gate)
+    try:
+        reviewer = create_ai_reviewer(config.ai_gate)
+        # Validate API key presence early for live/paper; fallback to Mock if unset in paper
+        env_var = getattr(reviewer, "env_var_name", "")
+        if env_var and not os.getenv(env_var, "").strip():
+            logger.warning(
+                "%s not set; using MockAIReviewer for AI Review Gate", env_var
+            )
+            reviewer = MockAIReviewer()
+        return AIReviewGate(reviewer, config.ai_gate)
+    except Exception as exc:
+        logger.warning("Failed to initialize %s reviewer (%s); using MockAIReviewer", config.ai_gate.provider, exc)
+        return AIReviewGate(MockAIReviewer(), config.ai_gate)
+
+
+def run_backtest_command(args: argparse.Namespace) -> BacktestResult:
+    """Execute backtest subcommand with synthetic or fetched Bybit data."""
+    config = AppConfig.from_yaml(args.config)
+    days = max(0.05, float(args.days))
+    num_candles = max(120, int(round(days * 1440)))
+    end_ms = utc_now_ms()
+    # Align start_ms to 8h boundary for clean synthetic resampling
+    start_ms = ((end_ms - num_candles * 60_000) // 28_800_000) * 28_800_000
+
+    candles_by_symbol: dict[str, list[Candle]] = {}
+    funding_by_symbol: dict[str, list[dict]] = {}
+
+    if args.fetch and not args.synthetic:
+        with BybitDataFetcher(
+            testnet=config.exchange.testnet,
+            graceful_fallback=True,
+        ) as fetcher:
+            for sym in config.symbols:
+                candles = fetcher.fetch_klines(sym, "1m", start_ms, end_ms, use_cache=True)
+                funding = fetcher.fetch_funding_history(sym, start_ms, end_ms)
+                if candles:
+                    candles_by_symbol[sym] = candles
+                    funding_by_symbol[sym] = funding
+    else:
+        for idx, sym in enumerate(config.symbols):
+            start_price = _DEFAULT_SYNTHETIC_PRICES.get(sym, 100.0)
+            candles = generate_synthetic_1m_candles(
+                num_candles=num_candles,
+                start_ms=start_ms,
+                start_price=start_price,
+                regime=args.regime,
+                seed=42 + idx,
+            )
+            candles_by_symbol[sym] = candles
+            funding_by_symbol[sym] = generate_synthetic_funding(
+                start_ms=candles[0].timestamp,
+                end_ms=candles[-1].timestamp,
+                symbol=sym,
+                seed=42 + idx,
+                candles_1m=candles,
+            )
+
+    ai_gate = _build_ai_gate(config, force_mock=True) if args.use_ai_gate else None
+    engine = HedgeBacktestEngine(config)
+    result = engine.run(
+        candles_by_symbol,
+        funding_by_symbol=funding_by_symbol,
+        use_ai_gate=bool(args.use_ai_gate),
+        ai_gate=ai_gate,
+    )
+
+    print(format_backtest_report(result))
+    if args.output:
+        json_path, txt_path = save_backtest_report(result, args.output)
+        print(f"\nSaved backtest report: {json_path} and {txt_path}")
+    return result
+
+
+async def run_paper_command(args: argparse.Namespace) -> None:
+    """Run live Bybit WebSocket paper trading loop."""
+    config = AppConfig.from_yaml(args.config)
+    ai_gate = None if args.no_ai else _build_ai_gate(config, force_mock=False)
+    news_fetcher = NewsFetcher()
+    broker = PaperBroker(
+        config=config,
+        ai_gate=ai_gate,
+        news_fetcher=news_fetcher,
+        state_path=args.state,
+    )
+    try:
+        await broker.run_bybit_ws(
+            ws_url=BYBIT_PUBLIC_LINEAR_WS,
+            duration_seconds=args.duration,
+            warmup=not args.no_warmup,
+        )
+    finally:
+        news_fetcher.close()
+        if ai_gate is not None:
+            await ai_gate.reviewer.close()
+
+
+async def run_live_command(args: argparse.Namespace) -> int:
+    """Run live Bybit V5 trading loop (requires explicit --confirm-live)."""
+    if not args.confirm_live:
+        print(
+            "ERROR: Refusing to start live execution without explicit --confirm-live flag.",
+            file=sys.stderr,
+        )
+        return 2
+
+    api_key = os.getenv("BYBIT_API_KEY", "").strip()
+    api_secret = os.getenv("BYBIT_API_SECRET", "").strip()
+    if not api_key or not api_secret:
+        print(
+            "ERROR: BYBIT_API_KEY and BYBIT_API_SECRET must be set in environment.",
+            file=sys.stderr,
+        )
+        return 1
+
+    config = AppConfig.from_yaml(args.config)
+    testnet = False if args.mainnet else config.exchange.testnet
+    ai_gate = _build_ai_gate(config, force_mock=False)
+    news_fetcher = NewsFetcher()
+    strategy = AdaptiveHedgeMartingaleStrategy(config)
+    risk_manager = RiskManager(config)
+
+    async with BybitLiveBroker(
+        config=config,
+        api_key=api_key,
+        api_secret=api_secret,
+        testnet=testnet,
+    ) as broker:
+        await broker.set_hedge_mode(coin="USDT")
+        for sym in config.symbols:
+            await broker.set_leverage(sym, config.exchange.leverage)
+
+        wallet = await broker.get_wallet_balance()
+        logger.info("Connected to Bybit live broker (testnet=%s, wallet keys=%s)", testnet, list(wallet.keys()))
+
+        # Perform initial poll-and-evaluate cycle; loop until duration or interrupt
+        start_time = asyncio.get_running_loop().time()
+        fetcher = BybitDataFetcher(testnet=testnet, graceful_fallback=True)
+        try:
+            while True:
+                now_ms = utc_now_ms()
+                raw_positions = await broker.get_positions()
+                pos_map: dict[str, SymbolPositions] = {
+                    sym: SymbolPositions.empty(sym) for sym in config.symbols
+                }
+                mark_prices: dict[str, float] = {}
+                for row in raw_positions:
+                    sym = str(row.get("symbol", ""))
+                    if sym not in pos_map:
+                        continue
+                    size = float(row.get("size", 0) or 0)
+                    pos_idx = int(row.get("positionIdx", 0) or 0)
+                    avg_px = float(row.get("avgPrice", 0) or 0)
+                    mark_px = float(row.get("markPrice", 0) or 0)
+                    if mark_px > 0:
+                        mark_prices[sym] = mark_px
+                    if size > 0:
+                        leg = pos_map[sym].long_leg if pos_idx == 1 else pos_map[sym].short_leg
+                        leg.qty = size
+                        leg.avg_price = avg_px
+                        leg.layers = max(1, leg.layers)
+
+                total_equity = config.risk.initial_capital
+                for coin_list in wallet.get("list", []):
+                    eq_val = coin_list.get("totalEquity")
+                    if eq_val is not None:
+                        total_equity = float(eq_val)
+                        break
+
+                if not risk_manager.is_in_cooldown(now_ms):
+                    for sym in config.symbols:
+                        c5 = fetcher.fetch_klines(sym, "5m", now_ms - 12 * 3_600_000, now_ms)
+                        c1h = fetcher.fetch_klines(sym, "1h", now_ms - 120 * 3_600_000, now_ms)
+                        if not c5:
+                            continue
+                        mark_prices.setdefault(sym, c5[-1].close)
+                        snap_5m = compute_snapshot(c5, config.strategy)
+                        if snap_5m is None:
+                            continue
+                        prev_snap = compute_snapshot(c5[:-1], config.strategy) if len(c5) >= 2 else None
+                        regime_1h = classify_regime_1h(c1h, config.strategy)
+                        for leg in (pos_map[sym].long_leg, pos_map[sym].short_leg):
+                            if leg.is_open:
+                                exit_intent = strategy.evaluate_exit(
+                                    sym, leg, c5[-1], snap_5m, config.exchange
+                                )
+                                if exit_intent is not None:
+                                    await broker.place_order(exit_intent)
+                                    continue
+
+                            intent = strategy.evaluate_entry_and_dca(
+                                sym,
+                                leg,
+                                regime_1h,
+                                c5,
+                                snap_5m,
+                                prev_snap,
+                                total_equity * config.symbols[sym].allocation,
+                            )
+                            if intent is None:
+                                continue
+                            ok, _ = risk_manager.check_entry_limits(
+                                sym, intent, pos_map, mark_prices, total_equity
+                            )
+                            if not ok:
+                                continue
+                            if ai_gate is not None:
+                                ctx = MarketContext(
+                                    symbol=sym,
+                                    timestamp_ms=now_ms,
+                                    current_price=mark_prices[sym],
+                                    regime_1h=regime_1h,
+                                    news_headlines=news_fetcher.fetch_headlines(limit=5),
+                                    proposed_order=intent.model_dump(mode="json"),
+                                )
+                                gated, _ = await ai_gate.evaluate_order(intent, ctx)
+                                if gated is None:
+                                    continue
+                                intent = gated
+                            await broker.place_order(intent)
+
+                if args.duration is not None and (asyncio.get_running_loop().time() - start_time) >= args.duration:
+                    break
+                await asyncio.sleep(60.0)
+        finally:
+            fetcher.close()
+            news_fetcher.close()
+            if ai_gate is not None:
+                await ai_gate.reviewer.close()
+
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="python -m src.execution.runner",
+        description="Moneymaker Adaptive Hedge-Martingale + AI Review Gate Runner",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    # backtest subcommand
+    bt = sub.add_parser("backtest", help="Run 1-minute Hedge-Mode backtest")
+    source_group = bt.add_mutually_exclusive_group()
+    source_group.add_argument("--synthetic", action="store_true", help="Use deterministic synthetic 1m data")
+    source_group.add_argument("--fetch", action="store_true", help="Fetch historical data from Bybit public API")
+    bt.add_argument("--days", type=float, default=30.0, help="Number of days to backtest (default: 30)")
+    bt.add_argument(
+        "--regime",
+        type=str,
+        default="mixed",
+        choices=["mixed", "range", "uptrend", "downtrend", "flash_crash"],
+        help="Synthetic market regime (default: mixed)",
+    )
+    bt.add_argument("--use-ai-gate", action="store_true", help="Enable AIReviewGate during backtest")
+    bt.add_argument("--config", type=str, default="config/settings.yaml", help="Path to settings YAML")
+    bt.add_argument("--output", type=str, default=None, help="Output path for JSON/text report")
+
+    # paper subcommand
+    pp = sub.add_parser("paper", help="Run live Bybit WebSocket paper trading loop")
+    pp.add_argument("--config", type=str, default="config/settings.yaml", help="Path to settings YAML")
+    pp.add_argument("--state", type=str, default=None, help="Optional state persistence JSON path")
+    pp.add_argument("--no-ai", action="store_true", help="Disable AI Review Gate")
+    pp.add_argument("--no-warmup", action="store_true", help="Skip REST historical candle warmup")
+    pp.add_argument("--duration", type=float, default=None, help="Optional run duration in seconds")
+
+    # live subcommand
+    lv = sub.add_parser("live", help="Run live Bybit V5 order execution (requires --confirm-live)")
+    lv.add_argument("--config", type=str, default="config/settings.yaml", help="Path to settings YAML")
+    lv.add_argument("--confirm-live", action="store_true", help="Explicit confirmation required for live trading")
+    lv.add_argument("--mainnet", action="store_true", help="Force Bybit mainnet (overrides testnet config)")
+    lv.add_argument("--duration", type=float, default=None, help="Optional run duration in seconds")
+
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    load_dotenv()
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    )
+    parser = build_parser()
+    args = parser.parse_args(list(argv) if argv is not None else None)
+
+    if args.command == "backtest":
+        run_backtest_command(args)
+        return 0
+    if args.command == "paper":
+        asyncio.run(run_paper_command(args))
+        return 0
+    if args.command == "live":
+        return asyncio.run(run_live_command(args))
+
+    parser.print_help()
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

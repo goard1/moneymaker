@@ -1,0 +1,82 @@
+exchange:
+  name: bybit
+  testnet: true
+  hedge_mode: true
+  margin_mode: "cross"      # cross | isolated
+  leverage: 10
+  maker_fee_rate: 0.0002     # 0.02%
+  taker_fee_rate: 0.00055    # 0.055%
+  maintenance_margin_rate: 0.005  # 0.5%
+
+symbols:
+  BTCUSDT:
+    allocation: 0.40
+    qty_step: 0.001
+    min_qty: 0.001
+    tick_size: 0.1
+  ETHUSDT:
+    allocation: 0.30
+    qty_step: 0.01
+    min_qty: 0.01
+    tick_size: 0.01
+  SOLUSDT:
+    allocation: 0.30
+    qty_step: 0.1
+    min_qty: 0.1
+    tick_size: 0.001
+
+timeframes:
+  execution: "1m"
+  primary: "5m"
+  confirm: "15m"
+  regime: "1h"
+  macro: "4h"
+
+strategy:
+  ema_fast: 20
+  ema_slow: 50
+  ema_macro: 200
+  atr_period: 14
+  rsi_period: 14
+  adx_period: 14
+  adx_trend_threshold: 25.0
+
+  # Layer 1 Entry
+  entry_atr_mult: 1.0
+  rsi_oversold: 32.0
+  rsi_overbought: 68.0
+  base_notional_pct: 0.02    # 2% of symbol allocated equity
+
+  # Martingale / DCA
+  martingale_mult: 1.5
+  max_layers: 6
+  layer_atr_gaps: [1.2, 1.8, 2.7, 4.0, 5.5]
+  reversal_required_from_layer: 3
+
+  # Take Profit & Partial Unwind
+  tp_light_activation_atr: 1.0
+  tp_light_trail_atr: 0.3
+  tp_mid_layer: 3
+  tp_mid_pct: 0.005          # +0.5%
+  tp_heavy_extra_pct: 0.0015 # breakeven + fees + funding + 0.15%
+  partial_unwind_ratio: 0.60
+  partial_unwind_min_opp_layer: 3
+
+risk:
+  initial_capital: 10000.0   # Paper/backtest default seed (2% BTC alloc = $80 >= Bybit min_qty)
+  max_symbol_margin_pct: 0.30
+  max_account_effective_leverage: 8.0
+  max_hold_hours: 72.0
+  circuit_breaker_dd_pct: 0.20
+  circuit_breaker_cooldown_hours: 6.0
+
+ai_gate:
+  enabled: true
+  provider: "gemini"         # gemini | openai | claude
+  model: "gemini-2.5-flash"
+  timeout_seconds: 3.0
+  regime_refresh_minutes: 30
+  ai_required_from_layer: 3
+  require_ai_on_countertrend: true
+  fail_safe_on_error: "REJECT"
+  shadow_mode: true          # Log what would happen on REJECT during paper trading
