@@ -8,5 +8,12 @@ if not exist "web\diagonal_trendline_chart.html" (
     exit /b 1
 )
 
-echo 실시간 차트 및 자동 빗각 뷰어를 기본 브라우저로 엽니다...
-start "" "%~dp0web\diagonal_trendline_chart.html"
+if exist ".venv\Scripts\python.exe" (
+    echo 로컬 차트 연동 서버를 시작하고 브라우저를 엽니다...
+    start "Moneymaker Chart Server" /min ".venv\Scripts\python.exe" -m src.execution.chart_server --port 8765
+    timeout /t 1 /nobreak >nul
+    start "" "http://127.0.0.1:8765/"
+) else (
+    echo [안내] .venv가 없어 정적 차트 파일만 엽니다. (봇 연동은 1_setup.bat 실행 후 지원)
+    start "" "%~dp0web\diagonal_trendline_chart.html"
+)

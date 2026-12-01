@@ -36,8 +36,10 @@ from src.models import (
     MarketContext,
     MarketRegime,
     OrderAction,
+    OrderIntent,
     Side,
     SymbolPositions,
+    TradeRecord,
     utc_now_ms,
 )
 
@@ -178,6 +180,49 @@ async def run_live_command(args: argparse.Namespace) -> int:
     risk_manager = RiskManager(config)
 
     base_url = os.getenv("BYBIT_BASE_URL", "").strip() or None
+    state_path = Path(getattr(args, "state", "live_state.json") or "live_state.json")
+    live_mode_label = (
+        "live_mainnet"
+        if not testnet
+        else ("live_demo" if base_url and "api-demo" in base_url.lower() else "live_testnet")
+    )
+    live_trades: list[TradeRecord] = []
+
+    def _save_live_state(
+        eq: float,
+        pos_map_cur: dict[str, SymbolPositions],
+        prices_cur: dict[str, float],
+        ts_ms: int,
+    ) -> None:
+        u_pnl = 0.0
+        for s, p in pos_map_cur.items():
+            px = prices_cur.get(s, 0.0)
+            if px > 0.0:
+                u_pnl += p.long_leg.unrealized_pnl(px) + p.short_leg.unrealized_pnl(px)
+        payload = {
+            "mode": live_mode_label,
+            "updated_at_ms": ts_ms,
+            "cash": eq - u_pnl,
+            "total_equity": eq,
+            "unrealized_pnl": u_pnl,
+            "vault_swept_total": 0.0,
+            "sweep_count": 0,
+            "blowup_count": 0,
+            "mark_prices": prices_cur,
+            "positions": {s: p.model_dump(mode="json") for s, p in pos_map_cur.items()},
+            "trades": [t.model_dump(mode="json") for t in live_trades[-100:]],
+            "tp_config": {
+                "tp_light_mode": config.strategy.tp_light_mode,
+                "tp_light_maker_pct": config.strategy.tp_light_maker_pct,
+                "tp_mid_layer": config.strategy.tp_mid_layer,
+                "tp_mid_pct": config.strategy.tp_mid_pct,
+                "tp_heavy_extra_pct": config.strategy.tp_heavy_extra_pct,
+                "leverage": config.exchange.leverage,
+            },
+        }
+        state_path.parent.mkdir(parents=True, exist_ok=True)
+        state_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
     async with BybitLiveBroker(
         config=config,
         api_key=api_key,
@@ -220,6 +265,7 @@ async def run_live_command(args: argparse.Namespace) -> int:
                         leg.avg_price = avg_px
                         leg.layers = max(1, leg.layers)
 
+                wallet = await broker.get_wallet_balance()
                 total_equity = config.risk.initial_capital
                 for coin_list in wallet.get("list", []):
                     eq_val = coin_list.get("totalEquity")
@@ -249,6 +295,18 @@ async def run_live_command(args: argparse.Namespace) -> int:
                                 )
                                 if exit_intent is not None:
                                     await broker.place_order(exit_intent)
+                                    live_trades.append(
+                                        TradeRecord(
+                                            timestamp_ms=now_ms,
+                                            symbol=sym,
+                                            side=exit_intent.side,
+                                            action=exit_intent.action,
+                                            layer=exit_intent.target_layer,
+                                            price=exit_intent.limit_price or mark_prices[sym],
+                                            qty=exit_intent.qty,
+                                            reason=exit_intent.reason,
+                                        )
+                                    )
                                     continue
 
                             intent = strategy.evaluate_entry_and_dca(
@@ -289,6 +347,20 @@ async def run_live_command(args: argparse.Namespace) -> int:
                                     continue
                                 intent = gated
                             await broker.place_order(intent)
+                            live_trades.append(
+                                TradeRecord(
+                                    timestamp_ms=now_ms,
+                                    symbol=sym,
+                                    side=intent.side,
+                                    action=intent.action,
+                                    layer=intent.target_layer,
+                                    price=intent.limit_price or mark_prices[sym],
+                                    qty=intent.qty,
+                                    reason=intent.reason,
+                                )
+                            )
+
+                _save_live_state(total_equity, pos_map, mark_prices, now_ms)
 
                 if args.duration is not None and (asyncio.get_running_loop().time() - start_time) >= args.duration:
                     break
@@ -337,6 +409,7 @@ def build_parser() -> argparse.ArgumentParser:
     # live subcommand
     lv = sub.add_parser("live", help="Run live Bybit V5 order execution (requires --confirm-live)")
     lv.add_argument("--config", type=str, default="config/settings.yaml", help="Path to settings YAML")
+    lv.add_argument("--state", type=str, default="live_state.json", help="Path to live state JSON snapshot")
     lv.add_argument("--confirm-live", action="store_true", help="Explicit confirmation required for live trading")
     lv.add_argument("--mainnet", action="store_true", help="Force Bybit mainnet (overrides testnet config)")
     lv.add_argument("--duration", type=float, default=None, help="Optional run duration in seconds")

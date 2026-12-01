@@ -8,4 +8,5 @@ logs/
 *.log
 reports/
 paper_state.json
+live_state.json
 .DS_Store

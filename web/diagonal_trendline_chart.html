@@ -118,6 +118,10 @@
           <input id="chkEma" type="checkbox" checked class="accent-[var(--primary)]" />
           <span>EMA 20</span>
         </label>
+        <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+          <input id="chkVol" type="checkbox" checked class="accent-[var(--primary)]" />
+          <span>거래량(Vol)</span>
+        </label>
         <div class="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--background)]">
           <button id="zoomOut" class="px-2.5 py-1 hover:text-[var(--primary)] font-mono" title="축소">−</button>
           <button id="zoomReset" class="px-2 py-1 border-x border-[var(--border)] hover:text-[var(--primary)]" title="기본 보기">Fit</button>
@@ -136,12 +140,13 @@
           <span>H <strong id="crossH" class="text-[var(--foreground)]">-</strong></span>
           <span>L <strong id="crossL" class="text-[var(--foreground)]">-</strong></span>
           <span>C <strong id="crossC" class="text-[var(--foreground)]">-</strong></span>
+          <span>V <strong id="crossVol" class="text-[var(--foreground)]">-</strong></span>
           <span>지지빗각 <strong id="crossSup" class="text-[var(--success)]">-</strong></span>
           <span>저항빗각 <strong id="crossRes" class="text-[var(--error)]">-</strong></span>
         </div>
       </div>
 
-      <div class="relative w-full h-[380px] sm:h-[480px] min-w-0">
+      <div class="relative w-full h-[400px] sm:h-[520px] min-w-0">
         <canvas id="chartCanvas" class="w-full h-full block rounded-lg cursor-crosshair"></canvas>
       </div>
 
@@ -178,6 +183,51 @@
       </div>
     </div>
 
+    <!-- Live Bot Position & Trade Sync Panel -->
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 sm:p-4 space-y-3 text-xs">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border)]">
+        <div class="flex items-center gap-2">
+          <span class="font-semibold text-sm">내 포지션 & 봇 실시간 연동</span>
+          <span id="botSyncBadge" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)]">
+            <span id="botSyncDot" class="w-2 h-2 rounded-full bg-[var(--warning)]"></span>
+            <span id="botSyncText">연동 대기</span>
+          </span>
+        </div>
+        <div id="botAccountStats" class="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono tabular-nums text-[var(--muted-foreground)]">
+          <span>총 자산: <strong id="botEquity" class="text-[var(--foreground)]">-</strong></span>
+          <span>미실현 손익: <strong id="botUpnl">-</strong></span>
+          <span>금고 출금: <strong id="botVault" class="text-[var(--foreground)]">-</strong></span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-3 space-y-1">
+          <div class="flex items-center justify-between">
+            <span class="font-semibold text-[var(--success)]">LONG 포지션</span>
+            <span id="botLongLayer" class="font-mono text-[var(--muted-foreground)]">대기 중 (0단)</span>
+          </div>
+          <div id="botLongDetail" class="font-mono tabular-nums text-[var(--muted-foreground)]">수량 0 · 평단 - · TP -</div>
+          <div id="botLongPnl" class="font-mono tabular-nums font-semibold">-</div>
+        </div>
+
+        <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-3 space-y-1">
+          <div class="flex items-center justify-between">
+            <span class="font-semibold text-[var(--error)]">SHORT 포지션</span>
+            <span id="botShortLayer" class="font-mono text-[var(--muted-foreground)]">대기 중 (0단)</span>
+          </div>
+          <div id="botShortDetail" class="font-mono tabular-nums text-[var(--muted-foreground)]">수량 0 · 평단 - · TP -</div>
+          <div id="botShortPnl" class="font-mono tabular-nums font-semibold">-</div>
+        </div>
+      </div>
+
+      <div class="space-y-1">
+        <div class="text-[var(--muted-foreground)] font-medium">최근 체결/주문 로그</div>
+        <div id="botTradesList" class="font-mono tabular-nums text-[var(--muted-foreground)] space-y-1">
+          <div>봇(`2_run_paper.bat` 또는 `3_run_bybit_virtual.bat`) 실행 후 진입이 발생하면 차트와 이곳에 자동 표시됩니다.</div>
+        </div>
+      </div>
+    </div>
+
   </div>
 
 <script>
@@ -199,6 +249,7 @@ const state = {
   liveMode: false,
   replayTimer: null,
   replayIdx: 0,
+  botState: null,
 };
 
 function parseSeed(sym, tf) {
@@ -212,6 +263,25 @@ function fmtPrice(val, sym) {
   if (sym === "XRPUSDT") return val.toFixed(4);
   if (sym === "ETHUSDT") return val.toFixed(2);
   return val.toFixed(1);
+}
+
+function fmtVol(v) {
+  if (v == null || !Number.isFinite(v)) return "-";
+  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(2)}M`;
+  if (v >= 1_000) return `${(v / 1_000).toFixed(1)}K`;
+  return v.toFixed(1);
+}
+
+function computeVolumeSMA(candles, period = 20) {
+  const n = candles.length;
+  const out = new Array(n).fill(null);
+  let sum = 0;
+  for (let i = 0; i < n; i++) {
+    sum += candles[i].v || 0;
+    if (i >= period) sum -= candles[i - period].v || 0;
+    if (i >= period - 1) out[i] = sum / period;
+  }
+  return out;
 }
 
 function fmtTime(ms) {
@@ -478,11 +548,18 @@ function draw() {
 
   const struct = analyzeStructure(candles);
   updateHeaderAndDiagnostics(struct);
+  updateBotPanel();
   const ema20 = computeEMA(candles, 20);
+  const showVol = document.getElementById("chkVol")?.checked ?? true;
+  const volSma = showVol ? computeVolumeSMA(candles, 20) : [];
 
   const padL = 10, padR = 72, padT = 18, padB = 26;
   const plotW = Math.max(100, W - padL - padR);
-  const plotH = Math.max(100, H - padT - padB);
+  const totalPlotH = Math.max(120, H - padT - padB);
+  const volGap = showVol ? 10 : 0;
+  const volH = showVol ? Math.max(46, Math.round(totalPlotH * 0.19)) : 0;
+  const plotH = totalPlotH - volH - volGap;
+  const volTop = padT + plotH + volGap;
 
   const totalSlots = state.visibleCount;
   const endPos = candles.length - 1 + state.rightOffset;
@@ -492,13 +569,29 @@ function draw() {
   const endBar = Math.min(candles.length - 1, Math.ceil(endPos));
 
   let minP = Infinity, maxP = -Infinity;
+  let maxVol = 0;
   for (let i = startBar; i <= endBar; i++) {
     if (candles[i].l < minP) minP = candles[i].l;
     if (candles[i].h > maxP) maxP = candles[i].h;
+    if (showVol && (candles[i].v || 0) > maxVol) maxVol = candles[i].v || 0;
   }
   if (struct && document.getElementById("chkBox").checked) {
     minP = Math.min(minP, struct.boxLow);
     maxP = Math.max(maxP, struct.boxHigh);
+  }
+  const symPos = state.botState?.positions?.[state.symbol];
+  if (symPos) {
+    for (const lk of ["long_leg", "short_leg"]) {
+      const leg = symPos[lk];
+      if (leg && leg.qty > 0 && leg.avg_price > 0) {
+        minP = Math.min(minP, leg.avg_price);
+        maxP = Math.max(maxP, leg.avg_price);
+        if (leg.tp_price) {
+          minP = Math.min(minP, leg.tp_price);
+          maxP = Math.max(maxP, leg.tp_price);
+        }
+      }
+    }
   }
   if (!Number.isFinite(minP) || !Number.isFinite(maxP)) return;
   if (maxP <= minP) maxP = minP * 1.01;
@@ -539,10 +632,10 @@ function draw() {
     ctx.strokeStyle = colors.grid;
     ctx.beginPath();
     ctx.moveTo(x, padT);
-    ctx.lineTo(x, padT + plotH);
+    ctx.lineTo(x, padT + totalPlotH);
     ctx.stroke();
     ctx.fillStyle = colors.muted;
-    ctx.fillText(fmtTime(candles[i].t), x, padT + plotH + 6);
+    ctx.fillText(fmtTime(candles[i].t), x, padT + totalPlotH + 6);
   }
 
   // Clip plot area for chart overlays
@@ -608,7 +701,7 @@ function draw() {
 
   // Diagonal Trendlines (빗각)
   if (struct && document.getElementById("chkTrendlines").checked) {
-    const drawTrend = (line, color, label) => {
+    const drawTrend = (line, color) => {
       if (!line) return;
       const projEndIdx = candles.length - 1 + Math.min(8, Math.max(2, state.rightOffset - 1));
       const pStart = line.a.price;
@@ -639,8 +732,8 @@ function draw() {
       }
     };
 
-    drawTrend(struct.sup, colors.up, "지지빗각");
-    drawTrend(struct.res, colors.down, "저항빗각");
+    drawTrend(struct.sup, colors.up);
+    drawTrend(struct.res, colors.down);
   }
 
   // Swing Pivots H / L
@@ -661,7 +754,75 @@ function draw() {
     }
   }
 
-  // Crosshair
+  // Live Bot Position Horizontal Lines (Avg Entry & TP Target)
+  if (symPos) {
+    const drawPosLine = (price, label, color, dash) => {
+      if (!price || !Number.isFinite(price)) return;
+      const y = yOf(price);
+      if (y < padT || y > padT + plotH) return;
+      ctx.setLineDash(dash);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(padL + plotW, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.font = "12px ui-monospace, SFMono-Regular, Menlo, monospace";
+      const textW = ctx.measureText(label).width + 10;
+      ctx.fillStyle = color;
+      ctx.fillRect(padL + 6, y - 9, textW, 18);
+      ctx.fillStyle = "#ffffff";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(label, padL + 11, y);
+    };
+
+    const lLeg = symPos.long_leg;
+    if (lLeg && lLeg.qty > 0 && lLeg.avg_price > 0) {
+      drawPosLine(lLeg.avg_price, `LONG L${lLeg.layers} 평단 ${fmtPrice(lLeg.avg_price, state.symbol)}`, colors.up, [6, 4]);
+      if (lLeg.tp_price) {
+        drawPosLine(lLeg.tp_price, `LONG TP ${fmtPrice(lLeg.tp_price, state.symbol)}`, colors.primary, [2, 3]);
+      }
+    }
+    const sLeg = symPos.short_leg;
+    if (sLeg && sLeg.qty > 0 && sLeg.avg_price > 0) {
+      drawPosLine(sLeg.avg_price, `SHORT L${sLeg.layers} 평단 ${fmtPrice(sLeg.avg_price, state.symbol)}`, colors.down, [6, 4]);
+      if (sLeg.tp_price) {
+        drawPosLine(sLeg.tp_price, `SHORT TP ${fmtPrice(sLeg.tp_price, state.symbol)}`, colors.primary, [2, 3]);
+      }
+    }
+  }
+
+  // Live Bot Trade Markers on matching candles
+  const trades = (state.botState?.trades || []).filter(t => t.symbol === state.symbol);
+  if (trades.length && candles.length >= 2) {
+    const tfMs = Math.max(60_000, candles[1].t - candles[0].t);
+    ctx.font = "12px sans-serif";
+    ctx.textAlign = "center";
+    for (const tr of trades) {
+      const trTs = Number(tr.timestamp_ms);
+      let matchIdx = -1;
+      for (let i = startBar; i <= endBar; i++) {
+        if (trTs >= candles[i].t && trTs < candles[i].t + tfMs) {
+          matchIdx = i;
+          break;
+        }
+      }
+      if (matchIdx < 0) continue;
+      const x = xOf(matchIdx);
+      const y = yOf(Number(tr.price || candles[matchIdx].c));
+      const isClose = String(tr.action || "").includes("CLOSE") || String(tr.action || "").includes("UNWIND");
+      const isLong = tr.side === "LONG";
+      ctx.fillStyle = isClose ? colors.primary : (isLong ? colors.up : colors.down);
+      ctx.textBaseline = isLong ? "top" : "bottom";
+      const marker = isClose ? `✕TP` : (isLong ? `▲L${tr.layer || 1}` : `▼S${tr.layer || 1}`);
+      ctx.fillText(marker, x, isLong ? y + 6 : y - 6);
+    }
+  }
+
+  // Crosshair (Price Pane)
   const activeIdx = state.hoverIdx >= 0 && state.hoverIdx < candles.length ? state.hoverIdx : candles.length - 1;
   if (state.hoverIdx >= 0 && state.hoverIdx < candles.length) {
     const cx = xOf(state.hoverIdx);
@@ -679,6 +840,54 @@ function draw() {
   }
 
   ctx.restore();
+
+  // Volume Indicator Sub-Pane
+  if (showVol && volH > 0 && maxVol > 0) {
+    ctx.save();
+    ctx.strokeStyle = colors.border;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padL, volTop - volGap / 2);
+    ctx.lineTo(W - padR, volTop - volGap / 2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.rect(padL, volTop, plotW, volH);
+    ctx.clip();
+
+    for (let i = startBar; i <= endBar; i++) {
+      const c = candles[i];
+      const v = c.v || 0;
+      const barH = (v / maxVol) * (volH - 6);
+      const x = xOf(i);
+      const isUp = c.c >= c.o;
+      ctx.globalAlpha = 0.45;
+      ctx.fillStyle = isUp ? colors.up : colors.down;
+      ctx.fillRect(x - candleW / 2, volTop + volH - barH, candleW, Math.max(1, barH));
+    }
+    ctx.globalAlpha = 1.0;
+
+    // Volume SMA 20 Line
+    ctx.strokeStyle = colors.warn;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    let vStarted = false;
+    for (let i = startBar; i <= endBar; i++) {
+      if (volSma[i] == null) continue;
+      const x = xOf(i);
+      const y = volTop + volH - (volSma[i] / maxVol) * (volH - 6);
+      if (!vStarted) { ctx.moveTo(x, y); vStarted = true; }
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.fillStyle = colors.muted;
+    ctx.font = "12px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.fillText(`Vol ${fmtVol(maxVol)}`, W - padR + 6, volTop);
+  }
 
   // Current Price Tag on Right Axis
   const lastC = candles[candles.length - 1];
@@ -698,6 +907,7 @@ function draw() {
   document.getElementById("crossH").textContent = fmtPrice(hc.h, state.symbol);
   document.getElementById("crossL").textContent = fmtPrice(hc.l, state.symbol);
   document.getElementById("crossC").textContent = fmtPrice(hc.c, state.symbol);
+  document.getElementById("crossVol").textContent = fmtVol(hc.v);
   document.getElementById("crossSup").textContent = struct?.sup
     ? fmtPrice(struct.sup.a.price + struct.sup.slope * (activeIdx - struct.sup.a.idx), state.symbol)
     : "-";
@@ -902,9 +1112,89 @@ document.querySelectorAll(".tf-btn").forEach(btn => {
   });
 });
 
+function updateBotPanel() {
+  const dot = document.getElementById("botSyncDot");
+  const txt = document.getElementById("botSyncText");
+  const bs = state.botState;
+
+  if (!bs || !bs.connected) {
+    dot.style.backgroundColor = "var(--warning)";
+    txt.textContent = location.protocol.startsWith("http")
+      ? "봇 미실행 (2_run_paper.bat 또는 3_run_bybit_virtual.bat 실행 시 자동 연동)"
+      : "정적 파일 모드 (4_open_chart.bat로 열면 봇 포지션 자동 연동)";
+    return;
+  }
+
+  const modeLabels = {
+    live_demo: "Bybit Demo 연동",
+    live_testnet: "Bybit Testnet 연동",
+    live_mainnet: "Bybit Mainnet 연동",
+    paper: "Paper Trading 연동",
+  };
+  dot.style.backgroundColor = "var(--success)";
+  txt.textContent = `${modeLabels[bs.mode] || bs.mode} (${bs.source_file || "state"})`;
+
+  document.getElementById("botEquity").textContent = `$${Number(bs.total_equity || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const upnl = Number(bs.unrealized_pnl || 0);
+  const upnlEl = document.getElementById("botUpnl");
+  upnlEl.textContent = `${upnl >= 0 ? "+" : ""}$${upnl.toFixed(2)}`;
+  upnlEl.style.color = upnl >= 0 ? "var(--success)" : "var(--error)";
+  document.getElementById("botVault").textContent = `$${Number(bs.vault_swept_total || 0).toFixed(2)} (${bs.sweep_count || 0}회)`;
+
+  const pos = bs.positions?.[state.symbol];
+  const renderLeg = (leg, prefix) => {
+    const layerEl = document.getElementById(`${prefix}Layer`);
+    const detEl = document.getElementById(`${prefix}Detail`);
+    const pnlEl = document.getElementById(`${prefix}Pnl`);
+    if (!leg || !leg.qty || leg.qty <= 0) {
+      layerEl.textContent = "대기 중 (0단)";
+      detEl.textContent = "수량 0 · 평단 - · TP -";
+      pnlEl.textContent = "-";
+      pnlEl.style.color = "var(--muted-foreground)";
+      return;
+    }
+    layerEl.textContent = `진입 중 (${leg.layers}단)`;
+    const tpStr = leg.tp_price ? `$${fmtPrice(leg.tp_price, state.symbol)}` : "-";
+    detEl.textContent = `수량 ${leg.qty} · 평단 $${fmtPrice(leg.avg_price, state.symbol)} · 목표 TP ${tpStr}`;
+    const lp = Number(leg.unrealized_pnl || 0);
+    pnlEl.textContent = `미실현 손익: ${lp >= 0 ? "+" : ""}$${lp.toFixed(2)}`;
+    pnlEl.style.color = lp >= 0 ? "var(--success)" : "var(--error)";
+  };
+
+  renderLeg(pos?.long_leg, "botLong");
+  renderLeg(pos?.short_leg, "botShort");
+
+  const tradesBox = document.getElementById("botTradesList");
+  const recent = (bs.trades || []).slice(-6).reverse();
+  if (!recent.length) {
+    tradesBox.innerHTML = "<div>아직 체결/주문 기록이 없습니다.</div>";
+  } else {
+    tradesBox.innerHTML = recent.map(tr => {
+      const col = tr.side === "LONG" ? "var(--success)" : "var(--error)";
+      return `<div class="flex flex-wrap items-center justify-between gap-2 py-0.5 border-b border-[var(--border)] last:border-0">
+        <span><strong style="color:${col}">${tr.symbol} ${tr.side} L${tr.layer || 1}</strong> · ${tr.action}</span>
+        <span>$${fmtPrice(Number(tr.price), tr.symbol)} × ${tr.qty} · ${fmtTime(Number(tr.timestamp_ms))}</span>
+      </div>`;
+    }).join("");
+  }
+}
+
+async function fetchBotState() {
+  if (!location.protocol.startsWith("http")) {
+    updateBotPanel();
+    return;
+  }
+  try {
+    const res = await fetch("/api/state", { cache: "no-store" });
+    if (!res.ok) return;
+    state.botState = await res.json();
+    draw();
+  } catch (_) {}
+}
+
 document.getElementById("btnLive").addEventListener("click", connectLive);
 document.getElementById("btnReplay").addEventListener("click", toggleReplay);
-["chkTrendlines", "chkBox", "chkPivots", "chkEma"].forEach(id => {
+["chkTrendlines", "chkBox", "chkPivots", "chkEma", "chkVol"].forEach(id => {
   document.getElementById(id).addEventListener("change", draw);
 });
 document.getElementById("zoomIn").addEventListener("click", () => {
@@ -973,6 +1263,8 @@ window.addEventListener("themechange", draw);
 
 syncActiveButtons();
 loadSeedData();
+fetchBotState();
+setInterval(fetchBotState, 3000);
 // Attempt OKX live connection gracefully; falls back cleanly to embedded real data if CSP blocks
 connectLive();
 </script>
