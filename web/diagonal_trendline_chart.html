@@ -71,10 +71,20 @@
     <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 flex flex-wrap items-center justify-between gap-2.5 text-xs">
       <!-- Left: Symbol & Timeframe -->
       <div class="flex flex-wrap items-center gap-2">
-        <div class="inline-flex rounded-lg border border-[var(--border)] bg-[var(--background)] p-0.5" role="group">
+        <div class="inline-flex flex-wrap rounded-lg border border-[var(--border)] bg-[var(--background)] p-0.5" role="group">
           <button data-sym="BTCUSDT" class="sym-btn px-2.5 py-1.5 rounded-md font-medium transition-colors">BTC</button>
-          <button data-sym="XRPUSDT" class="sym-btn px-2.5 py-1.5 rounded-md font-medium transition-colors">XRP</button>
+          <button data-sym="XRPUSDT" class="sym-btn px-2.5 py-1.5 rounded-md font-medium transition-colors">XRP(리플)</button>
           <button data-sym="ETHUSDT" class="sym-btn px-2.5 py-1.5 rounded-md font-medium transition-colors">ETH</button>
+          <button data-sym="SOLUSDT" class="sym-btn px-2.5 py-1.5 rounded-md font-medium transition-colors">SOL</button>
+          <button data-sym="DOGEUSDT" class="sym-btn px-2.5 py-1.5 rounded-md font-medium transition-colors">DOGE</button>
+          <button data-sym="SUIUSDT" class="sym-btn px-2.5 py-1.5 rounded-md font-medium transition-colors">SUI</button>
+          <button data-sym="ADAUSDT" class="sym-btn px-2.5 py-1.5 rounded-md font-medium transition-colors">ADA</button>
+          <button data-sym="BNBUSDT" class="sym-btn px-2.5 py-1.5 rounded-md font-medium transition-colors">BNB</button>
+        </div>
+
+        <div class="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--background)] overflow-hidden">
+          <input id="customSymInput" type="text" placeholder="종목 (예: AVAX)" class="w-28 px-2 py-1.5 bg-transparent text-[var(--foreground)] text-xs focus:outline-none uppercase" />
+          <button id="btnCustomSym" class="px-2.5 py-1.5 border-l border-[var(--border)] font-medium hover:text-[var(--primary)] transition-colors">조회</button>
         </div>
 
         <div class="inline-flex rounded-lg border border-[var(--border)] bg-[var(--background)] p-0.5" role="group">
@@ -303,8 +313,12 @@ function parseSeed(sym, tf) {
 
 function fmtPrice(val, sym) {
   if (val == null || !Number.isFinite(val)) return "-";
-  if (sym === "XRPUSDT") return val.toFixed(4);
-  if (sym === "ETHUSDT") return val.toFixed(2);
+  const a = Math.abs(val);
+  if (a === 0) return "0";
+  if (a < 0.01) return val.toFixed(6);
+  if (a < 1) return val.toFixed(4);
+  if (a < 20) return val.toFixed(3);
+  if (a < 1000) return val.toFixed(2);
   return val.toFixed(1);
 }
 
@@ -1566,8 +1580,18 @@ async function connectLive() {
       };
     }
   } catch (err) {
-    loadSeedData();
-    setStatus("seed", `${ex.toUpperCase()} CSP/오프라인 → 내장 실데이터 표시`);
+    if (SEED_DATA[sym]?.[tf]?.length) {
+      loadSeedData();
+      setStatus("seed", `${ex.toUpperCase()} 연결 실패 → 내장 실데이터 표시`);
+    } else {
+      stopLiveAndReplay();
+      state.fullCandles = [];
+      state.candles = [];
+      document.getElementById("headerSym").textContent = `${sym} · ${tf}`;
+      document.getElementById("headerPrice").textContent = "-";
+      setStatus("seed", `${sym}: ${ex.toUpperCase()} API 연결 실패 (거래소 변경 또는 종목명 확인)`);
+      draw();
+    }
   }
 }
 
@@ -1621,14 +1645,30 @@ function syncActiveButtons() {
   }
 }
 
+function selectSymbol(rawSym) {
+  let sym = String(rawSym || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (!sym) return;
+  if (!sym.endsWith("USDT")) sym += "USDT";
+  const wasLive = state.liveMode;
+  state.symbol = sym;
+  syncActiveButtons();
+  const hasSeed = Boolean(SEED_DATA[sym]?.[state.tf]?.length);
+  if (wasLive || !hasSeed) connectLive();
+  else loadSeedData();
+}
+
 document.querySelectorAll(".sym-btn").forEach(btn => {
-  btn.addEventListener("click", () => {
-    const wasLive = state.liveMode;
-    state.symbol = btn.dataset.sym;
-    syncActiveButtons();
-    if (wasLive) connectLive();
-    else loadSeedData();
-  });
+  btn.addEventListener("click", () => selectSymbol(btn.dataset.sym));
+});
+
+document.getElementById("btnCustomSym").addEventListener("click", () => {
+  selectSymbol(document.getElementById("customSymInput").value);
+});
+document.getElementById("customSymInput").addEventListener("keydown", e => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    selectSymbol(e.target.value);
+  }
 });
 
 document.querySelectorAll(".tf-btn").forEach(btn => {
@@ -1636,7 +1676,8 @@ document.querySelectorAll(".tf-btn").forEach(btn => {
     const wasLive = state.liveMode;
     state.tf = btn.dataset.tf;
     syncActiveButtons();
-    if (wasLive) connectLive();
+    const hasSeed = Boolean(SEED_DATA[state.symbol]?.[state.tf]?.length);
+    if (wasLive || !hasSeed) connectLive();
     else loadSeedData();
   });
 });
