@@ -2281,10 +2281,23 @@ function updateBotPanel() {
   renderLeg(pos?.long_leg, "botLong");
   renderLeg(pos?.short_leg, "botShort");
 
+  const openBadges = [];
+  for (const [sym, p] of Object.entries(bs.positions || {})) {
+    const lq = Number(p?.long_leg?.qty || 0);
+    const sq = Number(p?.short_leg?.qty || 0);
+    if (lq > 0) openBadges.push(`${sym} LONG L${p.long_leg.layers || 1}`);
+    if (sq > 0) openBadges.push(`${sym} SHORT L${p.short_leg.layers || 1}`);
+  }
+  if (openBadges.length) {
+    txt.textContent = `${modeLabels[bs.mode] || bs.mode} · 보유: ${openBadges.join(", ")}`;
+  }
+
   const tradesBox = document.getElementById("botTradesList");
   const recent = (bs.trades || []).slice(-6).reverse();
   if (!recent.length) {
-    tradesBox.innerHTML = "<div>아직 체결/주문 기록이 없습니다.</div>";
+    tradesBox.innerHTML = openBadges.length
+      ? "<div>봇이 포지션을 보유 중입니다. 신규 진입/청산 발생 시 아래에 기록됩니다.</div>"
+      : "<div>아직 체결/주문 기록이 없습니다.</div>";
   } else {
     tradesBox.innerHTML = recent.map(tr => {
       const col = tr.side === "LONG" ? "var(--success)" : "var(--error)";
@@ -2297,16 +2310,18 @@ function updateBotPanel() {
 }
 
 async function fetchBotState() {
-  if (!location.protocol.startsWith("http")) {
-    updateBotPanel();
-    return;
-  }
+  const apiUrl = location.protocol.startsWith("http") ? "/api/state" : "http://127.0.0.1:8765/api/state";
   try {
-    const res = await fetch("/api/state", { cache: "no-store" });
-    if (!res.ok) return;
+    const res = await fetch(apiUrl, { cache: "no-store" });
+    if (!res.ok) {
+      updateBotPanel();
+      return;
+    }
     state.botState = await res.json();
     draw();
-  } catch (_) {}
+  } catch (_) {
+    updateBotPanel();
+  }
 }
 
 document.getElementById("btnLive").addEventListener("click", connectLive);

@@ -260,7 +260,10 @@ async def run_live_command(args: argparse.Namespace) -> int:
                     if mark_px > 0:
                         mark_prices[sym] = mark_px
                     if size > 0:
-                        leg = pos_map[sym].long_leg if pos_idx == 1 else pos_map[sym].short_leg
+                        is_long = pos_idx == 1 or (
+                            pos_idx == 0 and str(row.get("side", "")).lower() == "buy"
+                        )
+                        leg = pos_map[sym].long_leg if is_long else pos_map[sym].short_leg
                         leg.qty = size
                         leg.avg_price = avg_px
                         leg.layers = max(1, leg.layers)
@@ -272,6 +275,8 @@ async def run_live_command(args: argparse.Namespace) -> int:
                     if eq_val is not None:
                         total_equity = float(eq_val)
                         break
+
+                _save_live_state(total_equity, pos_map, mark_prices, now_ms)
 
                 if not risk_manager.is_in_cooldown(now_ms):
                     for sym in config.symbols:
@@ -298,7 +303,7 @@ async def run_live_command(args: argparse.Namespace) -> int:
                                     exit_px = exit_intent.limit_price or mark_prices[sym]
                                     fee_rate = (
                                         config.exchange.maker_fee_rate
-                                        if exit_intent.post_only
+                                        if exit_intent.is_maker
                                         else config.exchange.taker_fee_rate
                                     )
                                     est_fee = exit_intent.qty * exit_px * fee_rate
@@ -364,7 +369,7 @@ async def run_live_command(args: argparse.Namespace) -> int:
                             entry_px = intent.limit_price or mark_prices[sym]
                             entry_fee_rate = (
                                 config.exchange.maker_fee_rate
-                                if intent.post_only
+                                if intent.is_maker
                                 else config.exchange.taker_fee_rate
                             )
                             live_trades.append(
