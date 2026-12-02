@@ -295,6 +295,18 @@ async def run_live_command(args: argparse.Namespace) -> int:
                                 )
                                 if exit_intent is not None:
                                     await broker.place_order(exit_intent)
+                                    exit_px = exit_intent.limit_price or mark_prices[sym]
+                                    fee_rate = (
+                                        config.exchange.maker_fee_rate
+                                        if exit_intent.post_only
+                                        else config.exchange.taker_fee_rate
+                                    )
+                                    est_fee = exit_intent.qty * exit_px * fee_rate
+                                    est_pnl = (
+                                        (exit_px - leg.avg_price) * exit_intent.qty
+                                        if exit_intent.side.value == "LONG"
+                                        else (leg.avg_price - exit_px) * exit_intent.qty
+                                    ) - est_fee
                                     live_trades.append(
                                         TradeRecord(
                                             timestamp_ms=now_ms,
@@ -302,8 +314,10 @@ async def run_live_command(args: argparse.Namespace) -> int:
                                             side=exit_intent.side,
                                             action=exit_intent.action,
                                             layer=exit_intent.target_layer,
-                                            price=exit_intent.limit_price or mark_prices[sym],
+                                            price=exit_px,
                                             qty=exit_intent.qty,
+                                            fee=est_fee,
+                                            realized_pnl=est_pnl,
                                             reason=exit_intent.reason,
                                         )
                                     )
@@ -347,6 +361,12 @@ async def run_live_command(args: argparse.Namespace) -> int:
                                     continue
                                 intent = gated
                             await broker.place_order(intent)
+                            entry_px = intent.limit_price or mark_prices[sym]
+                            entry_fee_rate = (
+                                config.exchange.maker_fee_rate
+                                if intent.post_only
+                                else config.exchange.taker_fee_rate
+                            )
                             live_trades.append(
                                 TradeRecord(
                                     timestamp_ms=now_ms,
@@ -354,8 +374,9 @@ async def run_live_command(args: argparse.Namespace) -> int:
                                     side=intent.side,
                                     action=intent.action,
                                     layer=intent.target_layer,
-                                    price=intent.limit_price or mark_prices[sym],
+                                    price=entry_px,
                                     qty=intent.qty,
+                                    fee=intent.qty * entry_px * entry_fee_rate,
                                     reason=intent.reason,
                                 )
                             )

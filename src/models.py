@@ -170,7 +170,7 @@ class TradeRecord(BaseModel):
     layer: int
     price: float
     qty: float
-    fee: float
+    fee: float = 0.0
     realized_pnl: float = 0.0
     funding_pnl: float = 0.0
     reason: str = ""
