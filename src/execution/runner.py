@@ -16,6 +16,7 @@ from dotenv import load_dotenv
 from src.ai.gate import AIReviewGate
 from src.ai.providers import MockAIReviewer, create_ai_reviewer
 from src.backtest.engine import HedgeBacktestEngine
+from src.backtest.live_report import append_live_trade, load_live_trades
 from src.backtest.report import format_backtest_report, save_backtest_report
 from src.core.indicators import classify_regime_1h, compute_snapshot, is_macro_bull_4h
 from src.core.risk import RiskManager
@@ -29,6 +30,7 @@ from src.data.synthetic import (
 )
 from src.execution.bybit_broker import BybitLiveBroker
 from src.execution.paper_broker import BYBIT_PUBLIC_LINEAR_WS, PaperBroker
+from src.execution.telegram_notifier import TelegramNotifier
 from src.models import (
     AppConfig,
     BacktestResult,
@@ -240,7 +242,9 @@ async def run_live_command(args: argparse.Namespace) -> int:
         if not testnet
         else ("live_demo" if base_url and "api-demo" in base_url.lower() else "live_testnet")
     )
-    live_trades: list[TradeRecord] = []
+    history_path = state_path.parent / "live_trades_history.jsonl"
+    live_trades: list[TradeRecord] = load_live_trades(history_path)
+    notifier = TelegramNotifier()
 
     def _save_live_state(
         eq: float,
@@ -291,6 +295,13 @@ async def run_live_command(args: argparse.Namespace) -> int:
 
         wallet = await broker.get_wallet_balance()
         logger.info("Connected to Bybit live broker (testnet=%s, base_url=%s, wallet keys=%s)", testnet, broker.base_url, list(wallet.keys()))
+        init_eq = config.risk.initial_capital
+        for coin_list in wallet.get("list", []):
+            eq_val = coin_list.get("totalEquity")
+            if eq_val is not None:
+                init_eq = float(eq_val)
+                break
+        await notifier.notify_start(list(config.symbols.keys()), testnet, init_eq)
 
         # Perform initial poll-and-evaluate cycle; loop until duration or interrupt
         start_time = asyncio.get_running_loop().time()
@@ -375,19 +386,28 @@ async def run_live_command(args: argparse.Namespace) -> int:
                                         if exit_intent.side.value == "LONG"
                                         else (leg.avg_price - exit_px) * exit_intent.qty
                                     ) - est_fee
-                                    live_trades.append(
-                                        TradeRecord(
-                                            timestamp_ms=now_ms,
-                                            symbol=sym,
-                                            side=exit_intent.side,
-                                            action=exit_intent.action,
-                                            layer=exit_intent.target_layer,
-                                            price=exit_px,
-                                            qty=exit_intent.qty,
-                                            fee=est_fee,
-                                            realized_pnl=est_pnl,
-                                            reason=exit_intent.reason,
-                                        )
+                                    exit_rec = TradeRecord(
+                                        timestamp_ms=now_ms,
+                                        symbol=sym,
+                                        side=exit_intent.side,
+                                        action=exit_intent.action,
+                                        layer=exit_intent.target_layer,
+                                        price=exit_px,
+                                        qty=exit_intent.qty,
+                                        fee=est_fee,
+                                        realized_pnl=est_pnl,
+                                        reason=exit_intent.reason,
+                                    )
+                                    live_trades.append(exit_rec)
+                                    append_live_trade(exit_rec, history_path)
+                                    await notifier.notify_trade(
+                                        exit_rec,
+                                        total_equity,
+                                        sweep_target=(
+                                            config.risk.profit_sweep.sweep_target
+                                            if config.risk.profit_sweep.enabled
+                                            else None
+                                        ),
                                     )
                                     continue
                                 await sync_preplaced_tp(
@@ -470,19 +490,20 @@ async def run_live_command(args: argparse.Namespace) -> int:
                                 if intent.is_maker
                                 else config.exchange.taker_fee_rate
                             )
-                            live_trades.append(
-                                TradeRecord(
-                                    timestamp_ms=now_ms,
-                                    symbol=sym,
-                                    side=intent.side,
-                                    action=intent.action,
-                                    layer=intent.target_layer,
-                                    price=entry_px,
-                                    qty=intent.qty,
-                                    fee=intent.qty * entry_px * entry_fee_rate,
-                                    reason=intent.reason,
-                                )
+                            entry_rec = TradeRecord(
+                                timestamp_ms=now_ms,
+                                symbol=sym,
+                                side=intent.side,
+                                action=intent.action,
+                                layer=intent.target_layer,
+                                price=entry_px,
+                                qty=intent.qty,
+                                fee=intent.qty * entry_px * entry_fee_rate,
+                                reason=intent.reason,
                             )
+                            live_trades.append(entry_rec)
+                            append_live_trade(entry_rec, history_path)
+                            await notifier.notify_trade(entry_rec, total_equity)
 
                 _save_live_state(total_equity, pos_map, mark_prices, now_ms)
 

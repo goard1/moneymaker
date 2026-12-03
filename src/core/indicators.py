@@ -199,6 +199,43 @@ def compute_volume_sma(data: CandleOrSeries, period: int = 20) -> np.ndarray:
     return out
 
 
+def compute_bb_squeeze(
+    data: CandleOrSeries,
+    bb_period: int = 20,
+    lookback: int = 48,
+    percentile: float = 0.25,
+    recent_bars: int = 6,
+) -> np.ndarray:
+    """Return boolean array where Bollinger Band width recently compressed below lookback quantile."""
+    closes = _extract_closes(data)
+    n = len(closes)
+    out = np.zeros(n, dtype=bool)
+    if n < bb_period + lookback:
+        return out
+
+    cs = np.cumsum(np.insert(closes, 0, 0.0))
+    cs2 = np.cumsum(np.insert(closes * closes, 0, 0.0))
+    mean = (cs[bb_period:] - cs[:-bb_period]) / bb_period
+    var = np.maximum(0.0, (cs2[bb_period:] - cs2[:-bb_period]) / bb_period - mean * mean)
+    width = np.full(n, np.nan, dtype=np.float64)
+    width[bb_period - 1 :] = (4.0 * np.sqrt(var)) / np.maximum(mean, 1e-9)
+
+    valid_w = width[bb_period - 1 :]
+    if len(valid_w) < lookback:
+        return out
+    win = np.lib.stride_tricks.sliding_window_view(valid_w, lookback)
+    q = float(np.clip(percentile, 0.01, 0.99))
+    thresh = np.quantile(win, q, axis=1)
+    raw = np.zeros(n, dtype=np.int32)
+    start_idx = bb_period - 1 + lookback - 1
+    raw[start_idx:] = (valid_w[lookback - 1 :] <= thresh).astype(np.int32)
+
+    if recent_bars > 1:
+        active = np.convolve(raw, np.ones(recent_bars, dtype=np.int32), mode="full")[:n] > 0
+        return active
+    return raw > 0
+
+
 def compute_snapshot(
     candles: list[Candle],
     params: StrategyParams,
@@ -241,6 +278,16 @@ def compute_snapshot(
         if np.isfinite(vol_sma_arr[-1]):
             volume_sma_val = float(vol_sma_arr[-1])
 
+    bb_squeeze_val = False
+    if params.bb_squeeze_filter_enabled:
+        sq_arr = compute_bb_squeeze(
+            candles,
+            bb_period=20,
+            lookback=params.bb_squeeze_lookback,
+            percentile=params.bb_squeeze_percentile,
+        )
+        bb_squeeze_val = bool(sq_arr[-1])
+
     return IndicatorsSnapshot(
         ema_fast=ema_fast_val,
         ema_slow=ema_slow_val,
@@ -249,6 +296,7 @@ def compute_snapshot(
         rsi=rsi_val,
         adx=adx_val,
         volume_sma=volume_sma_val,
+        bb_squeeze=bb_squeeze_val,
     )
 
 

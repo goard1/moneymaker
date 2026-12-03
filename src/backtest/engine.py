@@ -16,6 +16,7 @@ from src.ai.providers import MockAIReviewer
 from src.core.indicators import (
     compute_adx,
     compute_atr,
+    compute_bb_squeeze,
     compute_ema,
     compute_rsi,
     compute_volume_sma,
@@ -102,6 +103,16 @@ def _precompute_tf(
     rsi = compute_rsi(candles, params.rsi_period)
     adx = compute_adx(candles, params.adx_period)
     vol_sma = compute_volume_sma(candles, params.ema_fast)
+    bb_squeeze_arr = (
+        compute_bb_squeeze(
+            candles,
+            bb_period=20,
+            lookback=params.bb_squeeze_lookback,
+            percentile=params.bb_squeeze_percentile,
+        )
+        if params.bb_squeeze_filter_enabled
+        else None
+    )
 
     min_required = max(
         params.ema_fast,
@@ -144,6 +155,7 @@ def _precompute_tf(
                 rsi=rs,
                 adx=ax,
                 volume_sma=vs,
+                bb_squeeze=bool(bb_squeeze_arr[i]) if bb_squeeze_arr is not None else False,
             )
         )
 

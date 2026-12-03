@@ -1195,3 +1195,31 @@ def test_get_maker_tp_price_modes(config: AppConfig) -> None:
     strat_trail = AdaptiveHedgeMartingaleStrategy(cfg_trail)
     assert strat_trail.get_maker_tp_price("BTCUSDT", leg_l1, cfg_trail.exchange) is None
 
+
+def test_bb_squeeze_filter_blocks_breakout_l1(config: AppConfig) -> None:
+    from src.core.indicators import compute_bb_squeeze
+
+    # Build 60 tight candles followed by a squeeze check
+    tight_candles = [make_candle(50000.0 + (i % 2) * 5.0, open_=50000.0) for i in range(80)]
+    sq = compute_bb_squeeze(tight_candles, bb_period=20, lookback=48, percentile=0.35)
+    assert len(sq) == 80
+
+    cfg = config.model_copy(deep=True)
+    cfg.strategy.bb_squeeze_filter_enabled = True
+    cfg.strategy.bb_squeeze_breakout_atr_mult = 1.5
+    strat = AdaptiveHedgeMartingaleStrategy(cfg)
+
+    leg = PositionLeg(symbol="BTCUSDT", side=Side.LONG)
+    prev_snap = IndicatorsSnapshot(ema_fast=50000.0, ema_slow=49950.0, atr=100.0, rsi=20.0, adx=18.0)
+    squeeze_snap = IndicatorsSnapshot(
+        ema_fast=50000.0, ema_slow=49950.0, atr=100.0, rsi=25.0, adx=18.0, bb_squeeze=True
+    )
+    # Huge expansion bar (high-low = 300 >= 1.5 * 100) -> blocked
+    wide_candle = [Candle(timestamp=1_700_000_000_000, open=49800.0, high=49900.0, low=49600.0, close=49650.0, volume=100.0)]
+    assert strat.evaluate_entry_and_dca("BTCUSDT", leg, MarketRegime.RANGE, wide_candle, squeeze_snap, prev_snap, 10_000.0) is None
+
+    # Normal bar (high-low = 50 < 1.5 * 100) -> allowed
+    calm_candle = [Candle(timestamp=1_700_000_000_000, open=49650.0, high=49680.0, low=49630.0, close=49650.0, volume=100.0)]
+    assert strat.evaluate_entry_and_dca("BTCUSDT", leg, MarketRegime.RANGE, calm_candle, squeeze_snap, prev_snap, 10_000.0) is not None
+
+

@@ -54,6 +54,7 @@ class IndicatorsSnapshot(BaseModel):
     rsi: float
     adx: float
     volume_sma: float | None = None
+    bb_squeeze: bool = False
 
 
 class StructureSnapshot(BaseModel):
@@ -264,6 +265,10 @@ class StrategyParams(BaseModel):
     vol_atr_pct_low: float = 0.0015
     vol_high_mult: float = 1.20
     vol_low_mult: float = 0.80
+    bb_squeeze_filter_enabled: bool = False
+    bb_squeeze_lookback: int = 48
+    bb_squeeze_percentile: float = 0.25
+    bb_squeeze_breakout_atr_mult: float = 1.5
 
 
 class ProfitSweepConfig(BaseModel):

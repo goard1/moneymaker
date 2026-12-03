@@ -148,6 +148,16 @@ class AdaptiveHedgeMartingaleStrategy:
                     if side == Side.SHORT and not structure.near_resistance:
                         return None
 
+            if (
+                self.strategy_params.bb_squeeze_filter_enabled
+                and snap_5m.bb_squeeze
+                and snap_5m.atr > 0.0
+                and candles_5m
+            ):
+                bar_range = candles_5m[-1].high - candles_5m[-1].low
+                if bar_range >= self.strategy_params.bb_squeeze_breakout_atr_mult * snap_5m.atr:
+                    return None
+
             if side == Side.LONG:
                 price_trigger = close <= snap_5m.ema_fast - self.strategy_params.entry_atr_mult * snap_5m.atr
                 rsi_trigger = snap_5m.rsi <= self.strategy_params.rsi_oversold

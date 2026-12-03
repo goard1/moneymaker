@@ -1133,5 +1133,77 @@ class TestAdditionalEdgeCases:
 
         asyncio.run(_run())
 
+    def test_live_trade_history_and_pnl_report(self, tmp_path: Path) -> None:
+        from src.backtest.live_report import (
+            append_live_trade,
+            format_live_pnl_report,
+            load_live_trades,
+            summarize_live_trades,
+        )
+        from src.models import OrderAction, TradeRecord
+
+        hist = tmp_path / "live_trades_history.jsonl"
+        now_ms = 1_764_700_000_000
+        t1 = TradeRecord(
+            timestamp_ms=now_ms - 60_000,
+            symbol="BTCUSDT",
+            side=Side.LONG,
+            action=OrderAction.OPEN_LAYER,
+            layer=1,
+            price=90000.0,
+            qty=0.01,
+            fee=0.18,
+            realized_pnl=0.0,
+            reason="L1",
+        )
+        t2 = TradeRecord(
+            timestamp_ms=now_ms - 10_000,
+            symbol="BTCUSDT",
+            side=Side.LONG,
+            action=OrderAction.CLOSE_TP,
+            layer=1,
+            price=90720.0,
+            qty=0.01,
+            fee=0.18,
+            realized_pnl=7.02,
+            reason="TP",
+        )
+        append_live_trade(t1, hist)
+        append_live_trade(t2, hist)
+
+        loaded = load_live_trades(hist)
+        assert len(loaded) == 2
+
+        summary = summarize_live_trades(loaded, now_ms=now_ms)
+        assert summary["today"]["closing_trades"] == 1
+        assert summary["today"]["realized_pnl"] == pytest.approx(7.02)
+        assert summary["all_time"]["total_fees"] == pytest.approx(0.36)
+
+        report_txt = format_live_pnl_report(loaded, now_ms=now_ms)
+        assert "BTCUSDT" in report_txt
+        assert "7.02" in report_txt
+
+    def test_telegram_notifier_noop_without_creds(self) -> None:
+        from src.execution.telegram_notifier import TelegramNotifier
+        from src.models import OrderAction, TradeRecord
+
+        notifier = TelegramNotifier(bot_token="", chat_id="")
+        assert notifier.enabled is False
+        rec = TradeRecord(
+            timestamp_ms=1_764_700_000_000,
+            symbol="XRPUSDT",
+            side=Side.LONG,
+            action=OrderAction.CLOSE_TP,
+            layer=1,
+            price=2.0,
+            qty=100.0,
+            fee=0.04,
+            realized_pnl=1.56,
+            reason="TP",
+        )
+        assert asyncio.run(notifier.notify_start(["BTCUSDT"], True, 1000.0)) is False
+        assert asyncio.run(notifier.notify_trade(rec, 2005.0, sweep_target=2000.0)) is False
+
+
 
 
