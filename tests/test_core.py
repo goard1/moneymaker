@@ -1136,3 +1136,62 @@ def test_structure_soft_sizing_tilt(config: AppConfig) -> None:
     assert unfav_long is not None and unfav_long.qty < base_long_qty
     assert fav_short is not None and fav_short.qty > base_short_qty
     assert unfav_short is not None and unfav_short.qty < base_short_qty
+
+
+def test_volatility_boost_sizing_scales_notional(config: AppConfig) -> None:
+    cfg = config.model_copy(deep=True)
+    cfg.strategy.vol_boost_enabled = True
+    cfg.strategy.vol_atr_pct_high = 0.004
+    cfg.strategy.vol_atr_pct_low = 0.0015
+    cfg.strategy.vol_high_mult = 1.25
+    cfg.strategy.vol_low_mult = 0.80
+
+    strat = AdaptiveHedgeMartingaleStrategy(cfg)
+    base_strat = AdaptiveHedgeMartingaleStrategy(config)
+
+    c_low = [make_candle(49500.0, open_=49450.0)]
+    prev_snap = IndicatorsSnapshot(ema_fast=50000.0, ema_slow=49950.0, atr=120.0, rsi=20.0, adx=18.0)
+    high_vol_snap = IndicatorsSnapshot(ema_fast=50000.0, ema_slow=49950.0, atr=250.0, rsi=25.0, adx=18.0)
+    low_vol_snap = IndicatorsSnapshot(ema_fast=50000.0, ema_slow=49950.0, atr=50.0, rsi=25.0, adx=18.0)
+
+    leg = PositionLeg(symbol="BTCUSDT", side=Side.LONG)
+    base_intent = base_strat.evaluate_entry_and_dca(
+        "BTCUSDT", leg, MarketRegime.RANGE, c_low, high_vol_snap, prev_snap, 10_000.0
+    )
+    boosted_intent = strat.evaluate_entry_and_dca(
+        "BTCUSDT", leg, MarketRegime.RANGE, c_low, high_vol_snap, prev_snap, 10_000.0
+    )
+    shrunk_intent = strat.evaluate_entry_and_dca(
+        "BTCUSDT", leg, MarketRegime.RANGE, c_low, low_vol_snap, prev_snap, 10_000.0
+    )
+
+    assert base_intent is not None
+    assert boosted_intent is not None and boosted_intent.qty > base_intent.qty
+    assert shrunk_intent is not None and shrunk_intent.qty < base_intent.qty
+
+
+def test_get_maker_tp_price_modes(config: AppConfig) -> None:
+    cfg = config.model_copy(deep=True)
+    cfg.strategy.tp_light_mode = "maker_fixed"
+    cfg.strategy.tp_light_maker_pct = 0.008
+    cfg.strategy.tp_mid_layer = 3
+    cfg.strategy.tp_mid_pct = 0.0055
+    cfg.strategy.tp_heavy_extra_pct = 0.001
+
+    strat = AdaptiveHedgeMartingaleStrategy(cfg)
+    leg_l1 = PositionLeg(symbol="BTCUSDT", side=Side.LONG, qty=0.1, avg_price=50000.0, layers=1)
+    assert strat.get_maker_tp_price("BTCUSDT", leg_l1, cfg.exchange) == pytest.approx(50400.0)
+
+    leg_l3 = PositionLeg(symbol="BTCUSDT", side=Side.SHORT, qty=0.2, avg_price=50000.0, layers=3)
+    assert strat.get_maker_tp_price("BTCUSDT", leg_l3, cfg.exchange) == pytest.approx(49725.0)
+
+    leg_l4 = PositionLeg(symbol="BTCUSDT", side=Side.LONG, qty=0.5, avg_price=50000.0, layers=4)
+    tp_l4 = strat.get_maker_tp_price("BTCUSDT", leg_l4, cfg.exchange)
+    assert tp_l4 is not None and tp_l4 > 50000.0
+
+    # Trailing mode returns None for L1-2
+    cfg_trail = cfg.model_copy(deep=True)
+    cfg_trail.strategy.tp_light_mode = "trailing"
+    strat_trail = AdaptiveHedgeMartingaleStrategy(cfg_trail)
+    assert strat_trail.get_maker_tp_price("BTCUSDT", leg_l1, cfg_trail.exchange) is None
+

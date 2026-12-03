@@ -1019,3 +1019,119 @@ class TestAdditionalEdgeCases:
         assert restored.vault_swept_total == pytest.approx(120.0)
 
 
+    def test_profit_sweep_compound_reinvests_and_scales_target(self) -> None:
+        cfg = AppConfig.from_yaml("config/settings_sweep_aggressive.yaml")
+        cfg.symbols = {"XRPUSDT": cfg.symbols["XRPUSDT"]}
+        cfg.symbols["XRPUSDT"].allocation = 1.0
+        cfg.strategy.entry_atr_mult = 0.2
+        cfg.strategy.rsi_oversold = 48.0
+        cfg.strategy.base_notional_pct = 1.5
+        cfg.strategy.tp_light_maker_pct = 0.05
+        cfg.risk.profit_sweep.wallet_unit = 1000.0
+        cfg.risk.profit_sweep.sweep_target = 1050.0
+        cfg.risk.profit_sweep.compound_enabled = True
+        cfg.risk.profit_sweep.compound_reinvest_pct = 0.50
+        cfg.risk.profit_sweep.compound_max_mult = 2.0
+
+        candles: list[Candle] = []
+        price = 1.0
+        t = BASE_TS
+        for i in range(250):
+            step = 0.004 if (i % 4 < 2) else -0.004
+            candles.append(
+                Candle(
+                    timestamp=t,
+                    open=price,
+                    high=price + 0.006,
+                    low=price - 0.006,
+                    close=price + step,
+                    volume=5000.0,
+                )
+            )
+            price += step
+            t += ONE_MIN_MS
+        for _ in range(5):
+            next_px = price - 0.015
+            candles.append(
+                Candle(
+                    timestamp=t,
+                    open=price,
+                    high=price + 0.002,
+                    low=next_px - 0.002,
+                    close=next_px,
+                    volume=8000.0,
+                )
+            )
+            price = next_px
+            t += ONE_MIN_MS
+        candles.append(
+            Candle(
+                timestamp=t,
+                open=price,
+                high=price * 1.06,
+                low=price,
+                close=price * 1.055,
+                volume=10000.0,
+            )
+        )
+
+        res = HedgeBacktestEngine(cfg).run({"XRPUSDT": candles})
+        assert res.sweep_count >= 1
+        assert res.vault_swept_total > 0.0
+        assert res.final_equity > 1050.0
+
+    def test_sync_preplaced_tp_places_replaces_and_cancels(self) -> None:
+        from src.core.strategy import AdaptiveHedgeMartingaleStrategy
+        from src.execution.runner import sync_preplaced_tp
+        from src.models import PositionLeg
+
+        class FakeBroker:
+            def __init__(self) -> None:
+                self.placed: list[tuple[float, float, bool, str | None]] = []
+                self.cancelled: list[str | None] = []
+
+            async def place_order(self, intent, reduce_only=None, order_link_id=None):
+                self.placed.append((intent.qty, intent.limit_price or 0.0, bool(reduce_only), order_link_id))
+                return {"retCode": 0}
+
+            async def cancel_order(self, symbol: str, order_id=None, order_link_id=None):
+                self.cancelled.append(order_link_id)
+                return {"retCode": 0}
+
+        cfg = _make_single_symbol_config()
+        cfg.strategy.tp_light_mode = "maker_fixed"
+        cfg.strategy.tp_light_maker_pct = 0.01
+        cfg.exchange.preplace_tp_orders = True
+
+        strat = AdaptiveHedgeMartingaleStrategy(cfg)
+        broker = FakeBroker()
+        active: dict[tuple[str, str], tuple[float, float, str]] = {}
+
+        async def _run() -> None:
+            leg = PositionLeg(symbol="BTCUSDT", side=Side.LONG, qty=0.1, avg_price=50000.0, layers=1)
+            await sync_preplaced_tp(broker, strat, cfg.exchange, "BTCUSDT", leg, active, 1000)
+            assert len(broker.placed) == 1
+            assert broker.placed[0][0] == pytest.approx(0.1)
+            assert broker.placed[0][1] == pytest.approx(50500.0)
+            assert broker.placed[0][2] is True
+
+            # Calling again with identical qty & avg_price is a no-op
+            await sync_preplaced_tp(broker, strat, cfg.exchange, "BTCUSDT", leg, active, 2000)
+            assert len(broker.placed) == 1
+
+            # Changing qty/avg_price cancels previous order and places updated TP
+            leg2 = PositionLeg(symbol="BTCUSDT", side=Side.LONG, qty=0.25, avg_price=49500.0, layers=2)
+            await sync_preplaced_tp(broker, strat, cfg.exchange, "BTCUSDT", leg2, active, 3000)
+            assert len(broker.cancelled) == 1
+            assert len(broker.placed) == 2
+
+            # Closing leg cancels remaining TP order
+            leg_closed = PositionLeg(symbol="BTCUSDT", side=Side.LONG, qty=0.0, avg_price=0.0, layers=0)
+            await sync_preplaced_tp(broker, strat, cfg.exchange, "BTCUSDT", leg_closed, active, 4000)
+            assert len(broker.cancelled) == 2
+            assert active == {}
+
+        asyncio.run(_run())
+
+
+

@@ -215,6 +215,8 @@ class ExchangeConfig(BaseModel):
     maker_fee_rate: float = 0.0002
     taker_fee_rate: float = 0.00055
     maintenance_margin_rate: float = 0.005
+    poll_interval_seconds: float = 15.0
+    preplace_tp_orders: bool = True
 
 
 class StrategyParams(BaseModel):
@@ -257,6 +259,11 @@ class StrategyParams(BaseModel):
     tp_heavy_extra_pct: float = 0.0015
     partial_unwind_ratio: float = 0.60
     partial_unwind_min_opp_layer: int = 3
+    vol_boost_enabled: bool = False
+    vol_atr_pct_high: float = 0.0045
+    vol_atr_pct_low: float = 0.0015
+    vol_high_mult: float = 1.20
+    vol_low_mult: float = 0.80
 
 
 class ProfitSweepConfig(BaseModel):
@@ -265,6 +272,9 @@ class ProfitSweepConfig(BaseModel):
     sweep_target: float = 2000.0
     auto_refill_on_blowup: bool = True
     blowup_floor_pct: float = 0.15
+    compound_enabled: bool = False
+    compound_reinvest_pct: float = 0.25
+    compound_max_mult: float = 3.0
 
 
 class RiskParams(BaseModel):

@@ -252,7 +252,14 @@ class HedgeBacktestEngine:
         initial_capital = float(self.config.risk.initial_capital)
         ps_cfg = self.config.risk.profit_sweep
         ps_enabled = bool(ps_cfg.enabled)
-        wallet_unit = float(ps_cfg.wallet_unit) if ps_enabled else initial_capital
+        base_wallet_unit = float(ps_cfg.wallet_unit) if ps_enabled else initial_capital
+        wallet_unit = base_wallet_unit
+        sweep_ratio = (
+            float(ps_cfg.sweep_target) / max(base_wallet_unit, 1e-9)
+            if ps_enabled
+            else 2.0
+        )
+        current_sweep_target = float(ps_cfg.sweep_target) if ps_enabled else initial_capital * 2.0
         reserve_base = max(initial_capital, wallet_unit) if ps_enabled else initial_capital
         cash = wallet_unit if ps_enabled else initial_capital
         total_capital_injected = wallet_unit if ps_enabled else 0.0
@@ -372,10 +379,23 @@ class HedgeBacktestEngine:
 
         def check_profit_sweep_when_flat() -> None:
             nonlocal cash, vault_swept_total, sweep_count, blowup_count, total_capital_injected, cb_anchor_equity
+            nonlocal wallet_unit, current_sweep_target
             if not ps_enabled or any_leg_open():
                 return
-            if cash >= ps_cfg.sweep_target:
-                vault_swept_total += cash - wallet_unit
+            if cash >= current_sweep_target:
+                swept_profit = cash - wallet_unit
+                if ps_cfg.compound_enabled:
+                    max_wallet = base_wallet_unit * max(1.0, float(ps_cfg.compound_max_mult))
+                    new_wallet = min(
+                        max_wallet,
+                        wallet_unit + swept_profit * max(0.0, float(ps_cfg.compound_reinvest_pct)),
+                    )
+                    reinvested = max(0.0, new_wallet - wallet_unit)
+                    vault_swept_total += max(0.0, swept_profit - reinvested)
+                    wallet_unit = new_wallet
+                    current_sweep_target = wallet_unit * sweep_ratio
+                else:
+                    vault_swept_total += swept_profit
                 cash = wallet_unit
                 sweep_count += 1
                 cb_anchor_equity = wallet_unit

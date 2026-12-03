@@ -126,6 +126,7 @@ class AdaptiveHedgeMartingaleStrategy:
 
         use_structure = self.strategy_params.structure_filter_enabled and structure is not None
         size_mult = self._structure_size_multiplier(side, structure)
+        size_mult *= self._volatility_size_multiplier(close, snap_5m.atr)
 
         is_countertrend = self._is_countertrend(side, regime)
         base_qty = (allocated_equity * self.strategy_params.base_notional_pct) / close
@@ -259,6 +260,47 @@ class AdaptiveHedgeMartingaleStrategy:
             if pos <= self.strategy_params.structure_box_short_min:
                 return self.strategy_params.structure_unfavorable_mult
         return 1.0
+
+    def _volatility_size_multiplier(self, close: float, atr: float) -> float:
+        """Scale notional size by ATR% regime when vol_boost_enabled is True."""
+        if not self.strategy_params.vol_boost_enabled or close <= 0.0 or atr <= 0.0:
+            return 1.0
+        atr_pct = atr / close
+        if atr_pct >= self.strategy_params.vol_atr_pct_high:
+            return self.strategy_params.vol_high_mult
+        if atr_pct <= self.strategy_params.vol_atr_pct_low:
+            return self.strategy_params.vol_low_mult
+        return 1.0
+
+    def get_maker_tp_price(
+        self,
+        symbol: str,
+        leg: PositionLeg,
+        exchange_cfg: ExchangeConfig,
+    ) -> float | None:
+        """Return the fixed Maker TP target price for pre-placing Reduce-Only orders, or None if trailing."""
+        if not leg.is_open or leg.avg_price <= 0.0 or leg.qty <= 0.0:
+            return None
+        side = leg.side
+        if leg.layers < self.strategy_params.tp_mid_layer:
+            if self.strategy_params.tp_light_mode != "maker_fixed":
+                return None
+            pct = self.strategy_params.tp_light_maker_pct
+            raw = leg.avg_price * (1.0 + pct if side == Side.LONG else 1.0 - pct)
+            return self.round_price(symbol, raw)
+        if leg.layers == self.strategy_params.tp_mid_layer:
+            pct = self.strategy_params.tp_mid_pct
+            raw = leg.avg_price * (1.0 + pct if side == Side.LONG else 1.0 - pct)
+            return self.round_price(symbol, raw)
+        roundtrip_fees = 2.0 * exchange_cfg.maker_fee_rate * leg.avg_price * leg.qty
+        total_cost = roundtrip_fees + abs(leg.accumulated_funding)
+        cost_per_unit = total_cost / leg.qty
+        extra_per_unit = leg.avg_price * self.strategy_params.tp_heavy_extra_pct
+        if side == Side.LONG:
+            raw = leg.avg_price + cost_per_unit + extra_per_unit
+        else:
+            raw = leg.avg_price - cost_per_unit - extra_per_unit
+        return self.round_price(symbol, raw)
 
     def evaluate_exit(
         self,

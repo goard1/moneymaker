@@ -33,10 +33,12 @@ from src.models import (
     AppConfig,
     BacktestResult,
     Candle,
+    ExchangeConfig,
     MarketContext,
     MarketRegime,
     OrderAction,
     OrderIntent,
+    PositionLeg,
     Side,
     SymbolPositions,
     TradeRecord,
@@ -154,6 +156,58 @@ async def run_paper_command(args: argparse.Namespace) -> None:
             await ai_gate.reviewer.close()
 
 
+async def sync_preplaced_tp(
+    broker: BybitLiveBroker,
+    strategy: AdaptiveHedgeMartingaleStrategy,
+    exchange_cfg: ExchangeConfig,
+    symbol: str,
+    leg: PositionLeg,
+    active_tp_orders: dict[tuple[str, str], tuple[float, float, str]],
+    now_ms: int,
+) -> None:
+    """Keep a single Reduce-Only Maker Limit TP order synced with an open position leg."""
+    if not exchange_cfg.preplace_tp_orders:
+        return
+    key = (symbol, leg.side.value)
+    tp_price = strategy.get_maker_tp_price(symbol, leg, exchange_cfg)
+    if not leg.is_open or tp_price is None:
+        if key in active_tp_orders:
+            _, _, prev_link_id = active_tp_orders.pop(key)
+            try:
+                await broker.cancel_order(symbol, order_link_id=prev_link_id)
+            except Exception as exc:
+                logger.warning("Failed to cancel stale TP order %s: %s", prev_link_id, exc)
+        return
+
+    prev = active_tp_orders.get(key)
+    if prev is not None and abs(prev[0] - leg.qty) <= 1e-9 and abs(prev[1] - tp_price) <= 1e-9:
+        return
+
+    if prev is not None:
+        active_tp_orders.pop(key, None)
+        try:
+            await broker.cancel_order(symbol, order_link_id=prev[2])
+        except Exception as exc:
+            logger.warning("Failed to cancel previous TP order %s: %s", prev[2], exc)
+
+    tp_intent = OrderIntent(
+        symbol=symbol,
+        side=leg.side,
+        action=OrderAction.CLOSE_TP,
+        qty=leg.qty,
+        limit_price=tp_price,
+        is_maker=True,
+        target_layer=leg.layers,
+        reason=f"Pre-placed Maker TP L{leg.layers} {leg.side.value} @ {tp_price:.4f}",
+    )
+    link_id = f"tp-{symbol}-{leg.side.value}-{now_ms}"
+    try:
+        await broker.place_order(tp_intent, reduce_only=True, order_link_id=link_id)
+        active_tp_orders[key] = (leg.qty, tp_price, link_id)
+    except Exception as exc:
+        logger.warning("Failed to pre-place TP order for %s %s: %s", symbol, leg.side.value, exc)
+
+
 async def run_live_command(args: argparse.Namespace) -> int:
     """Run live Bybit V5 trading loop (requires explicit --confirm-live)."""
     if not args.confirm_live:
@@ -242,6 +296,7 @@ async def run_live_command(args: argparse.Namespace) -> int:
         start_time = asyncio.get_running_loop().time()
         fetcher_testnet = False if (base_url and "api-demo" in base_url.lower()) else testnet
         fetcher = BybitDataFetcher(testnet=fetcher_testnet, graceful_fallback=True)
+        active_tp_orders: dict[tuple[str, str], tuple[float, float, str]] = {}
         try:
             while True:
                 now_ms = utc_now_ms()
@@ -300,6 +355,13 @@ async def run_live_command(args: argparse.Namespace) -> int:
                                     sym, leg, c5[-1], snap_5m, config.exchange
                                 )
                                 if exit_intent is not None:
+                                    tp_key = (sym, leg.side.value)
+                                    if tp_key in active_tp_orders:
+                                        _, _, prev_link_id = active_tp_orders.pop(tp_key)
+                                        try:
+                                            await broker.cancel_order(sym, order_link_id=prev_link_id)
+                                        except Exception as exc:
+                                            logger.warning("Failed to cancel TP order %s: %s", prev_link_id, exc)
                                     await broker.place_order(exit_intent)
                                     exit_px = exit_intent.limit_price or mark_prices[sym]
                                     fee_rate = (
@@ -328,6 +390,25 @@ async def run_live_command(args: argparse.Namespace) -> int:
                                         )
                                     )
                                     continue
+                                await sync_preplaced_tp(
+                                    broker,
+                                    strategy,
+                                    config.exchange,
+                                    sym,
+                                    leg,
+                                    active_tp_orders,
+                                    now_ms,
+                                )
+                            else:
+                                await sync_preplaced_tp(
+                                    broker,
+                                    strategy,
+                                    config.exchange,
+                                    sym,
+                                    leg,
+                                    active_tp_orders,
+                                    now_ms,
+                                )
 
                             intent = strategy.evaluate_entry_and_dca(
                                 sym,
@@ -368,6 +449,22 @@ async def run_live_command(args: argparse.Namespace) -> int:
                                 intent = gated
                             await broker.place_order(intent)
                             entry_px = intent.limit_price or mark_prices[sym]
+                            new_qty = leg.qty + intent.qty
+                            if new_qty > 0.0:
+                                leg.avg_price = (
+                                    (leg.avg_price * leg.qty) + (entry_px * intent.qty)
+                                ) / new_qty
+                                leg.qty = new_qty
+                                leg.layers = intent.target_layer
+                                await sync_preplaced_tp(
+                                    broker,
+                                    strategy,
+                                    config.exchange,
+                                    sym,
+                                    leg,
+                                    active_tp_orders,
+                                    now_ms,
+                                )
                             entry_fee_rate = (
                                 config.exchange.maker_fee_rate
                                 if intent.is_maker
@@ -391,7 +488,7 @@ async def run_live_command(args: argparse.Namespace) -> int:
 
                 if args.duration is not None and (asyncio.get_running_loop().time() - start_time) >= args.duration:
                     break
-                await asyncio.sleep(60.0)
+                await asyncio.sleep(max(1.0, float(config.exchange.poll_interval_seconds)))
         finally:
             fetcher.close()
             news_fetcher.close()

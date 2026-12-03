@@ -7,6 +7,8 @@ exchange:
   maker_fee_rate: 0.0002     # 0.02%
   taker_fee_rate: 0.00055    # 0.055%
   maintenance_margin_rate: 0.005
+  poll_interval_seconds: 15.0
+  preplace_tp_orders: true
 
 symbols:
   BTCUSDT:
@@ -64,6 +66,11 @@ strategy:
   tp_heavy_extra_pct: 0.0008 # breakeven + fees + funding + 0.08% for Layers 4-6
   partial_unwind_ratio: 0.60
   partial_unwind_min_opp_layer: 3
+  vol_boost_enabled: false   # Set true (1.25/0.80) for 0-blowup low-MDD mode (backtest: +21.58%, MDD 10.75%)
+  vol_atr_pct_high: 0.0040
+  vol_atr_pct_low: 0.0015
+  vol_high_mult: 1.25
+  vol_low_mult: 0.80
 
 risk:
   initial_capital: 10000.0   # Total safe bankroll reserve ($1,000 active sub-account x 10 bullets)
@@ -78,6 +85,9 @@ risk:
     sweep_target: 2000.0     # Sweep excess profits to vault whenever flat & equity >= $2,000
     auto_refill_on_blowup: true
     blowup_floor_pct: 0.15
+    compound_enabled: false  # Keep fixed $1,000 unit for max tail protection (+31.07% 180d vs +2.58% compounded)
+    compound_reinvest_pct: 0.25
+    compound_max_mult: 3.0
 
 ai_gate:
   enabled: true
