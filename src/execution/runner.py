@@ -28,7 +28,7 @@ from src.data.synthetic import (
     generate_synthetic_1m_candles,
     generate_synthetic_funding,
 )
-from src.execution.bybit_broker import BybitLiveBroker
+from src.execution.bybit_broker import BybitBrokerError, BybitLiveBroker
 from src.execution.paper_broker import BYBIT_PUBLIC_LINEAR_WS, PaperBroker
 from src.execution.telegram_notifier import TelegramNotifier
 from src.models import (
@@ -210,6 +210,35 @@ async def sync_preplaced_tp(
         logger.warning("Failed to pre-place TP order for %s %s: %s", symbol, leg.side.value, exc)
 
 
+def _extract_wallet_balances(wallet: dict, default_equity: float) -> tuple[float, float]:
+    """Return (total_equity, available_balance) from Bybit V5 wallet response."""
+    total_equity = default_equity
+    available_balance = default_equity
+    for coin_list in wallet.get("list", []):
+        eq_val = coin_list.get("totalEquity")
+        if eq_val not in (None, ""):
+            total_equity = float(eq_val)
+        avail_val = coin_list.get("totalAvailableBalance")
+        if avail_val not in (None, ""):
+            available_balance = float(avail_val)
+        else:
+            # Fallback: look up USDT coin entry or subtract initial margin
+            usdt_avail = None
+            for c in coin_list.get("coin", []):
+                if str(c.get("coin", "")).upper() == "USDT":
+                    w_bal = float(c.get("walletBalance") or 0.0)
+                    im = float(c.get("totalPositionIM") or 0.0) + float(c.get("totalOrderIM") or 0.0)
+                    usdt_avail = max(0.0, w_bal - im)
+                    break
+            if usdt_avail is not None:
+                available_balance = usdt_avail
+            else:
+                im_total = float(coin_list.get("totalInitialMargin") or 0.0)
+                available_balance = max(0.0, total_equity - im_total)
+        break
+    return total_equity, available_balance
+
+
 async def run_live_command(args: argparse.Namespace) -> int:
     """Run live Bybit V5 trading loop (requires explicit --confirm-live)."""
     if not args.confirm_live:
@@ -295,12 +324,8 @@ async def run_live_command(args: argparse.Namespace) -> int:
 
         wallet = await broker.get_wallet_balance()
         logger.info("Connected to Bybit live broker (testnet=%s, base_url=%s, wallet keys=%s)", testnet, broker.base_url, list(wallet.keys()))
-        init_eq = config.risk.initial_capital
-        for coin_list in wallet.get("list", []):
-            eq_val = coin_list.get("totalEquity")
-            if eq_val is not None:
-                init_eq = float(eq_val)
-                break
+        init_eq, init_avail = _extract_wallet_balances(wallet, config.risk.initial_capital)
+        logger.info("Initial Bybit wallet: totalEquity=%.2f, availableBalance=%.2f", init_eq, init_avail)
         await notifier.notify_start(list(config.symbols.keys()), testnet, init_eq)
 
         # Perform initial poll-and-evaluate cycle; loop until duration or interrupt
@@ -336,12 +361,9 @@ async def run_live_command(args: argparse.Namespace) -> int:
                         leg.layers = max(1, leg.layers)
 
                 wallet = await broker.get_wallet_balance()
-                total_equity = config.risk.initial_capital
-                for coin_list in wallet.get("list", []):
-                    eq_val = coin_list.get("totalEquity")
-                    if eq_val is not None:
-                        total_equity = float(eq_val)
-                        break
+                total_equity, available_balance = _extract_wallet_balances(
+                    wallet, config.risk.initial_capital
+                )
 
                 _save_live_state(total_equity, pos_map, mark_prices, now_ms)
 
@@ -373,7 +395,16 @@ async def run_live_command(args: argparse.Namespace) -> int:
                                             await broker.cancel_order(sym, order_link_id=prev_link_id)
                                         except Exception as exc:
                                             logger.warning("Failed to cancel TP order %s: %s", prev_link_id, exc)
-                                    await broker.place_order(exit_intent)
+                                    try:
+                                        await broker.place_order(exit_intent)
+                                    except (BybitBrokerError, Exception) as exc:
+                                        logger.warning(
+                                            "Exit order failed for %s %s (continuing loop): %s",
+                                            sym,
+                                            exit_intent.side.value,
+                                            exc,
+                                        )
+                                        continue
                                     exit_px = exit_intent.limit_price or mark_prices[sym]
                                     fee_rate = (
                                         config.exchange.maker_fee_rate
@@ -467,8 +498,30 @@ async def run_live_command(args: argparse.Namespace) -> int:
                                 if gated is None:
                                     continue
                                 intent = gated
-                            await broker.place_order(intent)
                             entry_px = intent.limit_price or mark_prices[sym]
+                            est_margin = (intent.qty * entry_px) / max(config.exchange.leverage, 1)
+                            if est_margin > available_balance * 0.95:
+                                logger.warning(
+                                    "Skipping %s %s L%d order: est_margin=%.2f > availableBalance=%.2f (avoids Bybit 110007)",
+                                    sym,
+                                    intent.side.value,
+                                    intent.target_layer,
+                                    est_margin,
+                                    available_balance,
+                                )
+                                continue
+                            try:
+                                await broker.place_order(intent)
+                            except (BybitBrokerError, Exception) as exc:
+                                logger.warning(
+                                    "Entry order failed for %s %s L%d (continuing loop): %s",
+                                    sym,
+                                    intent.side.value,
+                                    intent.target_layer,
+                                    exc,
+                                )
+                                continue
+                            available_balance = max(0.0, available_balance - est_margin)
                             new_qty = leg.qty + intent.qty
                             if new_qty > 0.0:
                                 leg.avg_price = (

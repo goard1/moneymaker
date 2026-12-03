@@ -1204,6 +1204,28 @@ class TestAdditionalEdgeCases:
         assert asyncio.run(notifier.notify_start(["BTCUSDT"], True, 1000.0)) is False
         assert asyncio.run(notifier.notify_trade(rec, 2005.0, sweep_target=2000.0)) is False
 
+    def test_extract_wallet_balances_handles_uta_and_fallback(self) -> None:
+        from src.execution.runner import _extract_wallet_balances
+
+        w1 = {"list": [{"totalEquity": "1500.5", "totalAvailableBalance": "420.25"}]}
+        eq1, av1 = _extract_wallet_balances(w1, 1000.0)
+        assert eq1 == pytest.approx(1500.5)
+        assert av1 == pytest.approx(420.25)
+
+        w2 = {
+            "list": [
+                {
+                    "totalEquity": "1200.0",
+                    "totalAvailableBalance": "",
+                    "coin": [{"coin": "USDT", "walletBalance": "1100.0", "totalPositionIM": "300.0", "totalOrderIM": "50.0"}],
+                }
+            ]
+        }
+        eq2, av2 = _extract_wallet_balances(w2, 1000.0)
+        assert eq2 == pytest.approx(1200.0)
+        assert av2 == pytest.approx(750.0)
+
+
 
 
 
