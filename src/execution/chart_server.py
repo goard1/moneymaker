@@ -251,6 +251,23 @@ def ask_chart_ai(prompt: str, context: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def load_chart_drawings(root: Path) -> dict[str, Any]:
+    path = root / "logs" / "chart_drawings.json"
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_chart_drawings(root: Path, drawings: dict[str, Any]) -> None:
+    path = root / "logs" / "chart_drawings.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(drawings, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
 def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
     class ChartHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
@@ -264,6 +281,33 @@ def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
             self.end_headers()
 
         def do_POST(self) -> None:
+            if self.path.startswith("/api/drawings"):
+                try:
+                    length = int(self.headers.get("Content-Length", "0") or 0)
+                    raw_body = self.rfile.read(length) if length > 0 else b"{}"
+                    body = json.loads(raw_body.decode("utf-8"))
+                    drawings = body.get("drawings") if isinstance(body, dict) and isinstance(body.get("drawings"), dict) else body
+                    if not isinstance(drawings, dict):
+                        raise ValueError("Invalid drawings payload")
+                    save_chart_drawings(root, drawings)
+                    payload = json.dumps({"ok": True}).encode("utf-8")
+                    self.send_response(HTTPStatus.OK)
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Access-Control-Allow-Origin", "*")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload)
+                except Exception as exc:
+                    err = json.dumps({"ok": False, "error": str(exc)}).encode("utf-8")
+                    self.send_response(HTTPStatus.BAD_REQUEST)
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Access-Control-Allow-Origin", "*")
+                    self.send_header("Content-Length", str(len(err)))
+                    self.end_headers()
+                    self.wfile.write(err)
+                return
+
             if self.path.startswith("/api/ai/ask"):
                 try:
                     length = int(self.headers.get("Content-Length", "0") or 0)
@@ -292,6 +336,17 @@ def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
             self.send_error(HTTPStatus.NOT_FOUND, "Not found")
 
         def do_GET(self) -> None:
+            if self.path.startswith("/api/drawings"):
+                payload = json.dumps(load_chart_drawings(root), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+                return
+
             if self.path.startswith("/api/state"):
                 payload = json.dumps(load_latest_bot_state(root), separators=(",", ":")).encode("utf-8")
                 self.send_response(HTTPStatus.OK)
