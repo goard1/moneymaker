@@ -3,369 +3,410 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>실시간 차트 & 자동 빗각(추세선) 뷰어</title>
+  <title>Moneymaker Supercharts · TradingView Pro</title>
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <style>
     :root {
-      --background: #0b0f17;
-      --card: #121826;
-      --border: #232d42;
-      --foreground: #f3f4f6;
-      --muted-foreground: #9ca3af;
-      --primary: #3b82f6;
+      --background: #131722;
+      --card: #1E222D;
+      --border: #2A2E39;
+      --foreground: #D1D4DC;
+      --muted-foreground: #787B86;
+      --primary: #2962FF;
       --primary-foreground: #ffffff;
-      --success: #10b981;
-      --warning: #f59e0b;
-      --error: #ef4444;
-      --code-foreground: #93c5fd;
+      --success: #089981;
+      --warning: #F59E0B;
+      --error: #F23645;
+      --code-foreground: #60A5FA;
     }
-    @media (prefers-color-scheme: light) {
-      :root {
-        --background: #f8fafc;
-        --card: #ffffff;
-        --border: #e2e8f0;
-        --foreground: #0f172a;
-        --muted-foreground: #64748b;
-        --primary: #2563eb;
-        --primary-foreground: #ffffff;
-        --success: #059669;
-        --warning: #d97706;
-        --error: #dc2626;
-        --code-foreground: #1d4ed8;
-      }
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif;
+      background: var(--background);
+      color: var(--foreground);
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
     }
-    body { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
     canvas { touch-action: none; }
     .tabular-nums { font-variant-numeric: tabular-nums; }
+    .tv-scroll::-webkit-scrollbar { width: 5px; height: 5px; }
+    .tv-scroll::-webkit-scrollbar-track { background: transparent; }
+    .tv-scroll::-webkit-scrollbar-thumb { background: #2A2E39; border-radius: 3px; }
+    .tv-tool-btn.active { background: rgba(41, 98, 255, 0.18); color: #2962FF; }
+    .tv-tab-btn.active { color: #D1D4DC; border-bottom: 2px solid #2962FF; }
   </style>
 </head>
-<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
-  <div class="max-w-7xl mx-auto p-3 sm:p-5 space-y-3 min-w-0">
+<body class="bg-[#131722] text-[#D1D4DC] antialiased h-screen w-screen flex flex-col overflow-hidden select-none">
 
-    <!-- Header & Live Connection Bar -->
-    <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 sm:p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-      <div class="space-y-1 min-w-0">
-        <div class="flex flex-wrap items-center gap-2">
-          <h1 class="text-base sm:text-lg font-semibold tracking-tight">실시간 차트 & 자동 빗각(추세선) 모니터</h1>
-          <span id="statusBadge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)]">
-            <span id="statusDot" class="w-2 h-2 rounded-full bg-[var(--warning)]"></span>
-            <span id="statusText">초기화 중</span>
-          </span>
-        </div>
-        <p class="text-xs text-[var(--muted-foreground)]">
-          인과적 스윙 피벗(Left=3, Right=3) 기반 상승/하락 빗각 + 수평 박스권 자동 산출 (코어 엔진 <code class="text-[var(--code-foreground)]">src/core/structure.py</code> 동일 로직)
-        </p>
+  <!-- TOP TOOLBAR (TradingView Supercharts Header) -->
+  <header class="h-11 shrink-0 bg-[#1E222D] border-b border-[#2A2E39] px-2 flex items-center justify-between gap-2 text-xs">
+    <div class="flex items-center gap-1.5 min-w-0 overflow-x-auto tv-scroll">
+      <!-- Symbol Search Trigger -->
+      <button id="btnSymbolModal" class="flex items-center gap-1.5 px-2.5 py-1 rounded hover:bg-[#2A2E39] font-bold text-sm text-white shrink-0 transition-colors" title="종목 검색 (Ctrl+K)">
+        <svg class="w-3.5 h-3.5 text-[#787B86]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <span id="topSymLabel">BTCUSDT</span>
+      </button>
+
+      <div class="h-5 w-px bg-[#2A2E39] shrink-0"></div>
+
+      <!-- Quick Symbol Pills -->
+      <div class="hidden xl:inline-flex items-center gap-0.5 shrink-0" role="group">
+        <button data-sym="BTCUSDT" class="sym-btn px-2 py-1 rounded font-medium hover:bg-[#2A2E39] transition-colors">BTC</button>
+        <button data-sym="ETHUSDT" class="sym-btn px-2 py-1 rounded font-medium hover:bg-[#2A2E39] transition-colors">ETH</button>
+        <button data-sym="XRPUSDT" class="sym-btn px-2 py-1 rounded font-medium hover:bg-[#2A2E39] transition-colors">XRP</button>
+        <button data-sym="SOLUSDT" class="sym-btn px-2 py-1 rounded font-medium hover:bg-[#2A2E39] transition-colors">SOL</button>
+        <button data-sym="DOGEUSDT" class="sym-btn px-2 py-1 rounded font-medium hover:bg-[#2A2E39] transition-colors">DOGE</button>
+        <button data-sym="SUIUSDT" class="sym-btn px-2 py-1 rounded font-medium hover:bg-[#2A2E39] transition-colors">SUI</button>
       </div>
 
-      <!-- Price Readout -->
-      <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-        <div class="flex items-baseline gap-2">
-          <span id="headerSym" class="text-sm font-semibold text-[var(--muted-foreground)]">BTCUSDT</span>
-          <span id="headerPrice" class="text-xl sm:text-2xl font-bold font-mono tabular-nums">-</span>
-        </div>
-        <span id="headerChange" class="text-xs font-mono tabular-nums">-</span>
+      <div class="h-5 w-px bg-[#2A2E39] shrink-0"></div>
+
+      <!-- Timeframes -->
+      <div class="inline-flex items-center gap-0.5 shrink-0" role="group">
+        <button data-tf="1m" class="tf-btn px-2 py-1 rounded font-medium hover:bg-[#2A2E39] transition-colors">1m</button>
+        <button data-tf="5m" class="tf-btn px-2 py-1 rounded font-medium hover:bg-[#2A2E39] transition-colors">5m</button>
+        <button data-tf="15m" class="tf-btn px-2 py-1 rounded font-medium hover:bg-[#2A2E39] transition-colors">15m</button>
+        <button data-tf="1h" class="tf-btn px-2 py-1 rounded font-medium hover:bg-[#2A2E39] transition-colors">1h</button>
+        <button data-tf="4h" class="tf-btn px-2 py-1 rounded font-medium hover:bg-[#2A2E39] transition-colors">4h</button>
       </div>
+
+      <div class="h-5 w-px bg-[#2A2E39] shrink-0"></div>
+
+      <!-- Chart Style -->
+      <select id="chartTypeSelect" class="px-2 py-1 rounded bg-[#131722] border border-[#2A2E39] text-[#D1D4DC] text-xs focus:outline-none hover:border-[#2962FF] shrink-0" title="차트 스타일">
+        <option value="candles">캔들 (Candles)</option>
+        <option value="hollow">할로우 캔들</option>
+        <option value="heikin">하이킨아시 (HA)</option>
+        <option value="line">라인 (Line)</option>
+        <option value="area">영역 (Area)</option>
+      </select>
+
+      <!-- Indicators Modal Button -->
+      <button id="btnIndicatorsModal" class="flex items-center gap-1 px-2.5 py-1 rounded hover:bg-[#2A2E39] text-[#D1D4DC] font-medium shrink-0 transition-colors" title="지표 및 오버레이">
+        <svg class="w-3.5 h-3.5 text-[#2962FF]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+        <span>지표</span>
+      </button>
+
+      <!-- Strategy Overlays -->
+      <button id="btnStreet" class="px-2 py-1 rounded font-semibold border border-[#F59E0B]/60 text-[#F59E0B] hover:bg-[#F59E0B]/10 shrink-0 transition-colors" title="스트릿TV 관점">🔥 스트릿</button>
+      <button id="btnSehui" class="px-2 py-1 rounded font-semibold border border-[#06b6d4]/60 text-[#06b6d4] hover:bg-[#06b6d4]/10 shrink-0 transition-colors" title="세희클럽 관점">🛡️ 세희</button>
+      <button id="btnReplay" class="px-2 py-1 rounded border border-[#2A2E39] hover:border-[#2962FF] shrink-0 transition-colors" title="바 리플레이">리플레이 ▶</button>
     </div>
 
-    <!-- Controls Toolbar -->
-    <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 flex flex-wrap items-center justify-between gap-2.5 text-xs">
-      <!-- Left: Symbol & Timeframe -->
-      <div class="flex flex-wrap items-center gap-2">
-        <div class="inline-flex flex-wrap rounded-lg border border-[var(--border)] bg-[var(--background)] p-0.5" role="group">
-          <button data-sym="BTCUSDT" class="sym-btn px-2.5 py-1.5 rounded-md font-medium transition-colors">BTC</button>
-          <button data-sym="XRPUSDT" class="sym-btn px-2.5 py-1.5 rounded-md font-medium transition-colors">XRP(리플)</button>
-          <button data-sym="ETHUSDT" class="sym-btn px-2.5 py-1.5 rounded-md font-medium transition-colors">ETH</button>
-          <button data-sym="SOLUSDT" class="sym-btn px-2.5 py-1.5 rounded-md font-medium transition-colors">SOL</button>
-          <button data-sym="DOGEUSDT" class="sym-btn px-2.5 py-1.5 rounded-md font-medium transition-colors">DOGE</button>
-          <button data-sym="SUIUSDT" class="sym-btn px-2.5 py-1.5 rounded-md font-medium transition-colors">SUI</button>
-          <button data-sym="ADAUSDT" class="sym-btn px-2.5 py-1.5 rounded-md font-medium transition-colors">ADA</button>
-          <button data-sym="BNBUSDT" class="sym-btn px-2.5 py-1.5 rounded-md font-medium transition-colors">BNB</button>
-        </div>
-
-        <div class="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--background)] overflow-hidden">
-          <input id="customSymInput" type="text" placeholder="종목 (예: AVAX)" class="w-28 px-2 py-1.5 bg-transparent text-[var(--foreground)] text-xs focus:outline-none uppercase" />
-          <button id="btnCustomSym" class="px-2.5 py-1.5 border-l border-[var(--border)] font-medium hover:text-[var(--primary)] transition-colors">조회</button>
-        </div>
-
-        <div class="inline-flex rounded-lg border border-[var(--border)] bg-[var(--background)] p-0.5" role="group">
-          <button data-tf="1m" class="tf-btn px-2.5 py-1.5 rounded-md font-medium transition-colors">1m</button>
-          <button data-tf="5m" class="tf-btn px-2.5 py-1.5 rounded-md font-medium transition-colors">5m</button>
-          <button data-tf="15m" class="tf-btn px-2.5 py-1.5 rounded-md font-medium transition-colors">15m</button>
-          <button data-tf="1h" class="tf-btn px-2.5 py-1.5 rounded-md font-medium transition-colors">1h</button>
-          <button data-tf="4h" class="tf-btn px-2.5 py-1.5 rounded-md font-medium transition-colors">4h</button>
-        </div>
-
-        <select id="exchangeSelect" class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] text-xs focus:outline-none">
-          <option value="okx">OKX 실시간 API (권장)</option>
-          <option value="binance">Binance Futures API</option>
-          <option value="bybit">Bybit V5 API (한국 로컬)</option>
-        </select>
-
-        <button id="btnLive" class="px-3 py-1.5 rounded-lg font-medium bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 transition-opacity">
-          실시간 연결
-        </button>
-
-        <button id="btnReplay" class="px-3 py-1.5 rounded-lg font-medium border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] transition-colors">
-          리플레이 ▶
-        </button>
-
-        <button id="btnStreet" class="px-3 py-1.5 rounded-lg font-semibold border border-[var(--warning)] text-[var(--warning)] bg-[var(--background)] hover:opacity-90 transition-all" title="스트릿TV 이평선·추세·양방헷지 관점 표기">
-          🔥 스트릿 관점
-        </button>
-
-        <button id="btnSehui" class="px-3 py-1.5 rounded-lg font-semibold border border-[#06b6d4] text-[#06b6d4] bg-[var(--background)] hover:opacity-90 transition-all" title="세희클럽 지지·저항 구간 돌파, 페이크아웃 경계, 현금화 관점 표기">
-          🛡️ 세희클럽 관점
-        </button>
+    <!-- Right Controls -->
+    <div class="flex items-center gap-2 shrink-0">
+      <div class="hidden md:flex items-baseline gap-2 pr-2 border-r border-[#2A2E39]">
+        <span id="headerSym" class="text-[11px] font-semibold text-[#787B86]">BTCUSDT</span>
+        <span id="headerPrice" class="text-sm font-bold font-mono tabular-nums text-white">-</span>
+        <span id="headerChange" class="text-[11px] font-mono tabular-nums">-</span>
       </div>
 
-      <!-- Right: Overlays & Zoom -->
-      <div class="flex flex-wrap items-center gap-3">
-        <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
-          <input id="chkTrendlines" type="checkbox" checked class="accent-[var(--primary)]" />
-          <span>빗각(추세선)</span>
-        </label>
-        <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
-          <input id="chkBox" type="checkbox" checked class="accent-[var(--primary)]" />
-          <span>박스권</span>
-        </label>
-        <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
-          <input id="chkPivots" type="checkbox" checked class="accent-[var(--primary)]" />
-          <span>피벗 H/L</span>
-        </label>
-        <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
-          <input id="chkEma" type="checkbox" checked class="accent-[var(--primary)]" />
-          <span>EMA 20</span>
-        </label>
-        <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
-          <input id="chkIchimoku" type="checkbox" checked class="accent-[var(--primary)]" />
-          <span>이치모쿠</span>
-        </label>
-        <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
-          <input id="chkSupertrend" type="checkbox" checked class="accent-[var(--primary)]" />
-          <span>슈퍼트렌드</span>
-        </label>
-        <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
-          <input id="chkVol" type="checkbox" checked class="accent-[var(--primary)]" />
-          <span>거래량(Vol)</span>
-        </label>
-        <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
-          <input id="chkBB" type="checkbox" class="accent-[var(--primary)]" />
-          <span>볼린저(BB)</span>
-        </label>
-        <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
-          <input id="chkVWAP" type="checkbox" class="accent-[var(--primary)]" />
-          <span>VWAP</span>
-        </label>
-        <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
-          <input id="chkRSI" type="checkbox" checked class="accent-[var(--primary)]" />
-          <span>RSI(14)</span>
-        </label>
-        <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
-          <input id="chkMACD" type="checkbox" class="accent-[var(--primary)]" />
-          <span>MACD</span>
-        </label>
-        <div class="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--background)]">
-          <button id="zoomOut" class="px-2.5 py-1 hover:text-[var(--primary)] font-mono" title="축소">−</button>
-          <button id="zoomReset" class="px-2 py-1 border-x border-[var(--border)] hover:text-[var(--primary)]" title="기본 보기">Fit</button>
-          <button id="zoomIn" class="px-2.5 py-1 hover:text-[var(--primary)] font-mono" title="확대">+</button>
-        </div>
-      </div>
+      <select id="exchangeSelect" class="hidden sm:block px-2 py-1 rounded bg-[#131722] border border-[#2A2E39] text-[#D1D4DC] text-xs focus:outline-none">
+        <option value="okx">OKX</option>
+        <option value="binance">Binance</option>
+        <option value="bybit">Bybit</option>
+      </select>
+
+      <span id="statusBadge" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#131722] border border-[#2A2E39] text-[11px] text-[#787B86]">
+        <span id="statusDot" class="w-2 h-2 rounded-full bg-[#F59E0B]"></span>
+        <span id="statusText">초기화</span>
+      </span>
+
+      <button id="btnLive" class="px-2.5 py-1 rounded font-semibold bg-[#2962FF] text-white hover:opacity-90 transition-opacity">실시간</button>
+
+      <button id="btnSnapshot" class="p-1.5 rounded hover:bg-[#2A2E39] text-[#787B86] hover:text-white" title="차트 PNG 저장">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+      </button>
+
+      <button id="btnFullscreen" class="p-1.5 rounded hover:bg-[#2A2E39] text-[#787B86] hover:text-white" title="전체화면">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+      </button>
+
+      <button id="btnToggleSidebar" class="p-1.5 rounded hover:bg-[#2A2E39] text-[#D1D4DC]" title="우측 패널 열기/닫기">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/></svg>
+      </button>
     </div>
+  </header>
 
-    <!-- Main Chart Canvas Card -->
-    <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-2 sm:p-3 space-y-2">
-      <!-- Crosshair OHLCV Bar -->
-      <div id="ohlcvBar" class="flex flex-wrap items-center justify-between gap-2 px-1 text-xs font-mono tabular-nums text-[var(--muted-foreground)]">
-        <span id="crossTime">-</span>
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span>O <strong id="crossO" class="text-[var(--foreground)]">-</strong></span>
-          <span>H <strong id="crossH" class="text-[var(--foreground)]">-</strong></span>
-          <span>L <strong id="crossL" class="text-[var(--foreground)]">-</strong></span>
-          <span>C <strong id="crossC" class="text-[var(--foreground)]">-</strong></span>
-          <span>V <strong id="crossVol" class="text-[var(--foreground)]">-</strong></span>
-          <span>지지빗각 <strong id="crossSup" class="text-[var(--success)]">-</strong></span>
-          <span>저항빗각 <strong id="crossRes" class="text-[var(--error)]">-</strong></span>
-        </div>
-      </div>
+  <!-- MAIN SUPERCHARTS WORKSPACE -->
+  <div class="flex-1 flex min-h-0 overflow-hidden">
 
-      <div id="chartContainer" class="relative w-full h-[440px] sm:h-[580px] min-w-0">
-        <canvas id="chartCanvas" class="w-full h-full block rounded-lg cursor-crosshair"></canvas>
-      </div>
+    <!-- LEFT DRAWING TOOLBAR (TradingView Vertical Rail) -->
+    <aside class="w-11 shrink-0 bg-[#1E222D] border-r border-[#2A2E39] py-2 flex flex-col items-center gap-1 overflow-y-auto tv-scroll">
+      <button data-tool="crosshair" class="tv-tool-btn active w-8 h-8 rounded flex items-center justify-center text-[#787B86] hover:bg-[#2A2E39] hover:text-white" title="십자선 / 이동 (Esc)">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M12 2v20M2 12h20"/></svg>
+      </button>
+      <button data-tool="trendline" class="tv-tool-btn w-8 h-8 rounded flex items-center justify-center text-[#787B86] hover:bg-[#2A2E39] hover:text-white" title="추세선 (2클릭)">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/><path d="M6.5 17.5 17.5 6.5"/></svg>
+      </button>
+      <button data-tool="hline" class="tv-tool-btn w-8 h-8 rounded flex items-center justify-center text-[#787B86] hover:bg-[#2A2E39] hover:text-white" title="수평선 (1클릭)">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M3 12h18"/><circle cx="12" cy="12" r="2"/></svg>
+      </button>
+      <button data-tool="hray" class="tv-tool-btn w-8 h-8 rounded flex items-center justify-center text-[#787B86] hover:bg-[#2A2E39] hover:text-white" title="수평 광선 (1클릭)">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><circle cx="6" cy="12" r="2"/><path d="M8 12h13"/></svg>
+      </button>
+      <button data-tool="fib" class="tv-tool-btn w-8 h-8 rounded flex items-center justify-center text-[#787B86] hover:bg-[#2A2E39] hover:text-white" title="피보나치 되돌림 (2클릭)">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M3 5h18M3 10h18M3 15h18M3 20h18"/></svg>
+      </button>
+      <button data-tool="long_rr" class="tv-tool-btn w-8 h-8 rounded flex items-center justify-center text-[#089981] hover:bg-[#2A2E39]" title="롱 포지션 R:R (진입→목표 2클릭)">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M4 14h16v-6H4z"/><path d="M4 18h16v-4H4z" stroke="#F23645"/></svg>
+      </button>
+      <button data-tool="short_rr" class="tv-tool-btn w-8 h-8 rounded flex items-center justify-center text-[#F23645] hover:bg-[#2A2E39]" title="숏 포지션 R:R (진입→목표 2클릭)">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M4 10h16v6H4z"/><path d="M4 6h16v4H4z" stroke="#089981"/></svg>
+      </button>
 
-      <div class="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-[var(--muted-foreground)]">
-        <span>드래그: 좌우 이동 · 휠/핀치: 확대·축소 · 더블클릭: 최신 캔들로 복귀</span>
-        <span id="replayStatus"></span>
-      </div>
-    </div>
+      <div class="w-6 h-px bg-[#2A2E39] my-1"></div>
 
-    <!-- StreetTV Strategy Mode Panel (toggled by #btnStreet) -->
-    <div id="streetPanel" class="hidden bg-[var(--card)] border border-[var(--warning)] rounded-xl p-3 sm:p-4 space-y-2.5 text-xs">
-      <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border)]">
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="font-semibold text-sm text-[var(--warning)]">🔥 스트릿TV 매매법 관점 (이평선 · 추세 · 양방헷지)</span>
-          <span id="streetBiasBadge" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-[var(--background)] border border-[var(--border)]">-</span>
-        </div>
-        <div class="flex flex-wrap items-center gap-3 font-mono tabular-nums text-[var(--muted-foreground)]">
-          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-0.5 bg-[#f59e0b] inline-block"></span>EMA20</span>
-          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-0.5 bg-[#06b6d4] inline-block"></span>EMA50</span>
-          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-0.5 bg-[#a855f7] inline-block"></span>EMA200</span>
-          <span>무효화(손절) 기준: <strong id="streetInvalidation" class="text-[var(--foreground)]">-</strong></span>
-        </div>
-      </div>
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-        <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-2.5 space-y-0.5">
-          <div class="text-[var(--muted-foreground)]">이평선 배열 & 생명선</div>
-          <div id="streetMaStatus" class="font-semibold text-[var(--foreground)]">-</div>
-        </div>
-        <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-2.5 space-y-0.5">
-          <div class="text-[var(--muted-foreground)]">진입 / 헷지 근거</div>
-          <div id="streetReason" class="font-medium text-[var(--foreground)]">-</div>
-        </div>
-        <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-2.5 space-y-0.5">
-          <div class="text-[var(--muted-foreground)]">리스크 주의 (고배율·물타기 경고)</div>
-          <div id="streetRiskNote" class="font-medium text-[var(--warning)]">-</div>
-        </div>
-      </div>
-    </div>
+      <button id="btnMagnet" class="tv-tool-btn w-8 h-8 rounded flex items-center justify-center text-[#787B86] hover:bg-[#2A2E39] hover:text-white" title="자석 모드 (OHLC 자동 스냅)">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="m6 15-4-4 6.75-6.77a7.79 7.79 0 0 1 11 11L13 22l-4-4 6.39-6.36a2.14 2.14 0 0 0-3-3L6 15"/></svg>
+      </button>
+      <button id="btnUndoDraw" class="w-8 h-8 rounded flex items-center justify-center text-[#787B86] hover:bg-[#2A2E39] hover:text-white" title="드로잉 되돌리기">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+      </button>
+      <button id="btnClearDraw" class="w-8 h-8 rounded flex items-center justify-center text-[#787B86] hover:bg-[#2A2E39] hover:text-[#F23645]" title="모든 드로잉 삭제">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+      </button>
+    </aside>
 
-    <!-- SehuiClub Strategy Mode Panel (toggled by #btnSehui) -->
-    <div id="sehuiPanel" class="hidden bg-[var(--card)] border border-[#06b6d4] rounded-xl p-3 sm:p-4 space-y-2.5 text-xs">
-      <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border)]">
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="font-semibold text-sm text-[#06b6d4]">🛡️ 세희클럽 관점 (핵심 지지·저항 · 페이크아웃 · 현금화)</span>
-          <span id="sehuiBiasBadge" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-[var(--background)] border border-[var(--border)]">-</span>
-        </div>
-        <div class="flex flex-wrap items-center gap-3 font-mono tabular-nums text-[var(--muted-foreground)]">
-          <span>핵심 저항: <strong id="sehuiKeyRes" class="text-[var(--error)]">-</strong></span>
-          <span>핵심 지지: <strong id="sehuiKeySup" class="text-[var(--success)]">-</strong></span>
-          <span>탈출/현금화 기준: <strong id="sehuiExitPrice" class="text-[var(--foreground)]">-</strong></span>
-        </div>
-      </div>
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-        <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-2.5 space-y-0.5">
-          <div class="text-[var(--muted-foreground)]">가짜 돌파(Fakeout) 판별</div>
-          <div id="sehuiFakeout" class="font-semibold text-[var(--foreground)]">-</div>
-        </div>
-        <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-2.5 space-y-0.5">
-          <div class="text-[var(--muted-foreground)]">시장 심리 & 공포 구간</div>
-          <div id="sehuiSentiment" class="font-medium text-[var(--foreground)]">-</div>
-        </div>
-        <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-2.5 space-y-0.5">
-          <div class="text-[var(--muted-foreground)]">확인 매매 액션 가이드</div>
-          <div id="sehuiAction" class="font-medium text-[#06b6d4]">-</div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Structure Diagnostics Cards -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-1">
-        <div class="text-[var(--muted-foreground)] font-medium">상승/지지 빗각 (Support)</div>
-        <div id="diagSupVal" class="text-base font-bold font-mono tabular-nums text-[var(--success)]">-</div>
-        <div id="diagSupMeta" class="text-[var(--muted-foreground)] font-mono tabular-nums">-</div>
+    <!-- CENTER CHART AREA -->
+    <main class="flex-1 flex flex-col min-w-0 min-h-0 bg-[#131722] relative">
+      <!-- Floating Top-Left OHLCV & Structural Legend (TradingView style) -->
+      <div id="ohlcvBar" class="absolute top-2 left-3 z-10 pointer-events-none flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-mono tabular-nums bg-[#131722]/75 backdrop-blur-sm px-2 py-1 rounded border border-[#2A2E39]/70">
+        <span id="crossTime" class="text-[#787B86]">-</span>
+        <span>O <strong id="crossO" class="text-white">-</strong></span>
+        <span>H <strong id="crossH" class="text-white">-</strong></span>
+        <span>L <strong id="crossL" class="text-white">-</strong></span>
+        <span>C <strong id="crossC" class="text-white">-</strong></span>
+        <span>V <strong id="crossVol" class="text-[#787B86]">-</strong></span>
+        <span class="hidden sm:inline">지지 <strong id="crossSup" class="text-[#089981]">-</strong></span>
+        <span class="hidden sm:inline">저항 <strong id="crossRes" class="text-[#F23645]">-</strong></span>
+        <span id="replayStatus" class="text-[#2962FF]"></span>
       </div>
 
-      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-1">
-        <div class="text-[var(--muted-foreground)] font-medium">하락/저항 빗각 (Resistance)</div>
-        <div id="diagResVal" class="text-base font-bold font-mono tabular-nums text-[var(--error)]">-</div>
-        <div id="diagResMeta" class="text-[var(--muted-foreground)] font-mono tabular-nums">-</div>
-      </div>
+      <!-- Canvas Container (fills available workspace) -->
+      <div id="chartContainer" class="relative flex-1 w-full min-w-0 min-h-0">
+        <canvas id="chartCanvas" class="w-full h-full block cursor-crosshair"></canvas>
 
-      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-1">
-        <div class="text-[var(--muted-foreground)] font-medium">박스권 위치 (Range Box)</div>
-        <div id="diagBoxPos" class="text-base font-bold font-mono tabular-nums">-</div>
-        <div id="diagBoxBounds" class="text-[var(--muted-foreground)] font-mono tabular-nums">-</div>
-      </div>
-
-      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-1">
-        <div class="text-[var(--muted-foreground)] font-medium">구조 시그널 판정</div>
-        <div id="diagSignal" class="text-sm font-semibold pt-0.5">-</div>
-        <div id="diagSignalNote" class="text-[var(--muted-foreground)]">-</div>
-      </div>
-    </div>
-
-    <!-- Live Bot Position & Trade Sync Panel -->
-    <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 sm:p-4 space-y-3 text-xs">
-      <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border)]">
-        <div class="flex items-center gap-2">
-          <span class="font-semibold text-sm">내 포지션 & 봇 실시간 연동</span>
-          <span id="botSyncBadge" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)]">
-            <span id="botSyncDot" class="w-2 h-2 rounded-full bg-[var(--warning)]"></span>
-            <span id="botSyncText">연동 대기</span>
-          </span>
-        </div>
-        <div id="botAccountStats" class="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono tabular-nums text-[var(--muted-foreground)]">
-          <span>총 자산: <strong id="botEquity" class="text-[var(--foreground)]">-</strong></span>
-          <span>미실현 손익: <strong id="botUpnl">-</strong></span>
-          <span>금고 출금: <strong id="botVault" class="text-[var(--foreground)]">-</strong></span>
-        </div>
-      </div>
-
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-        <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-3 space-y-1">
-          <div class="flex items-center justify-between">
-            <span class="font-semibold text-[var(--success)]">LONG 포지션</span>
-            <span id="botLongLayer" class="font-mono text-[var(--muted-foreground)]">대기 중 (0단)</span>
+        <!-- Bottom-Right TradingView Scale & Zoom Controls -->
+        <div class="absolute bottom-1 right-20 z-10 flex items-center gap-1 text-[11px] font-mono">
+          <button id="btnLogScale" class="px-1.5 py-0.5 rounded bg-[#1E222D]/90 border border-[#2A2E39] text-[#787B86] hover:text-white" title="로그 스케일">log</button>
+          <button id="btnAutoScale" class="px-1.5 py-0.5 rounded bg-[#1E222D]/90 border border-[#2962FF] text-[#2962FF]" title="Y축 자동 맞춤">auto</button>
+          <div class="inline-flex items-center rounded bg-[#1E222D]/90 border border-[#2A2E39]">
+            <button id="zoomOut" class="px-1.5 py-0.5 hover:text-white">−</button>
+            <button id="zoomReset" class="px-1.5 py-0.5 border-x border-[#2A2E39] hover:text-white">Fit</button>
+            <button id="zoomIn" class="px-1.5 py-0.5 hover:text-white">+</button>
           </div>
-          <div id="botLongDetail" class="font-mono tabular-nums text-[var(--muted-foreground)]">수량 0 · 평단 - · TP -</div>
-          <div id="botLongPnl" class="font-mono tabular-nums font-semibold">-</div>
         </div>
+      </div>
+    </main>
 
-        <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-3 space-y-1">
-          <div class="flex items-center justify-between">
-            <span class="font-semibold text-[var(--error)]">SHORT 포지션</span>
-            <span id="botShortLayer" class="font-mono text-[var(--muted-foreground)]">대기 중 (0단)</span>
+    <!-- RIGHT COLLAPSIBLE SIDEBAR (Watchlist · Bot & AI Desk · Structure) -->
+    <aside id="rightSidebar" class="w-80 xl:w-96 shrink-0 bg-[#1E222D] border-l border-[#2A2E39] flex flex-col min-h-0 text-xs">
+      <!-- Sidebar Tabs -->
+      <div class="h-9 shrink-0 flex border-b border-[#2A2E39] bg-[#1E222D]">
+        <button data-tab="bot" class="tv-tab-btn active flex-1 font-semibold text-[#787B86] hover:text-white transition-colors">봇 · AI</button>
+        <button data-tab="watchlist" class="tv-tab-btn flex-1 font-semibold text-[#787B86] hover:text-white transition-colors">워치리스트</button>
+        <button data-tab="structure" class="tv-tab-btn flex-1 font-semibold text-[#787B86] hover:text-white transition-colors">구조 · 관점</button>
+      </div>
+
+      <!-- Tab 1: Bot Sync & AI Desk -->
+      <div id="tab-bot" class="tv-tab-pane flex-1 overflow-y-auto tv-scroll p-3 space-y-3">
+        <!-- Live Bot Position & Trade Sync -->
+        <div class="bg-[#131722] border border-[#2A2E39] rounded-lg p-3 space-y-2.5">
+          <div class="flex items-center justify-between gap-2 pb-2 border-b border-[#2A2E39]">
+            <span class="font-semibold text-white">내 포지션 & 봇 연동</span>
+            <span id="botSyncBadge" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#1E222D] border border-[#2A2E39] text-[11px] text-[#787B86]">
+              <span id="botSyncDot" class="w-2 h-2 rounded-full bg-[#F59E0B]"></span>
+              <span id="botSyncText">연동 대기</span>
+            </span>
           </div>
-          <div id="botShortDetail" class="font-mono tabular-nums text-[var(--muted-foreground)]">수량 0 · 평단 - · TP -</div>
-          <div id="botShortPnl" class="font-mono tabular-nums font-semibold">-</div>
+          <div id="botAccountStats" class="grid grid-cols-3 gap-1.5 font-mono tabular-nums text-[11px]">
+            <div class="bg-[#1E222D] rounded p-1.5"><div class="text-[#787B86]">총 자산</div><strong id="botEquity" class="text-white">-</strong></div>
+            <div class="bg-[#1E222D] rounded p-1.5"><div class="text-[#787B86]">미실현</div><strong id="botUpnl">-</strong></div>
+            <div class="bg-[#1E222D] rounded p-1.5"><div class="text-[#787B86]">금고</div><strong id="botVault" class="text-white">-</strong></div>
+          </div>
+
+          <div class="space-y-2">
+            <div class="rounded border border-[#2A2E39] bg-[#1E222D] p-2 space-y-0.5">
+              <div class="flex items-center justify-between">
+                <span class="font-semibold text-[#089981]">LONG</span>
+                <span id="botLongLayer" class="font-mono text-[#787B86]">대기 중 (0단)</span>
+              </div>
+              <div id="botLongDetail" class="font-mono tabular-nums text-[11px] text-[#787B86]">수량 0 · 평단 - · TP -</div>
+              <div id="botLongPnl" class="font-mono tabular-nums font-semibold">-</div>
+            </div>
+            <div class="rounded border border-[#2A2E39] bg-[#1E222D] p-2 space-y-0.5">
+              <div class="flex items-center justify-between">
+                <span class="font-semibold text-[#F23645]">SHORT</span>
+                <span id="botShortLayer" class="font-mono text-[#787B86]">대기 중 (0단)</span>
+              </div>
+              <div id="botShortDetail" class="font-mono tabular-nums text-[11px] text-[#787B86]">수량 0 · 평단 - · TP -</div>
+              <div id="botShortPnl" class="font-mono tabular-nums font-semibold">-</div>
+            </div>
+          </div>
+
+          <div class="space-y-1 pt-1">
+            <div class="text-[#787B86] font-medium">최근 체결 로그</div>
+            <div id="botTradesList" class="font-mono tabular-nums text-[11px] text-[#787B86] space-y-1 max-h-40 overflow-y-auto tv-scroll">
+              <div>봇 실행 후 진입 시 차트와 이곳에 표시됩니다.</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- AI Trading Desk & API Cost Monitor -->
+        <div class="bg-[#131722] border border-[#2A2E39] rounded-lg p-3 space-y-2.5">
+          <div class="flex items-center justify-between gap-2 pb-2 border-b border-[#2A2E39]">
+            <span class="font-semibold text-white">🤖 AI 데스크 & 비용</span>
+            <span class="px-1.5 py-0.5 rounded text-[10px] border border-[#2A2E39] bg-[#1E222D] text-[#787B86]">GrokDesk · Catminal</span>
+          </div>
+          <div id="aiCostHeader" class="space-y-1 font-mono tabular-nums text-[11px] text-[#787B86]">
+            <div class="flex justify-between"><span>오늘 호출</span><strong id="aiCallsToday" class="text-white">0 / 100</strong></div>
+            <div class="flex justify-between"><span>오늘 예상비</span><strong id="aiCostToday" class="text-[#089981]">$0.0000 (0원)</strong></div>
+            <div class="flex justify-between"><span>월간 예상비</span><strong id="aiCostMonthly" class="text-[#F59E0B]">$0.00 (0원)</strong></div>
+            <div class="flex justify-between"><span>절약 비용</span><strong id="aiSavedUsd" class="text-[#06b6d4]">$0.00000</strong></div>
+          </div>
+          <div id="aiSavedStats" class="text-[11px] font-mono text-[#089981] bg-[#1E222D] rounded p-2">캐시 0 · 로컬차단 0 · 예산차단 0</div>
+          <div id="aiLimitStats" class="text-[11px] font-mono text-[#787B86]">0/12회(시간) · 상한 $0.50/일</div>
+          <div class="space-y-1">
+            <div class="text-[#787B86] font-medium">최근 데스크 심사 티켓</div>
+            <div id="aiTicketsList" class="font-mono tabular-nums text-[11px] text-[#787B86] space-y-1 max-h-40 overflow-y-auto tv-scroll">
+              <div>L4+ 물타기/역추세 심사 시 기록됩니다.</div>
+            </div>
+          </div>
         </div>
       </div>
 
-      <div class="space-y-1">
-        <div class="text-[var(--muted-foreground)] font-medium">최근 체결/주문 로그</div>
-        <div id="botTradesList" class="font-mono tabular-nums text-[var(--muted-foreground)] space-y-1">
-          <div>봇(`2_run_paper.bat` 또는 `3_run_bybit_virtual.bat`) 실행 후 진입이 발생하면 차트와 이곳에 자동 표시됩니다.</div>
+      <!-- Tab 2: Watchlist -->
+      <div id="tab-watchlist" class="tv-tab-pane hidden flex-1 overflow-y-auto tv-scroll p-3 space-y-2">
+        <div class="flex items-center justify-between text-[#787B86] pb-1 border-b border-[#2A2E39]">
+          <span class="font-semibold text-white">실시간 선물 워치리스트</span>
+          <span class="text-[10px]">클릭 시 차트 전환</span>
         </div>
+        <div id="watchlistRows" class="divide-y divide-[#2A2E39] font-mono tabular-nums"></div>
+      </div>
+
+      <!-- Tab 3: Structure & Strategy Overlays -->
+      <div id="tab-structure" class="tv-tab-pane hidden flex-1 overflow-y-auto tv-scroll p-3 space-y-3">
+        <div class="grid grid-cols-1 gap-2">
+          <div class="bg-[#131722] border border-[#2A2E39] rounded-lg p-2.5">
+            <div class="text-[#787B86]">상승/지지 빗각 (Support)</div>
+            <div id="diagSupVal" class="text-sm font-bold font-mono tabular-nums text-[#089981]">-</div>
+            <div id="diagSupMeta" class="text-[11px] text-[#787B86] font-mono">-</div>
+          </div>
+          <div class="bg-[#131722] border border-[#2A2E39] rounded-lg p-2.5">
+            <div class="text-[#787B86]">하락/저항 빗각 (Resistance)</div>
+            <div id="diagResVal" class="text-sm font-bold font-mono tabular-nums text-[#F23645]">-</div>
+            <div id="diagResMeta" class="text-[11px] text-[#787B86] font-mono">-</div>
+          </div>
+          <div class="bg-[#131722] border border-[#2A2E39] rounded-lg p-2.5">
+            <div class="text-[#787B86]">박스권 위치 (Range Box)</div>
+            <div id="diagBoxPos" class="text-sm font-bold font-mono tabular-nums text-white">-</div>
+            <div id="diagBoxBounds" class="text-[11px] text-[#787B86] font-mono">-</div>
+          </div>
+          <div class="bg-[#131722] border border-[#2A2E39] rounded-lg p-2.5">
+            <div class="text-[#787B86]">구조 시그널 판정</div>
+            <div id="diagSignal" class="text-xs font-semibold text-white">-</div>
+            <div id="diagSignalNote" class="text-[11px] text-[#787B86]">-</div>
+          </div>
+        </div>
+
+        <!-- StreetTV Panel -->
+        <div id="streetPanel" class="hidden bg-[#131722] border border-[#F59E0B] rounded-lg p-2.5 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="font-semibold text-[#F59E0B]">🔥 스트릿TV 관점</span>
+            <span id="streetBiasBadge" class="px-2 py-0.5 rounded text-[11px] font-bold bg-[#1E222D]">-</span>
+          </div>
+          <div class="text-[11px] text-[#787B86]">무효화: <strong id="streetInvalidation" class="text-white font-mono">-</strong></div>
+          <div id="streetMaStatus" class="text-[11px] text-white">-</div>
+          <div id="streetReason" class="text-[11px] text-[#D1D4DC]">-</div>
+          <div id="streetRiskNote" class="text-[11px] text-[#F59E0B]">-</div>
+        </div>
+
+        <!-- SehuiClub Panel -->
+        <div id="sehuiPanel" class="hidden bg-[#131722] border border-[#06b6d4] rounded-lg p-2.5 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="font-semibold text-[#06b6d4]">🛡️ 세희클럽 관점</span>
+            <span id="sehuiBiasBadge" class="px-2 py-0.5 rounded text-[11px] font-bold bg-[#1E222D]">-</span>
+          </div>
+          <div class="grid grid-cols-3 gap-1 text-[11px] font-mono">
+            <div>저항 <strong id="sehuiKeyRes" class="text-[#F23645] block">-</strong></div>
+            <div>지지 <strong id="sehuiKeySup" class="text-[#089981] block">-</strong></div>
+            <div>현금화 <strong id="sehuiExitPrice" class="text-white block">-</strong></div>
+          </div>
+          <div id="sehuiFakeout" class="text-[11px] text-white">-</div>
+          <div id="sehuiSentiment" class="text-[11px] text-[#D1D4DC]">-</div>
+          <div id="sehuiAction" class="text-[11px] text-[#06b6d4]">-</div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- SYMBOL SEARCH MODAL (TradingView Style) -->
+  <div id="symbolModal" class="hidden fixed inset-0 z-50 bg-black/60 flex items-start justify-center pt-20 px-4">
+    <div class="w-full max-w-md bg-[#1E222D] border border-[#2A2E39] rounded-xl shadow-2xl overflow-hidden text-xs">
+      <div class="flex items-center gap-2 px-3 py-2.5 border-b border-[#2A2E39]">
+        <svg class="w-4 h-4 text-[#787B86]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <input id="customSymInput" type="text" placeholder="심볼 검색 (예: BTC, AVAX, PEPE, LINK...)" class="flex-1 bg-transparent text-white text-sm focus:outline-none uppercase" />
+        <button id="btnCustomSym" class="px-2.5 py-1 rounded bg-[#2962FF] text-white font-semibold">조회</button>
+        <button id="closeSymbolModal" class="px-2 py-1 text-[#787B86] hover:text-white">✕</button>
+      </div>
+      <div class="p-2 grid grid-cols-2 gap-1.5 max-h-64 overflow-y-auto tv-scroll">
+        <button data-sym="BTCUSDT" class="sym-btn text-left px-3 py-2 rounded hover:bg-[#2A2E39] font-semibold">BTCUSDT <span class="text-[#787B86] font-normal">비트코인</span></button>
+        <button data-sym="ETHUSDT" class="sym-btn text-left px-3 py-2 rounded hover:bg-[#2A2E39] font-semibold">ETHUSDT <span class="text-[#787B86] font-normal">이더리움</span></button>
+        <button data-sym="XRPUSDT" class="sym-btn text-left px-3 py-2 rounded hover:bg-[#2A2E39] font-semibold">XRPUSDT <span class="text-[#787B86] font-normal">리플</span></button>
+        <button data-sym="SOLUSDT" class="sym-btn text-left px-3 py-2 rounded hover:bg-[#2A2E39] font-semibold">SOLUSDT <span class="text-[#787B86] font-normal">솔라나</span></button>
+        <button data-sym="DOGEUSDT" class="sym-btn text-left px-3 py-2 rounded hover:bg-[#2A2E39] font-semibold">DOGEUSDT <span class="text-[#787B86] font-normal">도지코인</span></button>
+        <button data-sym="SUIUSDT" class="sym-btn text-left px-3 py-2 rounded hover:bg-[#2A2E39] font-semibold">SUIUSDT <span class="text-[#787B86] font-normal">수이</span></button>
+        <button data-sym="ADAUSDT" class="sym-btn text-left px-3 py-2 rounded hover:bg-[#2A2E39] font-semibold">ADAUSDT <span class="text-[#787B86] font-normal">에이다</span></button>
+        <button data-sym="BNBUSDT" class="sym-btn text-left px-3 py-2 rounded hover:bg-[#2A2E39] font-semibold">BNBUSDT <span class="text-[#787B86] font-normal">바이낸스</span></button>
       </div>
     </div>
+  </div>
 
-    <!-- AI Trading Desk & API Cost Monitor (GrokDesk + Catminal) -->
-    <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 sm:p-4 space-y-3 text-xs">
-      <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border)]">
-        <div class="flex items-center gap-2">
-          <span class="font-semibold text-sm">🤖 AI 트레이딩 데스크 & API 비용 모니터</span>
-          <span class="px-2 py-0.5 rounded-full text-[11px] border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)]">GrokDesk · Catminal 가드</span>
-        </div>
-        <div id="aiCostHeader" class="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono tabular-nums text-[var(--muted-foreground)]">
-          <span>오늘 호출: <strong id="aiCallsToday" class="text-[var(--foreground)]">0 / 100</strong></span>
-          <span>오늘 예상비: <strong id="aiCostToday" class="text-[var(--success)]">$0.0000 (0원)</strong></span>
-          <span>월간 예상비: <strong id="aiCostMonthly" class="text-[var(--warning)]">$0.00 (0원)</strong></span>
-        </div>
+  <!-- INDICATORS & OVERLAYS MODAL (TradingView Style) -->
+  <div id="indicatorsModal" class="hidden fixed inset-0 z-50 bg-black/60 flex items-start justify-center pt-20 px-4">
+    <div class="w-full max-w-md bg-[#1E222D] border border-[#2A2E39] rounded-xl shadow-2xl overflow-hidden text-xs">
+      <div class="flex items-center justify-between px-4 py-3 border-b border-[#2A2E39]">
+        <span class="font-bold text-sm text-white">지표 · 구조 오버레이</span>
+        <button id="closeIndicatorsModal" class="px-2 py-0.5 text-[#787B86] hover:text-white">✕</button>
       </div>
-
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5 font-mono tabular-nums">
-        <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-2.5 space-y-0.5">
-          <div class="text-[var(--muted-foreground)]">API 절약 (과호출 방지)</div>
-          <div id="aiSavedStats" class="font-semibold text-[var(--success)]">캐시 0 · 로컬차단 0 · 예산차단 0</div>
-        </div>
-        <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-2.5 space-y-0.5">
-          <div class="text-[var(--muted-foreground)]">시간당 제한 / 일일 상한</div>
-          <div id="aiLimitStats" class="font-semibold text-[var(--foreground)]">0/12회(시간) · 상한 $0.50/일</div>
-        </div>
-        <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-2.5 space-y-0.5">
-          <div class="text-[var(--muted-foreground)]">누적 절약 비용</div>
-          <div id="aiSavedUsd" class="font-semibold text-[#06b6d4]">$0.00000</div>
-        </div>
-      </div>
-
-      <div class="space-y-1">
-        <div class="text-[var(--muted-foreground)] font-medium">최근 데스크 티켓 (SIGNAL · WHALE · RISK · JOURNAL)</div>
-        <div id="aiTicketsList" class="font-mono tabular-nums text-[var(--muted-foreground)] space-y-1">
-          <div>3단 이상 물타기/역추세 등 AI 게이트 심사 발생 시 티켓과 비용이 기록됩니다.</div>
-        </div>
+      <div class="p-4 grid grid-cols-2 gap-3">
+        <label class="flex items-center gap-2 cursor-pointer p-2 rounded bg-[#131722] border border-[#2A2E39] hover:border-[#2962FF]">
+          <input id="chkTrendlines" type="checkbox" checked class="accent-[#2962FF]" /> <span>빗각(추세선)</span>
+        </label>
+        <label class="flex items-center gap-2 cursor-pointer p-2 rounded bg-[#131722] border border-[#2A2E39] hover:border-[#2962FF]">
+          <input id="chkBox" type="checkbox" checked class="accent-[#2962FF]" /> <span>박스권</span>
+        </label>
+        <label class="flex items-center gap-2 cursor-pointer p-2 rounded bg-[#131722] border border-[#2A2E39] hover:border-[#2962FF]">
+          <input id="chkPivots" type="checkbox" checked class="accent-[#2962FF]" /> <span>피벗 H/L</span>
+        </label>
+        <label class="flex items-center gap-2 cursor-pointer p-2 rounded bg-[#131722] border border-[#2A2E39] hover:border-[#2962FF]">
+          <input id="chkEma" type="checkbox" checked class="accent-[#2962FF]" /> <span>EMA 20</span>
+        </label>
+        <label class="flex items-center gap-2 cursor-pointer p-2 rounded bg-[#131722] border border-[#2A2E39] hover:border-[#2962FF]">
+          <input id="chkIchimoku" type="checkbox" checked class="accent-[#2962FF]" /> <span>일목균형표</span>
+        </label>
+        <label class="flex items-center gap-2 cursor-pointer p-2 rounded bg-[#131722] border border-[#2A2E39] hover:border-[#2962FF]">
+          <input id="chkSupertrend" type="checkbox" checked class="accent-[#2962FF]" /> <span>슈퍼트렌드</span>
+        </label>
+        <label class="flex items-center gap-2 cursor-pointer p-2 rounded bg-[#131722] border border-[#2A2E39] hover:border-[#2962FF]">
+          <input id="chkBB" type="checkbox" class="accent-[#2962FF]" /> <span>볼린저밴드(BB)</span>
+        </label>
+        <label class="flex items-center gap-2 cursor-pointer p-2 rounded bg-[#131722] border border-[#2A2E39] hover:border-[#2962FF]">
+          <input id="chkVWAP" type="checkbox" class="accent-[#2962FF]" /> <span>VWAP</span>
+        </label>
+        <label class="flex items-center gap-2 cursor-pointer p-2 rounded bg-[#131722] border border-[#2A2E39] hover:border-[#2962FF]">
+          <input id="chkVol" type="checkbox" checked class="accent-[#2962FF]" /> <span>거래량 (Vol)</span>
+        </label>
+        <label class="flex items-center gap-2 cursor-pointer p-2 rounded bg-[#131722] border border-[#2A2E39] hover:border-[#2962FF]">
+          <input id="chkRSI" type="checkbox" checked class="accent-[#2962FF]" /> <span>RSI (14)</span>
+        </label>
+        <label class="flex items-center gap-2 cursor-pointer p-2 rounded bg-[#131722] border border-[#2A2E39] hover:border-[#2962FF] col-span-2">
+          <input id="chkMACD" type="checkbox" class="accent-[#2962FF]" /> <span>MACD (12, 26, 9)</span>
+        </label>
       </div>
     </div>
-
   </div>
 
 <script>
@@ -380,9 +421,26 @@ const state = {
   visibleCount: 85,
   rightOffset: 16,
   hoverIdx: -1,
+  hoverY: -1,
+  hoverPrice: null,
   dragging: false,
   dragStartX: 0,
   dragStartOffset: 0,
+  yDragging: false,
+  yDragStartY: 0,
+  yDragStartZoom: 1.0,
+  yZoom: 1.0,
+  autoScale: true,
+  logScale: false,
+  chartType: "candles",
+  activeTool: "crosshair",
+  magnet: false,
+  drawings: (() => {
+    try { return JSON.parse(localStorage.getItem("mm_tv_drawings_v1") || "{}"); }
+    catch { return {}; }
+  })(),
+  draftDraw: null,
+  watchlist: {},
   ws: null,
   liveMode: false,
   replayTimer: null,
@@ -391,6 +449,33 @@ const state = {
   streetMode: false,
   sehuiMode: false,
 };
+
+function saveDrawings() {
+  try { localStorage.setItem("mm_tv_drawings_v1", JSON.stringify(state.drawings)); } catch {}
+}
+
+function getSymbolDrawings() {
+  if (!state.drawings[state.symbol]) state.drawings[state.symbol] = [];
+  return state.drawings[state.symbol];
+}
+
+function computeHeikinAshi(candles) {
+  if (!candles.length) return [];
+  const out = [];
+  let prevO = (candles[0].o + candles[0].c) / 2;
+  let prevC = (candles[0].o + candles[0].h + candles[0].l + candles[0].c) / 4;
+  for (let i = 0; i < candles.length; i++) {
+    const c = candles[i];
+    const hc = (c.o + c.h + c.l + c.c) / 4;
+    const ho = i === 0 ? prevO : (prevO + prevC) / 2;
+    const hh = Math.max(c.h, ho, hc);
+    const hl = Math.min(c.l, ho, hc);
+    out.push({ t: c.t, o: ho, h: hh, l: hl, c: hc, v: c.v });
+    prevO = ho;
+    prevC = hc;
+  }
+  return out;
+}
 
 function parseSeed(sym, tf) {
   return (SEED_DATA[sym]?.[tf] || []).map(a => ({
@@ -1198,22 +1283,6 @@ function draw() {
   const showRSI = document.getElementById("chkRSI")?.checked ?? false;
   const showMACD = document.getElementById("chkMACD")?.checked ?? false;
 
-  const container = document.getElementById("chartContainer");
-  if (container) {
-    const isSm = window.innerWidth >= 640;
-    const baseH = isSm ? 500 : 400;
-    const extraH = (showVol ? (isSm ? 55 : 45) : 0) + (showRSI ? (isSm ? 85 : 70) : 0) + (showMACD ? (isSm ? 85 : 70) : 0);
-    const targetH = baseH + extraH;
-    if (container.style.height !== `${targetH}px`) {
-      container.style.height = `${targetH}px`;
-      const newRect = container.getBoundingClientRect();
-      if (canvas.width !== Math.floor(newRect.width * dpr) || canvas.height !== Math.floor(newRect.height * dpr)) {
-        canvas.width = Math.floor(newRect.width * dpr);
-        canvas.height = Math.floor(newRect.height * dpr);
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      }
-    }
-  }
   const curH = canvas.parentElement.getBoundingClientRect().height;
 
   const volSma = (showVol || state.streetMode || state.sehuiMode) ? computeVolumeSMA(candles, 20) : [];
@@ -1303,12 +1372,28 @@ function draw() {
   }
   if (!Number.isFinite(minP) || !Number.isFinite(maxP)) return;
   if (maxP <= minP) maxP = minP * 1.01;
-  const pMargin = (maxP - minP) * 0.1;
-  minP -= pMargin;
-  maxP += pMargin;
+  const midP = (minP + maxP) / 2;
+  const halfSpan = ((maxP - minP) / 2) * 1.15 * (state.autoScale ? 1.0 : state.yZoom);
+  minP = Math.max(1e-8, midP - halfSpan);
+  maxP = midP + halfSpan;
 
   const xOf = idx => padL + ((idx - startPos) / Math.max(1, totalSlots - 1)) * plotW;
-  const yOf = price => padT + ((maxP - price) / (maxP - minP)) * plotH;
+  const yOf = price => {
+    if (state.logScale && price > 0 && minP > 0 && maxP > minP) {
+      const lp = Math.log(price), lmin = Math.log(minP), lmax = Math.log(maxP);
+      return padT + ((lmax - lp) / (lmax - lmin)) * plotH;
+    }
+    return padT + ((maxP - price) / (maxP - minP)) * plotH;
+  };
+  const priceOfY = y => {
+    const ratio = Math.max(0, Math.min(1, (y - padT) / Math.max(1, plotH)));
+    if (state.logScale && minP > 0 && maxP > minP) {
+      const lmin = Math.log(minP), lmax = Math.log(maxP);
+      return Math.exp(lmax - ratio * (lmax - lmin));
+    }
+    return maxP - ratio * (maxP - minP);
+  };
+  state._geom = { padL, padR, padT, plotW, plotH, W, curH, minP, maxP, startPos, totalSlots, xOf, yOf, priceOfY };
   const slotW = plotW / totalSlots;
   const candleW = Math.max(2, Math.min(14, slotW * 0.68));
 
@@ -1509,25 +1594,57 @@ function draw() {
     }
   }
 
-  // Candlesticks
-  for (let i = startBar; i <= endBar; i++) {
-    const c = candles[i];
-    const x = xOf(i);
-    const yH = yOf(c.h), yL = yOf(c.l), yO = yOf(c.o), yC = yOf(c.c);
-    const isUp = c.c >= c.o;
-    const col = isUp ? colors.up : colors.down;
-
-    ctx.strokeStyle = col;
-    ctx.lineWidth = 1.2;
+  // Price Series (Candles / Hollow / Heikin-Ashi / Line / Area)
+  const renderCandles = state.chartType === "heikin" ? computeHeikinAshi(candles) : candles;
+  if (state.chartType === "line" || state.chartType === "area") {
     ctx.beginPath();
-    ctx.moveTo(x, yH);
-    ctx.lineTo(x, yL);
+    let started = false;
+    let firstX = padL, lastX = padL;
+    for (let i = startBar; i <= endBar; i++) {
+      const x = xOf(i), y = yOf(renderCandles[i].c);
+      if (!started) { ctx.moveTo(x, y); firstX = x; started = true; }
+      else ctx.lineTo(x, y);
+      lastX = x;
+    }
+    ctx.strokeStyle = colors.primary;
+    ctx.lineWidth = 2;
     ctx.stroke();
+    if (state.chartType === "area" && started) {
+      ctx.lineTo(lastX, padT + plotH);
+      ctx.lineTo(firstX, padT + plotH);
+      ctx.closePath();
+      const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+      grad.addColorStop(0, "rgba(41, 98, 255, 0.28)");
+      grad.addColorStop(1, "rgba(41, 98, 255, 0.01)");
+      ctx.fillStyle = grad;
+      ctx.fill();
+    }
+  } else {
+    for (let i = startBar; i <= endBar; i++) {
+      const c = renderCandles[i];
+      const x = xOf(i);
+      const yH = yOf(c.h), yL = yOf(c.l), yO = yOf(c.o), yC = yOf(c.c);
+      const isUp = c.c >= c.o;
+      const col = isUp ? colors.up : colors.down;
 
-    ctx.fillStyle = col;
-    const bodyTop = Math.min(yO, yC);
-    const bodyH = Math.max(1.5, Math.abs(yC - yO));
-    ctx.fillRect(x - candleW / 2, bodyTop, candleW, bodyH);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(x, yH);
+      ctx.lineTo(x, yL);
+      ctx.stroke();
+
+      const bodyTop = Math.min(yO, yC);
+      const bodyH = Math.max(1.5, Math.abs(yC - yO));
+      if (state.chartType === "hollow" && isUp) {
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.3;
+        ctx.strokeRect(x - candleW / 2, bodyTop, candleW, bodyH);
+      } else {
+        ctx.fillStyle = col;
+        ctx.fillRect(x - candleW / 2, bodyTop, candleW, bodyH);
+      }
+    }
   }
 
   // Diagonal Trendlines (빗각)
@@ -1812,11 +1929,135 @@ function draw() {
     ctx.fillText(stLabel, stX, legendY);
   }
 
+  // User Drawings (Trendline, HLine, HRay, Fib Retracement, Long/Short R:R)
+  const allDrawings = [...getSymbolDrawings()];
+  if (state.draftDraw) allDrawings.push(state.draftDraw);
+  for (const dr of allDrawings) {
+    if (!dr) continue;
+    ctx.save();
+    if (dr.type === "hline") {
+      const y = yOf(dr.p1);
+      ctx.strokeStyle = "#2962FF";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(padL + plotW, y);
+      ctx.stroke();
+    } else if (dr.type === "hray") {
+      const x1 = xOf(dr.i1), y = yOf(dr.p1);
+      ctx.strokeStyle = "#2962FF";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(x1, y);
+      ctx.lineTo(padL + plotW, y);
+      ctx.stroke();
+      ctx.fillStyle = "#2962FF";
+      ctx.beginPath();
+      ctx.arc(x1, y, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (dr.type === "trendline" && dr.i2 != null) {
+      const x1 = xOf(dr.i1), y1 = yOf(dr.p1), x2 = xOf(dr.i2), y2 = yOf(dr.p2);
+      ctx.strokeStyle = "#2962FF";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      for (const [px, py] of [[x1, y1], [x2, y2]]) {
+        ctx.fillStyle = "#ffffff";
+        ctx.strokeStyle = "#2962FF";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(px, py, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    } else if (dr.type === "fib" && dr.i2 != null) {
+      const x1 = Math.min(xOf(dr.i1), xOf(dr.i2));
+      const x2 = Math.max(xOf(dr.i1), xOf(dr.i2), x1 + 90);
+      const levels = [
+        { r: 0, col: "#787B86" },
+        { r: 0.236, col: "#F23645" },
+        { r: 0.382, col: "#F59E0B" },
+        { r: 0.5, col: "#089981" },
+        { r: 0.618, col: "#2962FF" },
+        { r: 0.786, col: "#06b6d4" },
+        { r: 1.0, col: "#787B86" },
+      ];
+      const span = dr.p2 - dr.p1;
+      ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "bottom";
+      for (let li = 0; li < levels.length; li++) {
+        const lv = levels[li];
+        const lp = dr.p2 - span * lv.r;
+        const ly = yOf(lp);
+        if (li > 0) {
+          const prevY = yOf(dr.p2 - span * levels[li - 1].r);
+          ctx.fillStyle = lv.col + "18";
+          ctx.fillRect(x1, Math.min(prevY, ly), x2 - x1, Math.abs(ly - prevY));
+        }
+        ctx.strokeStyle = lv.col;
+        ctx.lineWidth = 1.1;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.moveTo(x1, ly);
+        ctx.lineTo(x2, ly);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = lv.col;
+        ctx.fillText(`${lv.r.toFixed(3)} (${fmtPrice(lp, state.symbol)})`, x1 + 4, ly - 2);
+      }
+    } else if ((dr.type === "long_rr" || dr.type === "short_rr") && dr.i2 != null) {
+      const isLong = dr.type === "long_rr";
+      const x1 = Math.min(xOf(dr.i1), xOf(dr.i2));
+      const x2 = Math.max(xOf(dr.i1), xOf(dr.i2), x1 + 80);
+      const entry = dr.p1;
+      const tp = dr.p2;
+      const dist = Math.abs(tp - entry);
+      const sl = isLong ? entry - dist * 0.5 : entry + dist * 0.5;
+      const yEnt = yOf(entry), yTp = yOf(tp), ySl = yOf(sl);
+      // TP Box
+      ctx.fillStyle = "rgba(8, 153, 129, 0.20)";
+      ctx.fillRect(x1, Math.min(yEnt, yTp), x2 - x1, Math.abs(yTp - yEnt));
+      ctx.strokeStyle = "#089981";
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(x1, Math.min(yEnt, yTp), x2 - x1, Math.abs(yTp - yEnt));
+      // SL Box
+      ctx.fillStyle = "rgba(242, 54, 69, 0.20)";
+      ctx.fillRect(x1, Math.min(yEnt, ySl), x2 - x1, Math.abs(ySl - yEnt));
+      ctx.strokeStyle = "#F23645";
+      ctx.strokeRect(x1, Math.min(yEnt, ySl), x2 - x1, Math.abs(ySl - yEnt));
+      const rr = dist / Math.max(Math.abs(entry - sl), 1e-9);
+      ctx.font = "bold 11px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.fillStyle = "#ffffff";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`${isLong ? "LONG" : "SHORT"} R:R ${rr.toFixed(2)} | TP ${fmtPrice(tp, state.symbol)}`, x1 + 6, (yEnt + yTp) / 2);
+    }
+    ctx.restore();
+  }
+
+  // Live Last Price Dashed Line
+  const lastCandle = candles[candles.length - 1];
+  const lastPriceY = yOf(lastCandle.c);
+  const lastUp = lastCandle.c >= lastCandle.o;
+  if (lastPriceY >= padT && lastPriceY <= padT + plotH) {
+    ctx.setLineDash([2, 3]);
+    ctx.strokeStyle = lastUp ? colors.up : colors.down;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padL, lastPriceY);
+    ctx.lineTo(padL + plotW, lastPriceY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
   // Crosshair (Price Pane)
   const activeIdx = state.hoverIdx >= 0 && state.hoverIdx < candles.length ? state.hoverIdx : candles.length - 1;
   if (state.hoverIdx >= 0 && state.hoverIdx < candles.length) {
     const cx = xOf(state.hoverIdx);
-    const cy = yOf(candles[state.hoverIdx].c);
+    const cy = (state.hoverY >= padT && state.hoverY <= padT + plotH) ? state.hoverY : yOf(candles[state.hoverIdx].c);
     ctx.setLineDash([3, 3]);
     ctx.strokeStyle = colors.muted;
     ctx.lineWidth = 1;
@@ -1830,6 +2071,40 @@ function draw() {
   }
 
   ctx.restore();
+
+  // Right-Axis Live Price Pill (TradingView style)
+  if (lastPriceY >= padT && lastPriceY <= padT + plotH) {
+    ctx.fillStyle = lastUp ? colors.up : colors.down;
+    ctx.fillRect(W - padR + 1, lastPriceY - 9, padR - 3, 18);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 11px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(fmtPrice(lastCandle.c, state.symbol), W - padR + 5, lastPriceY);
+  }
+
+  // Right-Axis & Bottom-Axis Crosshair Pills
+  if (state.hoverIdx >= 0 && state.hoverIdx < candles.length) {
+    const cx = xOf(state.hoverIdx);
+    const cy = (state.hoverY >= padT && state.hoverY <= padT + plotH) ? state.hoverY : yOf(candles[state.hoverIdx].c);
+    const chPrice = (state.hoverY >= padT && state.hoverY <= padT + plotH) ? priceOfY(cy) : candles[state.hoverIdx].c;
+    ctx.fillStyle = "#363A45";
+    ctx.fillRect(W - padR + 1, cy - 9, padR - 3, 18);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(fmtPrice(chPrice, state.symbol), W - padR + 5, cy);
+
+    const tsLabel = fmtTime(candles[state.hoverIdx].t);
+    const tw = ctx.measureText(tsLabel).width + 12;
+    ctx.fillStyle = "#363A45";
+    ctx.fillRect(cx - tw / 2, curH - 22, tw, 18);
+    ctx.fillStyle = "#ffffff";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(tsLabel, cx, curH - 13);
+  }
 
   // Volume Indicator Sub-Pane
   if (showVol && volH > 0 && maxVol > 0) {
@@ -2207,6 +2482,8 @@ function toggleReplay() {
 }
 
 function syncActiveButtons() {
+  syncTopSymbolLabel();
+  renderWatchlist();
   document.querySelectorAll(".sym-btn").forEach(btn => {
     const active = btn.dataset.sym === state.symbol;
     btn.style.backgroundColor = active ? "var(--primary)" : "transparent";
@@ -2414,21 +2691,256 @@ document.getElementById("zoomOut").addEventListener("click", () => {
 document.getElementById("zoomReset").addEventListener("click", () => {
   state.visibleCount = Math.min(85, Math.max(30, state.candles.length));
   state.rightOffset = 16;
+  state.autoScale = true;
+  state.yZoom = 1.0;
   draw();
 });
 
+// Supercharts UI Controls: Modals, Chart Type, Scale, Tools, Tabs, Snapshot, Fullscreen
+function syncTopSymbolLabel() {
+  const lbl = document.getElementById("topSymLabel");
+  if (lbl) lbl.textContent = state.symbol;
+}
+
+const symModal = document.getElementById("symbolModal");
+const indModal = document.getElementById("indicatorsModal");
+document.getElementById("btnSymbolModal")?.addEventListener("click", () => {
+  symModal.classList.remove("hidden");
+  document.getElementById("customSymInput")?.focus();
+});
+document.getElementById("closeSymbolModal")?.addEventListener("click", () => symModal.classList.add("hidden"));
+symModal?.addEventListener("click", e => { if (e.target === symModal) symModal.classList.add("hidden"); });
+symModal?.querySelectorAll(".sym-btn").forEach(b => b.addEventListener("click", () => symModal.classList.add("hidden")));
+
+document.getElementById("btnIndicatorsModal")?.addEventListener("click", () => indModal.classList.remove("hidden"));
+document.getElementById("closeIndicatorsModal")?.addEventListener("click", () => indModal.classList.add("hidden"));
+indModal?.addEventListener("click", e => { if (e.target === indModal) indModal.classList.add("hidden"); });
+
+document.getElementById("chartTypeSelect")?.addEventListener("change", e => {
+  state.chartType = e.target.value;
+  draw();
+});
+
+const btnLog = document.getElementById("btnLogScale");
+const btnAuto = document.getElementById("btnAutoScale");
+function syncScaleButtons() {
+  if (btnLog) {
+    btnLog.className = state.logScale
+      ? "px-1.5 py-0.5 rounded bg-[#1E222D]/90 border border-[#2962FF] text-[#2962FF]"
+      : "px-1.5 py-0.5 rounded bg-[#1E222D]/90 border border-[#2A2E39] text-[#787B86] hover:text-white";
+  }
+  if (btnAuto) {
+    btnAuto.className = state.autoScale
+      ? "px-1.5 py-0.5 rounded bg-[#1E222D]/90 border border-[#2962FF] text-[#2962FF]"
+      : "px-1.5 py-0.5 rounded bg-[#1E222D]/90 border border-[#2A2E39] text-[#787B86] hover:text-white";
+  }
+}
+btnLog?.addEventListener("click", () => { state.logScale = !state.logScale; syncScaleButtons(); draw(); });
+btnAuto?.addEventListener("click", () => { state.autoScale = true; state.yZoom = 1.0; syncScaleButtons(); draw(); });
+
+document.querySelectorAll(".tv-tool-btn[data-tool]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    state.activeTool = btn.dataset.tool;
+    state.draftDraw = null;
+    document.querySelectorAll(".tv-tool-btn[data-tool]").forEach(b => b.classList.toggle("active", b === btn));
+    draw();
+  });
+});
+
+document.getElementById("btnMagnet")?.addEventListener("click", e => {
+  state.magnet = !state.magnet;
+  e.currentTarget.classList.toggle("active", state.magnet);
+});
+
+document.getElementById("btnUndoDraw")?.addEventListener("click", () => {
+  const arr = getSymbolDrawings();
+  arr.pop();
+  saveDrawings();
+  draw();
+});
+
+document.getElementById("btnClearDraw")?.addEventListener("click", () => {
+  state.drawings[state.symbol] = [];
+  state.draftDraw = null;
+  saveDrawings();
+  draw();
+});
+
+document.getElementById("btnSnapshot")?.addEventListener("click", () => {
+  const c = document.getElementById("chartCanvas");
+  const a = document.createElement("a");
+  a.download = `${state.symbol}_${state.tf}_superchart.png`;
+  a.href = c.toDataURL("image/png");
+  a.click();
+});
+
+document.getElementById("btnFullscreen")?.addEventListener("click", () => {
+  if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+  else document.exitFullscreen?.();
+});
+
+document.getElementById("btnToggleSidebar")?.addEventListener("click", () => {
+  const sb = document.getElementById("rightSidebar");
+  sb?.classList.toggle("hidden");
+  setTimeout(draw, 30);
+});
+
+document.querySelectorAll(".tv-tab-btn[data-tab]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    const t = btn.dataset.tab;
+    document.querySelectorAll(".tv-tab-btn[data-tab]").forEach(b => b.classList.toggle("active", b === btn));
+    document.querySelectorAll(".tv-tab-pane").forEach(p => p.classList.toggle("hidden", p.id !== `tab-${t}`));
+  });
+});
+
+window.addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    symModal?.classList.remove("hidden");
+    document.getElementById("customSymInput")?.focus();
+  } else if (e.key === "Escape") {
+    symModal?.classList.add("hidden");
+    indModal?.classList.add("hidden");
+    state.draftDraw = null;
+    state.activeTool = "crosshair";
+    document.querySelectorAll(".tv-tool-btn[data-tool]").forEach(b => b.classList.toggle("active", b.dataset.tool === "crosshair"));
+    draw();
+  }
+});
+
+// Live Watchlist (OKX SWAP Tickers)
+const WATCH_SYMBOLS = ["BTCUSDT", "ETHUSDT", "XRPUSDT", "SOLUSDT", "DOGEUSDT", "SUIUSDT", "ADAUSDT", "BNBUSDT"];
+function renderWatchlist() {
+  const box = document.getElementById("watchlistRows");
+  if (!box) return;
+  box.innerHTML = WATCH_SYMBOLS.map(sym => {
+    const w = state.watchlist[sym];
+    const px = w ? fmtPrice(w.last, sym) : "-";
+    const chg = w ? w.chgPct : null;
+    const chgStr = chg != null ? `${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%` : "-";
+    const col = chg == null ? "#787B86" : chg >= 0 ? "#089981" : "#F23645";
+    const activeBg = sym === state.symbol ? "bg-[#2962FF]/15" : "hover:bg-[#131722]";
+    return `<button data-wsym="${sym}" class="w-full flex items-center justify-between px-2 py-2 text-left transition-colors ${activeBg}">
+      <div>
+        <div class="font-bold text-white">${sym.replace("USDT", "")}<span class="text-[#787B86] font-normal">/USDT</span></div>
+        <div class="text-[10px] text-[#787B86]">OKX SWAP</div>
+      </div>
+      <div class="text-right">
+        <div class="font-semibold text-white">${px}</div>
+        <div class="text-[11px]" style="color:${col}">${chgStr}</div>
+      </div>
+    </button>`;
+  }).join("");
+  box.querySelectorAll("button[data-wsym]").forEach(b => {
+    b.addEventListener("click", () => {
+      const s = b.dataset.wsym;
+      if (s && s !== state.symbol) {
+        state.symbol = s;
+        syncTopSymbolLabel();
+        syncActiveButtons();
+        loadSeedData();
+        connectLive();
+        renderWatchlist();
+      }
+    });
+  });
+}
+
+async function fetchWatchlist() {
+  try {
+    const res = await fetch("https://www.okx.com/api/v5/market/tickers?instType=SWAP");
+    if (!res.ok) return;
+    const j = await res.json();
+    for (const row of (j.data || [])) {
+      const id = row.instId || "";
+      if (!id.endsWith("-USDT-SWAP")) continue;
+      const sym = id.replace("-USDT-SWAP", "USDT");
+      if (!WATCH_SYMBOLS.includes(sym)) continue;
+      const last = Number(row.last), open24 = Number(row.open24h);
+      const chgPct = open24 > 0 ? ((last - open24) / open24) * 100 : 0;
+      state.watchlist[sym] = { last, chgPct };
+    }
+    renderWatchlist();
+  } catch {}
+}
+
+function snapPriceToOHLC(idx, rawPrice) {
+  if (!state.magnet || idx < 0 || idx >= state.candles.length) return rawPrice;
+  const c = state.candles[idx];
+  const candidates = [c.o, c.h, c.l, c.c];
+  let best = rawPrice, bestDist = Infinity;
+  for (const p of candidates) {
+    const d = Math.abs(p - rawPrice);
+    if (d < bestDist) { bestDist = d; best = p; }
+  }
+  return best;
+}
+
 const canvas = document.getElementById("chartCanvas");
 canvas.addEventListener("mousedown", e => {
+  const rect = canvas.getBoundingClientRect();
+  const relX = e.clientX - rect.left;
+  const relY = e.clientY - rect.top;
+  const g = state._geom;
+
+  // Right price axis vertical drag zoom
+  if (g && relX >= g.W - g.padR) {
+    state.yDragging = true;
+    state.yDragStartY = e.clientY;
+    state.yDragStartZoom = state.yZoom;
+    state.autoScale = false;
+    syncScaleButtons();
+    return;
+  }
+
+  // Drawing tool click placement
+  if (g && state.activeTool !== "crosshair" && relY >= g.padT && relY <= g.padT + g.plotH) {
+    const rawIdx = Math.round(g.startPos + ((relX - g.padL) / g.plotW) * (g.totalSlots - 1));
+    const idx = Math.max(0, Math.min(state.candles.length - 1, rawIdx));
+    const price = snapPriceToOHLC(idx, g.priceOfY(relY));
+    if (state.activeTool === "hline" || state.activeTool === "hray") {
+      getSymbolDrawings().push({ type: state.activeTool, i1: idx, p1: price });
+      saveDrawings();
+      draw();
+      return;
+    }
+    if (!state.draftDraw) {
+      state.draftDraw = { type: state.activeTool, i1: idx, p1: price, i2: idx, p2: price };
+    } else {
+      state.draftDraw.i2 = idx;
+      state.draftDraw.p2 = price;
+      getSymbolDrawings().push({ ...state.draftDraw });
+      state.draftDraw = null;
+      saveDrawings();
+    }
+    draw();
+    return;
+  }
+
   state.dragging = true;
   state.dragStartX = e.clientX;
   state.dragStartOffset = state.rightOffset;
 });
-window.addEventListener("mouseup", () => { state.dragging = false; });
+
+window.addEventListener("mouseup", () => {
+  state.dragging = false;
+  state.yDragging = false;
+});
+
 canvas.addEventListener("mousemove", e => {
   const rect = canvas.getBoundingClientRect();
   const padL = 10, padR = 72;
   const plotW = Math.max(100, rect.width - padL - padR);
   const relX = e.clientX - rect.left;
+  const relY = e.clientY - rect.top;
+  state.hoverY = relY;
+
+  if (state.yDragging) {
+    const dy = e.clientY - state.yDragStartY;
+    state.yZoom = Math.max(0.2, Math.min(5.0, state.yDragStartZoom * Math.exp(dy * 0.008)));
+    draw();
+    return;
+  }
 
   if (state.dragging) {
     const dx = e.clientX - state.dragStartX;
@@ -2445,18 +2957,38 @@ canvas.addEventListener("mousemove", e => {
   const idx = Math.round(startPos + ((relX - padL) / plotW) * (state.visibleCount - 1));
   if (idx >= 0 && idx < state.candles.length) {
     state.hoverIdx = idx;
+    if (state.draftDraw && state._geom) {
+      state.draftDraw.i2 = idx;
+      state.draftDraw.p2 = snapPriceToOHLC(idx, state._geom.priceOfY(relY));
+    }
     draw();
   }
 });
+
 canvas.addEventListener("mouseleave", () => {
   state.hoverIdx = -1;
+  state.hoverY = -1;
   draw();
 });
-canvas.addEventListener("dblclick", () => {
+
+canvas.addEventListener("dblclick", e => {
+  const rect = canvas.getBoundingClientRect();
+  const relX = e.clientX - rect.left;
+  if (state._geom && relX >= state._geom.W - state._geom.padR) {
+    state.autoScale = true;
+    state.yZoom = 1.0;
+    syncScaleButtons();
+    draw();
+    return;
+  }
   state.rightOffset = 16;
   state.visibleCount = Math.min(85, Math.max(30, state.candles.length));
+  state.autoScale = true;
+  state.yZoom = 1.0;
+  syncScaleButtons();
   draw();
 });
+
 canvas.addEventListener("wheel", e => {
   e.preventDefault();
   const factor = e.deltaY > 0 ? 1.12 : 0.89;
@@ -2467,10 +2999,15 @@ canvas.addEventListener("wheel", e => {
 window.addEventListener("resize", draw);
 window.addEventListener("themechange", draw);
 
+syncTopSymbolLabel();
+syncScaleButtons();
 syncActiveButtons();
+renderWatchlist();
 loadSeedData();
 fetchBotState();
+fetchWatchlist();
 setInterval(fetchBotState, 3000);
+setInterval(fetchWatchlist, 10000);
 // Attempt OKX live connection gracefully; falls back cleanly to embedded real data if CSP blocks
 connectLive();
 </script>
