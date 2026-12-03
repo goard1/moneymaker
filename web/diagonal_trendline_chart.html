@@ -113,6 +113,8 @@
         <span id="statusText">초기화</span>
       </span>
 
+      <button id="btnAiAskModal" class="px-2.5 py-1 rounded font-semibold bg-gradient-to-r from-[#2962FF] to-[#8B5CF6] text-white hover:opacity-90 transition-opacity" title="현재 차트 값과 함께 AI에게 질문하기">✨ AI</button>
+
       <button id="btnLive" class="px-2.5 py-1 rounded font-semibold bg-[#2962FF] text-white hover:opacity-90 transition-opacity">실시간</button>
 
       <button id="btnSnapshot" class="p-1.5 rounded hover:bg-[#2A2E39] text-[#787B86] hover:text-white" title="차트 PNG 저장">
@@ -569,6 +571,46 @@
             <option value="kr">한국식 (양봉 빨강 #F23645 / 음봉 파랑 #2962FF)</option>
           </select>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- AI Ask Modal (User Prompt + Live Chart Context) -->
+  <div id="aiAskModal" class="hidden fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4">
+    <div class="w-full max-w-lg bg-[#1E222D] border border-[#2A2E39] rounded-xl shadow-2xl overflow-hidden text-xs">
+      <div class="flex items-center justify-between px-4 py-3 border-b border-[#2A2E39] bg-[#131722]/60">
+        <div class="flex items-center gap-2">
+          <span class="font-bold text-sm text-white">✨ AI 차트 어시스턴트</span>
+          <span id="aiProviderBadge" class="px-2 py-0.5 rounded bg-[#2962FF]/20 border border-[#2962FF]/40 text-[#60a5fa] text-[10px] font-semibold">대기</span>
+        </div>
+        <button id="closeAiAskModal" class="px-2 py-0.5 text-[#787B86] hover:text-white">✕</button>
+      </div>
+      <div class="p-4 space-y-3">
+        <div class="p-2.5 rounded-lg bg-[#131722] border border-[#2A2E39] space-y-1">
+          <div class="text-[10px] font-semibold text-[#787B86] uppercase tracking-wider">자동 첨부되는 현재 차트 값</div>
+          <div id="aiContextPreview" class="text-[11px] text-[#089981] font-mono break-all">-</div>
+        </div>
+
+        <div class="flex flex-wrap gap-1.5">
+          <button data-prompt="지금 차트 기준으로 롱/숏 진입 타점과 손절·익절 라인을 잡아줘" class="ai-quick-chip px-2 py-1 rounded bg-[#131722] border border-[#2A2E39] hover:border-[#2962FF] text-[#D1D4DC]">진입 타점 분석</button>
+          <button data-prompt="현재 봇 포지션 리스크와 추가 물타기/익절 대응 전략 알려줘" class="ai-quick-chip px-2 py-1 rounded bg-[#131722] border border-[#2A2E39] hover:border-[#2962FF] text-[#D1D4DC]">봇 포지션 점검</button>
+          <button data-prompt="지지 빗각/저항 빗각 돌파 시나리오별 확률과 대응법 알려줘" class="ai-quick-chip px-2 py-1 rounded bg-[#131722] border border-[#2A2E39] hover:border-[#2962FF] text-[#D1D4DC]">빗각 시나리오</button>
+        </div>
+
+        <div class="space-y-1.5">
+          <textarea id="aiUserPrompt" rows="3" placeholder="질문이나 시나리오를 입력하세요... (예: 지금 IBM 1시간봉 추세가 살아있나요? / Ctrl+Enter 전송)" class="w-full p-2.5 rounded-lg bg-[#131722] border border-[#2A2E39] text-white text-xs focus:outline-none focus:border-[#2962FF] resize-none"></textarea>
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] text-[#787B86]">입력 내용 + 현재 OHLCV·구조·지표·봇 상태가 함께 전송됩니다.</span>
+            <button id="btnSendAiAsk" class="px-3.5 py-1.5 rounded-lg font-semibold bg-[#2962FF] hover:bg-[#1e4bd8] text-white transition-colors">AI에게 보내기</button>
+          </div>
+        </div>
+
+        <div id="aiAnswerBox" class="p-3 rounded-lg bg-[#131722] border border-[#2A2E39] text-[#D1D4DC] whitespace-pre-wrap leading-relaxed max-h-56 overflow-y-auto tv-scroll text-xs">질문을 입력하고 "AI에게 보내기"를 누르면 현재 차트 데이터와 함께 분석 결과를 보여줍니다.</div>
+
+        <details class="text-[11px] text-[#787B86]">
+          <summary class="cursor-pointer hover:text-white">전송된 실시간 값 (JSON) 보기</summary>
+          <pre id="aiSentContextJson" class="mt-1.5 p-2 rounded bg-[#131722] border border-[#2A2E39] max-h-36 overflow-auto tv-scroll text-[10px] font-mono text-[#D1D4DC]">-</pre>
+        </details>
       </div>
     </div>
   </div>
@@ -3568,6 +3610,33 @@ function draw() {
   document.getElementById("crossRes").textContent = struct?.res
     ? fmtPrice(struct.res.a.price + struct.res.slope * (activeIdx - struct.res.a.idx), state.symbol)
     : "-";
+
+  const lastIdx = candles.length - 1;
+  state._lastSnapshot = {
+    structure: struct ? {
+      support: struct.sup ? Number(fmtPrice(struct.sup.projected, state.symbol)) : null,
+      resistance: struct.res ? Number(fmtPrice(struct.res.projected, state.symbol)) : null,
+      box_low: Number(fmtPrice(struct.boxLow, state.symbol)),
+      box_high: Number(fmtPrice(struct.boxHigh, state.symbol)),
+      box_pos_pct: Number((struct.boxPos * 100).toFixed(1)),
+      atr14: Number(fmtPrice(struct.atr, state.symbol)),
+    } : {},
+    indicators: {
+      ema20: showEma20 && ema20[lastIdx] != null ? Number(fmtPrice(ema20[lastIdx], state.symbol)) : null,
+      ema50: showEma50 && ema50[lastIdx] != null ? Number(fmtPrice(ema50[lastIdx], state.symbol)) : null,
+      ema200: showEma200 && ema200[lastIdx] != null ? Number(fmtPrice(ema200[lastIdx], state.symbol)) : null,
+      rsi14: rsi && rsi[lastIdx] != null ? Number(rsi[lastIdx].toFixed(1)) : null,
+      supertrend: supertrend && supertrend.values[lastIdx] != null
+        ? `${fmtPrice(supertrend.values[lastIdx], state.symbol)} (${supertrend.dirs[lastIdx] === 1 ? "상승" : "하락"})`
+        : null,
+      macd: macdData && macdData.macd[lastIdx] != null ? Number(macdData.macd[lastIdx].toFixed(3)) : null,
+      adx14: adxData && adxData.adx[lastIdx] != null ? Number(adxData.adx[lastIdx].toFixed(1)) : null,
+      sqz_mom: sqzMomData && sqzMomData.mom[lastIdx] != null
+        ? `${sqzMomData.mom[lastIdx].toFixed(2)} (${sqzMomData.sqzOn[lastIdx] ? "SQZ_ON" : "RELEASE"})`
+        : null,
+      wavetrend: wtData && wtData.wt1[lastIdx] != null ? Number(wtData.wt1[lastIdx].toFixed(1)) : null,
+    },
+  };
 }
 
 function stopLiveAndReplay() {
@@ -3994,6 +4063,104 @@ document.getElementById("indicatorSearchInput")?.addEventListener("input", e => 
   document.querySelectorAll("#indicatorListGrid .ind-item").forEach(el => {
     const name = (el.dataset.indName || el.textContent || "").toLowerCase();
     el.classList.toggle("hidden", Boolean(q) && !name.includes(q));
+  });
+});
+
+// AI Ask Modal (User Prompt + Live Chart Context Snapshot)
+function collectCurrentChartContext() {
+  const snap = state._lastSnapshot || {};
+  const lastC = state.candles[state.candles.length - 1] || {};
+  const symPos = state.botState?.positions?.[state.symbol] || null;
+  return {
+    symbol: state.symbol,
+    tf: state.tf,
+    price: lastC.c ?? null,
+    ohlcv: {
+      time: lastC.t ? fmtTime(lastC.t) : null,
+      open: lastC.o ?? null,
+      high: lastC.h ?? null,
+      low: lastC.l ?? null,
+      close: lastC.c ?? null,
+      volume: lastC.v ?? null,
+    },
+    structure: snap.structure || {},
+    indicators: snap.indicators || {},
+    bot_position: symPos,
+    drawings_count: getSymbolDrawings().length,
+  };
+}
+
+function renderAiContextPreview() {
+  const box = document.getElementById("aiContextPreview");
+  if (!box) return;
+  const ctxObj = collectCurrentChartContext();
+  const indStr = Object.entries(ctxObj.indicators || {})
+    .filter(([, v]) => v != null)
+    .map(([k, v]) => `${k}:${v}`)
+    .join(" · ");
+  box.textContent = `${ctxObj.symbol} (${ctxObj.tf}) | 현재가 ${ctxObj.price ?? "-"} | 박스 ${ctxObj.structure?.box_pos_pct ?? "-"}% | ${indStr || "기본 구조"}`;
+}
+
+async function sendAiAsk() {
+  const inputEl = document.getElementById("aiUserPrompt");
+  const ansBox = document.getElementById("aiAnswerBox");
+  const provBadge = document.getElementById("aiProviderBadge");
+  const sentJsonEl = document.getElementById("aiSentContextJson");
+  const sendBtn = document.getElementById("btnSendAiAsk");
+  const prompt = (inputEl?.value || "").trim() || "현재 차트 상태와 진입/리스크 시나리오를 분석해줘";
+  const context = collectCurrentChartContext();
+
+  if (sentJsonEl) sentJsonEl.textContent = JSON.stringify({ prompt, context }, null, 2);
+  if (ansBox) ansBox.textContent = "⏳ 현재 차트 데이터와 질문을 AI에게 전송하여 분석 중입니다...";
+  if (sendBtn) sendBtn.disabled = true;
+
+  const baseUrl = location.protocol.startsWith("http") ? "" : "http://127.0.0.1:8765";
+  try {
+    const res = await fetch(`${baseUrl}/api/ai/ask`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt, context }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    if (provBadge) provBadge.textContent = data.provider || "AI";
+    if (ansBox) ansBox.textContent = data.answer || "(응답 없음)";
+  } catch (err) {
+    if (provBadge) provBadge.textContent = "오프라인 폴백";
+    if (ansBox) {
+      ansBox.textContent = `[차트 서버 연결 실패: ${err.message}]\n전송 시도한 현재 차트 값 요약:\n` +
+        `• 종목: ${context.symbol} (${context.tf}) · 현재가: ${context.price}\n` +
+        `• 구조: 지지 ${context.structure?.support ?? "-"} / 저항 ${context.structure?.resistance ?? "-"} / 박스 ${context.structure?.box_pos_pct ?? "-"}%\n` +
+        `• 지표: ${JSON.stringify(context.indicators)}\n` +
+        `※ chart_server.py (python -m src.execution.chart_server)가 실행 중이면 즉시 AI 분석이 동작합니다.`;
+    }
+  } finally {
+    if (sendBtn) sendBtn.disabled = false;
+  }
+}
+
+const aiModal = document.getElementById("aiAskModal");
+document.getElementById("btnAiAskModal")?.addEventListener("click", () => {
+  renderAiContextPreview();
+  aiModal?.classList.remove("hidden");
+  document.getElementById("aiUserPrompt")?.focus();
+});
+document.getElementById("closeAiAskModal")?.addEventListener("click", () => aiModal?.classList.add("hidden"));
+aiModal?.addEventListener("click", e => { if (e.target === aiModal) aiModal.classList.add("hidden"); });
+document.getElementById("btnSendAiAsk")?.addEventListener("click", sendAiAsk);
+document.getElementById("aiUserPrompt")?.addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+    e.preventDefault();
+    sendAiAsk();
+  }
+});
+document.querySelectorAll(".ai-quick-chip").forEach(btn => {
+  btn.addEventListener("click", () => {
+    const inp = document.getElementById("aiUserPrompt");
+    if (inp) {
+      inp.value = btn.dataset.prompt || btn.textContent || "";
+      inp.focus();
+    }
   });
 });
 

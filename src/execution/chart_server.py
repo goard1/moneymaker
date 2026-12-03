@@ -5,10 +5,13 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+
+import httpx
 
 logger = logging.getLogger(__name__)
 
@@ -108,10 +111,185 @@ def load_latest_bot_state(root: Path) -> dict[str, Any]:
     }
 
 
+def _build_local_quant_answer(prompt: str, context: dict[str, Any]) -> str:
+    sym = str(context.get("symbol") or "UNKNOWN")
+    tf = str(context.get("tf") or "1h")
+    price = context.get("price")
+    struct = context.get("structure") or {}
+    ind = context.get("indicators") or {}
+    bot = context.get("bot_position") or {}
+
+    lines: list[str] = [f"[{sym} · {tf} 실시간 차트 스냅샷 기반 분석]"]
+    if price is not None:
+        lines.append(f"• 현재가: {price}")
+    box_pct = struct.get("box_pos_pct")
+    sup = struct.get("support")
+    res = struct.get("resistance")
+    if sup is not None or res is not None or box_pct is not None:
+        lines.append(
+            f"• 구조: 지지 빗각 {sup if sup is not None else '-'} / 저항 빗각 {res if res is not None else '-'} / 박스권 위치 {box_pct if box_pct is not None else '-'}%"
+        )
+
+    ind_parts: list[str] = []
+    for k in ("rsi14", "supertrend", "ema20", "ema50", "ema200", "macd", "sqz_mom", "wavetrend", "adx14"):
+        if ind.get(k) is not None:
+            ind_parts.append(f"{k}={ind[k]}")
+    if ind_parts:
+        lines.append("• 활성 지표: " + ", ".join(ind_parts))
+
+    if bot:
+        long_leg = bot.get("long_leg") or {}
+        short_leg = bot.get("short_leg") or {}
+        if (long_leg.get("layers") or 0) > 0 or (short_leg.get("layers") or 0) > 0:
+            lines.append(
+                f"• 봇 포지션: LONG {long_leg.get('layers', 0)}단(평단 {long_leg.get('avg_price', '-')}, TP {long_leg.get('tp_price', '-')}) | "
+                f"SHORT {short_leg.get('layers', 0)}단(평단 {short_leg.get('avg_price', '-')}, TP {short_leg.get('tp_price', '-')})"
+            )
+
+    if box_pct is not None:
+        try:
+            bp = float(box_pct)
+            if bp >= 75:
+                lines.append("• 전략 코멘트: 박스 상단(>=75%) 구간으로 신규 롱 추격 매수는 불리하며 저항 돌파 확인 또는 숏/익절 대응이 유리합니다.")
+            elif bp <= 25:
+                lines.append("• 전략 코멘트: 박스 하단(<=25%) 구간으로 지지 빗각 반등 확인 시 분할 롱 접근 및 숏 추격 자제 구간입니다.")
+            else:
+                lines.append("• 전략 코멘트: 박스 중단 중립 구간으로 추세선/모멘텀(RSI·슈퍼트렌드·스퀴즈) 방향 확인 후 진입을 권장합니다.")
+        except (TypeError, ValueError):
+            pass
+
+    lines.append(f"• 사용자 요청: \"{prompt}\"")
+    lines.append("※ 참고: 외부 LLM API 키(GEMINI_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY)가 설정되지 않아 로컬 정량 AI 엔진이 응답했습니다.")
+    return "\n".join(lines)
+
+
+def ask_chart_ai(prompt: str, context: dict[str, Any]) -> dict[str, Any]:
+    """Send user prompt + current chart snapshot to configured LLM or local fallback."""
+    sys_msg = (
+        "You are an expert quantitative trading assistant embedded in a TradingView-style Superchart. "
+        "Analyze the user's question together with the exact live chart state JSON provided. "
+        "Respond concisely in Korean with actionable levels, risk notes, and clear bullet points."
+    )
+    user_msg = (
+        f"[사용자 질문]\n{prompt}\n\n"
+        f"[현재 차트 실시간 값 (JSON)]\n{json.dumps(context, ensure_ascii=False, indent=2)}"
+    )
+
+    gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if gemini_key:
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={gemini_key}"
+            resp = httpx.post(
+                url,
+                json={
+                    "systemInstruction": {"parts": [{"text": sys_msg}]},
+                    "contents": [{"role": "user", "parts": [{"text": user_msg}]}],
+                    "generationConfig": {"temperature": 0.3, "maxOutputTokens": 900},
+                },
+                timeout=15.0,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+            return {"ok": True, "provider": "gemini-2.5-flash", "answer": text}
+        except Exception as exc:
+            logger.warning("Gemini chart AI failed, falling back: %s", exc)
+
+    openai_key = os.getenv("OPENAI_API_KEY", "").strip()
+    if openai_key:
+        try:
+            resp = httpx.post(
+                "https://api.openai.com/v1/chat/completions",
+                headers={"Authorization": f"Bearer {openai_key}"},
+                json={
+                    "model": "gpt-4o-mini",
+                    "messages": [
+                        {"role": "system", "content": sys_msg},
+                        {"role": "user", "content": user_msg},
+                    ],
+                    "temperature": 0.3,
+                    "max_tokens": 900,
+                },
+                timeout=15.0,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            text = data["choices"][0]["message"]["content"].strip()
+            return {"ok": True, "provider": "openai-gpt-4o-mini", "answer": text}
+        except Exception as exc:
+            logger.warning("OpenAI chart AI failed, falling back: %s", exc)
+
+    anthropic_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
+    if anthropic_key:
+        try:
+            resp = httpx.post(
+                "https://api.anthropic.com/v1/messages",
+                headers={
+                    "x-api-key": anthropic_key,
+                    "anthropic-version": "2023-06-01",
+                    "content-type": "application/json",
+                },
+                json={
+                    "model": "claude-3-5-haiku-latest",
+                    "max_tokens": 900,
+                    "system": sys_msg,
+                    "messages": [{"role": "user", "content": user_msg}],
+                },
+                timeout=15.0,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            text = data["content"][0]["text"].strip()
+            return {"ok": True, "provider": "claude-3-5-haiku", "answer": text}
+        except Exception as exc:
+            logger.warning("Anthropic chart AI failed, falling back: %s", exc)
+
+    return {
+        "ok": True,
+        "provider": "local-quant",
+        "answer": _build_local_quant_answer(prompt, context),
+    }
+
+
 def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
     class ChartHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
             return
+
+        def do_OPTIONS(self) -> None:
+            self.send_response(HTTPStatus.NO_CONTENT)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.end_headers()
+
+        def do_POST(self) -> None:
+            if self.path.startswith("/api/ai/ask"):
+                try:
+                    length = int(self.headers.get("Content-Length", "0") or 0)
+                    raw_body = self.rfile.read(length) if length > 0 else b"{}"
+                    body = json.loads(raw_body.decode("utf-8"))
+                    prompt = str(body.get("prompt") or "").strip() or "현재 차트 상태 종합 분석해줘"
+                    context = body.get("context") if isinstance(body.get("context"), dict) else {}
+                    result = ask_chart_ai(prompt, context)
+                    payload = json.dumps(result, ensure_ascii=False).encode("utf-8")
+                    self.send_response(HTTPStatus.OK)
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Access-Control-Allow-Origin", "*")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload)
+                except Exception as exc:
+                    err = json.dumps({"ok": False, "error": str(exc)}).encode("utf-8")
+                    self.send_response(HTTPStatus.BAD_REQUEST)
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Access-Control-Allow-Origin", "*")
+                    self.send_header("Content-Length", str(len(err)))
+                    self.end_headers()
+                    self.wfile.write(err)
+                return
+            self.send_error(HTTPStatus.NOT_FOUND, "Not found")
 
         def do_GET(self) -> None:
             if self.path.startswith("/api/state"):
