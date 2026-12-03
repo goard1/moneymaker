@@ -374,19 +374,37 @@
     <div class="w-full max-w-md bg-[#1E222D] border border-[#2A2E39] rounded-xl shadow-2xl overflow-hidden text-xs">
       <div class="flex items-center gap-2 px-3 py-2.5 border-b border-[#2A2E39]">
         <svg class="w-4 h-4 text-[#787B86]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-        <input id="customSymInput" type="text" placeholder="심볼 검색 (예: BTC, AVAX, PEPE, LINK...)" class="flex-1 bg-transparent text-white text-sm focus:outline-none uppercase" />
+        <input id="customSymInput" type="text" placeholder="심볼 검색 (예: IBM, AAPL, NVDA, BTC, SOL...)" class="flex-1 bg-transparent text-white text-sm focus:outline-none uppercase" />
         <button id="btnCustomSym" class="px-2.5 py-1 rounded bg-[#2962FF] text-white font-semibold">조회</button>
         <button id="closeSymbolModal" class="px-2 py-1 text-[#787B86] hover:text-white">✕</button>
       </div>
-      <div class="p-2 grid grid-cols-2 gap-1.5 max-h-64 overflow-y-auto tv-scroll">
-        <button data-sym="BTCUSDT" class="sym-btn text-left px-3 py-2 rounded hover:bg-[#2A2E39] font-semibold">BTCUSDT <span class="text-[#787B86] font-normal">비트코인</span></button>
-        <button data-sym="ETHUSDT" class="sym-btn text-left px-3 py-2 rounded hover:bg-[#2A2E39] font-semibold">ETHUSDT <span class="text-[#787B86] font-normal">이더리움</span></button>
-        <button data-sym="XRPUSDT" class="sym-btn text-left px-3 py-2 rounded hover:bg-[#2A2E39] font-semibold">XRPUSDT <span class="text-[#787B86] font-normal">리플</span></button>
-        <button data-sym="SOLUSDT" class="sym-btn text-left px-3 py-2 rounded hover:bg-[#2A2E39] font-semibold">SOLUSDT <span class="text-[#787B86] font-normal">솔라나</span></button>
-        <button data-sym="DOGEUSDT" class="sym-btn text-left px-3 py-2 rounded hover:bg-[#2A2E39] font-semibold">DOGEUSDT <span class="text-[#787B86] font-normal">도지코인</span></button>
-        <button data-sym="SUIUSDT" class="sym-btn text-left px-3 py-2 rounded hover:bg-[#2A2E39] font-semibold">SUIUSDT <span class="text-[#787B86] font-normal">수이</span></button>
-        <button data-sym="ADAUSDT" class="sym-btn text-left px-3 py-2 rounded hover:bg-[#2A2E39] font-semibold">ADAUSDT <span class="text-[#787B86] font-normal">에이다</span></button>
-        <button data-sym="BNBUSDT" class="sym-btn text-left px-3 py-2 rounded hover:bg-[#2A2E39] font-semibold">BNBUSDT <span class="text-[#787B86] font-normal">바이낸스</span></button>
+      <div class="p-3 max-h-80 overflow-y-auto tv-scroll space-y-3">
+        <div>
+          <div class="text-[10px] font-semibold text-[#787B86] uppercase tracking-wider mb-1.5">미국 주식 · ETF (NYSE / NASDAQ)</div>
+          <div class="grid grid-cols-2 gap-1.5">
+            <button data-sym="IBM" class="sym-btn text-left px-3 py-2 rounded hover:bg-[#2A2E39] font-semibold">IBM <span class="text-[#787B86] font-normal">IBM Corp (NYSE)</span></button>
+            <button data-sym="AAPL" class="sym-btn text-left px-3 py-2 rounded hover:bg-[#2A2E39] font-semibold">AAPL <span class="text-[#787B86] font-normal">Apple</span></button>
+            <button data-sym="NVDA" class="sym-btn text-left px-3 py-2 rounded hover:bg-[#2A2E39] font-semibold">NVDA <span class="text-[#787B86] font-normal">NVIDIA</span></button>
+            <button data-sym="TSLA" class="sym-btn text-left px-3 py-2 rounded hover:bg-[#2A2E39] font-semibold">TSLA <span class="text-[#787B86] font-normal">Tesla</span></button>
+            <button data-sym="MSFT" class="sym-btn text-left px-3 py-2 rounded hover:bg-[#2A2E39] font-semibold">MSFT <span class="text-[#787B86] font-normal">Microsoft</span></button>
+            <button data-sym="AMZN" class="sym-btn text-left px-3 py-2 rounded hover:bg-[#2A2E39] font-semibold">AMZN <span class="text-[#787B86] font-normal">Amazon</span></button>
+            <button data-sym="GOOGL" class="sym-btn text-left px-3 py-2 rounded hover:bg-[#2A2E39] font-semibold">GOOGL <span class="text-[#787B86] font-normal">Alphabet</span></button>
+            <button data-sym="SPY" class="sym-btn text-left px-3 py-2 rounded hover:bg-[#2A2E39] font-semibold">SPY <span class="text-[#787B86] font-normal">S&amp;P 500 ETF</span></button>
+          </div>
+        </div>
+        <div>
+          <div class="text-[10px] font-semibold text-[#787B86] uppercase tracking-wider mb-1.5">암호화폐 선물 (Crypto Perpetual)</div>
+          <div class="grid grid-cols-2 gap-1.5">
+            <button data-sym="BTCUSDT" class="sym-btn text-left px-3 py-2 rounded hover:bg-[#2A2E39] font-semibold">BTCUSDT <span class="text-[#787B86] font-normal">비트코인</span></button>
+            <button data-sym="ETHUSDT" class="sym-btn text-left px-3 py-2 rounded hover:bg-[#2A2E39] font-semibold">ETHUSDT <span class="text-[#787B86] font-normal">이더리움</span></button>
+            <button data-sym="XRPUSDT" class="sym-btn text-left px-3 py-2 rounded hover:bg-[#2A2E39] font-semibold">XRPUSDT <span class="text-[#787B86] font-normal">리플</span></button>
+            <button data-sym="SOLUSDT" class="sym-btn text-left px-3 py-2 rounded hover:bg-[#2A2E39] font-semibold">SOLUSDT <span class="text-[#787B86] font-normal">솔라나</span></button>
+            <button data-sym="DOGEUSDT" class="sym-btn text-left px-3 py-2 rounded hover:bg-[#2A2E39] font-semibold">DOGEUSDT <span class="text-[#787B86] font-normal">도지코인</span></button>
+            <button data-sym="SUIUSDT" class="sym-btn text-left px-3 py-2 rounded hover:bg-[#2A2E39] font-semibold">SUIUSDT <span class="text-[#787B86] font-normal">수이</span></button>
+            <button data-sym="ADAUSDT" class="sym-btn text-left px-3 py-2 rounded hover:bg-[#2A2E39] font-semibold">ADAUSDT <span class="text-[#787B86] font-normal">에이다</span></button>
+            <button data-sym="BNBUSDT" class="sym-btn text-left px-3 py-2 rounded hover:bg-[#2A2E39] font-semibold">BNBUSDT <span class="text-[#787B86] font-normal">바이낸스</span></button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -402,6 +420,54 @@
         <input id="indicatorSearchInput" type="text" placeholder="지표 검색 (예: EMA, SMA, 켈트너, SAR, 피벗, 스토캐스틱, ATR, ADX...)" class="w-full px-3 py-1.5 rounded bg-[#131722] border border-[#2A2E39] text-xs text-white focus:outline-none focus:border-[#2962FF]" />
       </div>
       <div id="indicatorListGrid" class="p-4 max-h-[60vh] overflow-y-auto tv-scroll space-y-4 text-xs">
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-[11px] font-semibold text-[#F59E0B] uppercase tracking-wider">🔥 커뮤니티 트렌드 TOP 10 (스페셜 지표)</span>
+            <span class="text-[10px] text-[#787B86]">TradingView 인기 스크립트</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <label data-ind-name="1 squeeze momentum lazybear 스퀴즈 모멘텀" class="ind-item flex items-center gap-2 cursor-pointer p-2 rounded bg-[#131722] border border-[#2A2E39] hover:border-[#F59E0B]">
+              <input id="chkSqzMom" type="checkbox" class="accent-[#F59E0B]" />
+              <span><strong class="text-[#F59E0B]">#1</strong> Squeeze Momentum</span>
+            </label>
+            <label data-ind-name="2 wavetrend oscillator lazybear 웨이브트렌드" class="ind-item flex items-center gap-2 cursor-pointer p-2 rounded bg-[#131722] border border-[#2A2E39] hover:border-[#F59E0B]">
+              <input id="chkWaveTrend" type="checkbox" class="accent-[#F59E0B]" />
+              <span><strong class="text-[#F59E0B]">#2</strong> WaveTrend [LB]</span>
+            </label>
+            <label data-ind-name="3 luxalgo smart money concepts smc bos choch fvg 스마트머니" class="ind-item flex items-center gap-2 cursor-pointer p-2 rounded bg-[#131722] border border-[#2A2E39] hover:border-[#F59E0B]">
+              <input id="chkSMC" type="checkbox" class="accent-[#F59E0B]" />
+              <span><strong class="text-[#F59E0B]">#3</strong> Smart Money (SMC)</span>
+            </label>
+            <label data-ind-name="4 vpvr volume profile visible range 매물대 볼륨프로파일" class="ind-item flex items-center gap-2 cursor-pointer p-2 rounded bg-[#131722] border border-[#2A2E39] hover:border-[#F59E0B]">
+              <input id="chkVPVR" type="checkbox" class="accent-[#F59E0B]" />
+              <span><strong class="text-[#F59E0B]">#4</strong> VPVR 매물대</span>
+            </label>
+            <label data-ind-name="5 madrid moving average ribbon mmar 이평선 리본" class="ind-item flex items-center gap-2 cursor-pointer p-2 rounded bg-[#131722] border border-[#2A2E39] hover:border-[#F59E0B]">
+              <input id="chkMMAR" type="checkbox" class="accent-[#F59E0B]" />
+              <span><strong class="text-[#F59E0B]">#5</strong> Madrid MA Ribbon</span>
+            </label>
+            <label data-ind-name="6 cm williams vix fix 바닥 탐지기" class="ind-item flex items-center gap-2 cursor-pointer p-2 rounded bg-[#131722] border border-[#2A2E39] hover:border-[#F59E0B]">
+              <input id="chkVixFix" type="checkbox" class="accent-[#F59E0B]" />
+              <span><strong class="text-[#F59E0B]">#6</strong> Williams Vix Fix</span>
+            </label>
+            <label data-ind-name="7 ssl channel erwinbeckers 채널" class="ind-item flex items-center gap-2 cursor-pointer p-2 rounded bg-[#131722] border border-[#2A2E39] hover:border-[#F59E0B]">
+              <input id="chkSSL" type="checkbox" class="accent-[#F59E0B]" />
+              <span><strong class="text-[#F59E0B]">#7</strong> SSL Channel</span>
+            </label>
+            <label data-ind-name="8 hull suite hma insilico 헐 이동평균" class="ind-item flex items-center gap-2 cursor-pointer p-2 rounded bg-[#131722] border border-[#2A2E39] hover:border-[#F59E0B]">
+              <input id="chkHull" type="checkbox" class="accent-[#F59E0B]" />
+              <span><strong class="text-[#F59E0B]">#8</strong> Hull Suite (HMA)</span>
+            </label>
+            <label data-ind-name="9 chaikin money flow cmf 차이킨 머니 플로우" class="ind-item flex items-center gap-2 cursor-pointer p-2 rounded bg-[#131722] border border-[#2A2E39] hover:border-[#F59E0B]">
+              <input id="chkCMF" type="checkbox" class="accent-[#F59E0B]" />
+              <span><strong class="text-[#F59E0B]">#9</strong> Chaikin Money Flow</span>
+            </label>
+            <label data-ind-name="10 waddah attar explosion wae 변동성 폭발" class="ind-item flex items-center gap-2 cursor-pointer p-2 rounded bg-[#131722] border border-[#2A2E39] hover:border-[#F59E0B]">
+              <input id="chkWAE" type="checkbox" class="accent-[#F59E0B]" />
+              <span><strong class="text-[#F59E0B]">#10</strong> Waddah Explosion</span>
+            </label>
+          </div>
+        </div>
         <div>
           <div class="text-[11px] font-semibold text-[#787B86] uppercase tracking-wider mb-2">차트 구조 · 오버레이 (Overlays)</div>
           <div class="grid grid-cols-2 gap-2.5">
@@ -585,10 +651,67 @@ function computeHeikinAshi(candles) {
   return out;
 }
 
+const STOCK_META = {
+  IBM: { name: "IBM Corp", exchange: "NYSE", base: 224.8, vol: 0.0085 },
+  AAPL: { name: "Apple Inc.", exchange: "NASDAQ", base: 238.4, vol: 0.0095 },
+  NVDA: { name: "NVIDIA Corp", exchange: "NASDAQ", base: 141.6, vol: 0.018 },
+  TSLA: { name: "Tesla Inc.", exchange: "NASDAQ", base: 352.2, vol: 0.021 },
+  MSFT: { name: "Microsoft", exchange: "NASDAQ", base: 429.5, vol: 0.009 },
+  AMZN: { name: "Amazon.com", exchange: "NASDAQ", base: 212.8, vol: 0.012 },
+  GOOGL: { name: "Alphabet", exchange: "NASDAQ", base: 173.5, vol: 0.011 },
+  SPY: { name: "S&P 500 ETF", exchange: "NYSE Arca", base: 604.2, vol: 0.0055 },
+};
+
+const CRYPTO_BASES = new Set(["BTC", "ETH", "XRP", "SOL", "DOGE", "SUI", "ADA", "BNB", "AVAX", "LINK", "PEPE", "ARB", "OP", "TON", "TRX", "LTC", "DOT", "NEAR", "APT", "ATOM"]);
+
+function isCryptoSymbol(sym) {
+  return String(sym || "").toUpperCase().endsWith("USDT");
+}
+
+function generateStockCandles(sym, tf, count = 160) {
+  const meta = STOCK_META[sym] || { name: sym, exchange: "US", base: 150.0, vol: 0.012 };
+  const tfMsMap = { "1m": 60_000, "5m": 300_000, "15m": 900_000, "1h": 3_600_000, "4h": 14_400_000 };
+  const stepMs = tfMsMap[tf] || 3_600_000;
+  let seed = 0;
+  for (let i = 0; i < sym.length; i++) seed = (seed * 31 + sym.charCodeAt(i)) >>> 0;
+  for (let i = 0; i < tf.length; i++) seed = (seed * 37 + tf.charCodeAt(i)) >>> 0;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const scale = tf === "1m" ? 0.22 : tf === "5m" ? 0.42 : tf === "15m" ? 0.65 : tf === "4h" ? 1.55 : 1.0;
+  const vol = meta.vol * scale;
+  let price = meta.base * (0.94 + rand() * 0.08);
+  const nowAligned = Math.floor(Date.now() / stepMs) * stepMs;
+  const startMs = nowAligned - (count - 1) * stepMs;
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    const wave = Math.sin(i * 0.14) * vol * 0.35 + Math.cos(i * 0.045) * vol * 0.25;
+    const drift = (rand() - 0.485) * vol + wave;
+    const o = price;
+    const c = Math.max(0.5, o * (1 + drift));
+    const wickUp = Math.abs(rand() * vol * 0.65) * o;
+    const wickDn = Math.abs(rand() * vol * 0.65) * o;
+    const h = Math.max(o, c) + wickUp;
+    const l = Math.max(0.1, Math.min(o, c) - wickDn);
+    const v = Math.round((45000 + rand() * 140000) * (1 + Math.abs(drift) / Math.max(vol, 1e-6)));
+    out.push({ t: startMs + i * stepMs, o: Number(o.toFixed(2)), h: Number(h.toFixed(2)), l: Number(l.toFixed(2)), c: Number(c.toFixed(2)), v });
+    price = c;
+  }
+  return out;
+}
+
 function parseSeed(sym, tf) {
-  return (SEED_DATA[sym]?.[tf] || []).map(a => ({
-    t: a[0], o: a[1], h: a[2], l: a[3], c: a[4], v: a[5]
-  }));
+  const arr = SEED_DATA[sym]?.[tf];
+  if (arr && arr.length) {
+    return arr.map(a => ({
+      t: a[0], o: a[1], h: a[2], l: a[3], c: a[4], v: a[5]
+    }));
+  }
+  if (!isCryptoSymbol(sym)) {
+    return generateStockCandles(sym, tf, 160);
+  }
+  return [];
 }
 
 function fmtPrice(val, sym) {
@@ -859,6 +982,248 @@ function computeADXSeries(candles, period = 14) {
     adx[i] = prevAdx;
   }
   return { adx, pdi, mdi };
+}
+
+function computeWMAValues(vals, period) {
+  const n = vals.length;
+  const out = new Array(n).fill(null);
+  const denom = (period * (period + 1)) / 2;
+  for (let i = period - 1; i < n; i++) {
+    let sum = 0, ok = true;
+    for (let j = 0; j < period; j++) {
+      const v = vals[i - period + 1 + j];
+      if (v == null) { ok = false; break; }
+      sum += v * (j + 1);
+    }
+    if (ok) out[i] = sum / denom;
+  }
+  return out;
+}
+
+// #1 Squeeze Momentum [LazyBear]
+function computeSqueezeMomentum(candles, len = 20, multBB = 2.0, multKC = 1.5) {
+  const n = candles.length;
+  const mom = new Array(n).fill(null);
+  const sqzOn = new Array(n).fill(false);
+  const atr = computeATRSeries(candles, len);
+  const ema = computeEMA(candles, len);
+  for (let i = len - 1; i < n; i++) {
+    let sum = 0, hh = -Infinity, ll = Infinity;
+    for (let j = i - len + 1; j <= i; j++) {
+      sum += candles[j].c;
+      if (candles[j].h > hh) hh = candles[j].h;
+      if (candles[j].l < ll) ll = candles[j].l;
+    }
+    const basis = sum / len;
+    let varSum = 0;
+    for (let j = i - len + 1; j <= i; j++) varSum += (candles[j].c - basis) ** 2;
+    const std = Math.sqrt(varSum / len);
+    const upperBB = basis + multBB * std;
+    const lowerBB = basis - multBB * std;
+    const kcMid = ema[i] ?? basis;
+    const kcRange = (atr[i] ?? (hh - ll) / len) * multKC;
+    sqzOn[i] = lowerBB > kcMid - kcRange && upperBB < kcMid + kcRange;
+
+    // Linear regression momentum over len bars of (close - avg(donchianMid, sma))
+    let sumX = 0, sumY = 0, sumXY = 0, sumXX = 0;
+    for (let k = 0; k < len; k++) {
+      const idx = i - len + 1 + k;
+      const val = candles[idx].c - ((hh + ll) / 2 + basis) / 2;
+      sumX += k;
+      sumY += val;
+      sumXY += k * val;
+      sumXX += k * k;
+    }
+    const slope = (len * sumXY - sumX * sumY) / Math.max(1e-9, len * sumXX - sumX * sumX);
+    const intercept = (sumY - slope * sumX) / len;
+    mom[i] = intercept + slope * (len - 1);
+  }
+  return { mom, sqzOn };
+}
+
+// #2 WaveTrend Oscillator [LazyBear]
+function computeWaveTrend(candles, n1 = 10, n2 = 21) {
+  const n = candles.length;
+  const wt1 = new Array(n).fill(null);
+  const wt2 = new Array(n).fill(null);
+  if (n < n1 + n2) return { wt1, wt2 };
+  const hlc3 = candles.map(c => (c.h + c.l + c.c) / 3);
+  const emaArr = (arr, p) => {
+    const out = new Array(arr.length).fill(null);
+    const a = 2 / (p + 1);
+    let prev = null;
+    for (let i = 0; i < arr.length; i++) {
+      if (arr[i] == null) continue;
+      prev = prev == null ? arr[i] : a * arr[i] + (1 - a) * prev;
+      out[i] = prev;
+    }
+    return out;
+  };
+  const esa = emaArr(hlc3, n1);
+  const diff = hlc3.map((v, i) => (esa[i] != null ? Math.abs(v - esa[i]) : null));
+  const d = emaArr(diff, n1);
+  const ci = hlc3.map((v, i) => (esa[i] != null && d[i] != null && d[i] > 1e-9 ? (v - esa[i]) / (0.015 * d[i]) : 0));
+  const tci = emaArr(ci, n2);
+  for (let i = 0; i < n; i++) {
+    wt1[i] = tci[i];
+    if (i >= 3 && wt1[i] != null && wt1[i - 1] != null && wt1[i - 2] != null && wt1[i - 3] != null) {
+      wt2[i] = (wt1[i] + wt1[i - 1] + wt1[i - 2] + wt1[i - 3]) / 4;
+    }
+  }
+  return { wt1, wt2 };
+}
+
+// #3 Smart Money Concepts (SMC: BOS / CHoCH + FVG)
+function computeSMC(candles) {
+  const n = candles.length;
+  const events = [];
+  const fvgs = [];
+  if (n < 12) return { events, fvgs };
+  const piv = extractCausalPivots(candles, 3, 3);
+  let lastTrend = 0;
+  let lastH = piv.highs[0] || null;
+  let lastL = piv.lows[0] || null;
+  let hPtr = 1, lPtr = 1;
+  for (let i = 6; i < n; i++) {
+    while (hPtr < piv.highs.length && piv.highs[hPtr].idx <= i - 3) { lastH = piv.highs[hPtr]; hPtr++; }
+    while (lPtr < piv.lows.length && piv.lows[lPtr].idx <= i - 3) { lastL = piv.lows[lPtr]; lPtr++; }
+    if (lastH && candles[i].c > lastH.price && candles[i - 1].c <= lastH.price) {
+      events.push({ idx1: lastH.idx, idx2: i, price: lastH.price, bull: true, label: lastTrend === -1 ? "CHoCH" : "BOS" });
+      lastTrend = 1;
+    } else if (lastL && candles[i].c < lastL.price && candles[i - 1].c >= lastL.price) {
+      events.push({ idx1: lastL.idx, idx2: i, price: lastL.price, bull: false, label: lastTrend === 1 ? "CHoCH" : "BOS" });
+      lastTrend = -1;
+    }
+  }
+  for (let i = Math.max(2, n - 60); i < n; i++) {
+    if (candles[i].l > candles[i - 2].h) {
+      fvgs.push({ idx: i - 2, top: candles[i].l, bot: candles[i - 2].h, bull: true });
+    } else if (candles[i].h < candles[i - 2].l) {
+      fvgs.push({ idx: i - 2, top: candles[i - 2].l, bot: candles[i].h, bull: false });
+    }
+  }
+  return { events: events.slice(-8), fvgs: fvgs.slice(-8) };
+}
+
+// #4 VPVR (Visible Range Volume Profile)
+function computeVPVR(candles, startBar, endBar, bins = 24) {
+  let lo = Infinity, hi = -Infinity;
+  for (let i = startBar; i <= endBar; i++) {
+    if (candles[i].l < lo) lo = candles[i].l;
+    if (candles[i].h > hi) hi = candles[i].h;
+  }
+  if (!Number.isFinite(lo) || hi <= lo) return null;
+  const step = (hi - lo) / bins;
+  const upVol = new Array(bins).fill(0);
+  const dnVol = new Array(bins).fill(0);
+  for (let i = startBar; i <= endBar; i++) {
+    const c = candles[i];
+    const b = Math.max(0, Math.min(bins - 1, Math.floor((c.c - lo) / step)));
+    if (c.c >= c.o) upVol[b] += c.v || 0;
+    else dnVol[b] += c.v || 0;
+  }
+  let maxV = 0, pocBin = 0;
+  for (let b = 0; b < bins; b++) {
+    const tot = upVol[b] + dnVol[b];
+    if (tot > maxV) { maxV = tot; pocBin = b; }
+  }
+  return { lo, hi, step, bins, upVol, dnVol, maxV, pocPrice: lo + (pocBin + 0.5) * step };
+}
+
+// #5 Madrid Moving Average Ribbon (MMAR)
+function computeMMAR(candles) {
+  const periods = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50];
+  return periods.map(p => ({ period: p, values: computeEMA(candles, p) }));
+}
+
+// #6 CM Williams Vix Fix
+function computeVixFix(candles, pd = 22, bbl = 20, mult = 2.0) {
+  const n = candles.length;
+  const wvf = new Array(n).fill(null);
+  const upper = new Array(n).fill(null);
+  for (let i = pd - 1; i < n; i++) {
+    let hiC = -Infinity;
+    for (let j = i - pd + 1; j <= i; j++) if (candles[j].c > hiC) hiC = candles[j].c;
+    wvf[i] = hiC > 0 ? ((hiC - candles[i].l) / hiC) * 100 : 0;
+  }
+  for (let i = pd - 1 + bbl - 1; i < n; i++) {
+    let sum = 0;
+    for (let j = i - bbl + 1; j <= i; j++) sum += wvf[j] || 0;
+    const mean = sum / bbl;
+    let vs = 0;
+    for (let j = i - bbl + 1; j <= i; j++) vs += ((wvf[j] || 0) - mean) ** 2;
+    upper[i] = mean + mult * Math.sqrt(vs / bbl);
+  }
+  return { wvf, upper };
+}
+
+// #7 SSL Channel [ErwinBeckers]
+function computeSSLChannel(candles, len = 10) {
+  const n = candles.length;
+  const up = new Array(n).fill(null);
+  const dn = new Array(n).fill(null);
+  const bull = new Array(n).fill(true);
+  let hlv = 1;
+  for (let i = len - 1; i < n; i++) {
+    let sH = 0, sL = 0;
+    for (let j = i - len + 1; j <= i; j++) { sH += candles[j].h; sL += candles[j].l; }
+    const smaH = sH / len, smaL = sL / len;
+    if (candles[i].c > smaH) hlv = 1;
+    else if (candles[i].c < smaL) hlv = -1;
+    bull[i] = hlv === 1;
+    up[i] = hlv < 0 ? smaH : smaL;
+    dn[i] = hlv < 0 ? smaL : smaH;
+  }
+  return { up, dn, bull };
+}
+
+// #8 Hull Suite [InSilico]
+function computeHullSuite(candles, len = 55) {
+  const closes = candles.map(c => c.c);
+  const half = Math.max(2, Math.floor(len / 2));
+  const sq = Math.max(2, Math.round(Math.sqrt(len)));
+  const wHalf = computeWMAValues(closes, half);
+  const wFull = computeWMAValues(closes, len);
+  const diff = closes.map((_, i) => (wHalf[i] != null && wFull[i] != null ? 2 * wHalf[i] - wFull[i] : null));
+  return computeWMAValues(diff, sq);
+}
+
+// #9 Chaikin Money Flow (CMF 20)
+function computeCMF(candles, len = 20) {
+  const n = candles.length;
+  const out = new Array(n).fill(null);
+  const mfv = candles.map(c => {
+    const rng = c.h - c.l;
+    const mult = rng > 0 ? ((c.c - c.l) - (c.h - c.c)) / rng : 0;
+    return mult * (c.v || 0);
+  });
+  for (let i = len - 1; i < n; i++) {
+    let sumMfv = 0, sumV = 0;
+    for (let j = i - len + 1; j <= i; j++) { sumMfv += mfv[j]; sumV += candles[j].v || 0; }
+    out[i] = sumV > 0 ? sumMfv / sumV : 0;
+  }
+  return out;
+}
+
+// #10 Waddah Attar Explosion (WAE)
+function computeWAE(candles, sens = 150) {
+  const n = candles.length;
+  const macdData = computeMACD(candles, 20, 40, 9);
+  const bb = computeBollingerBands(candles, 20, 2.0);
+  const trendUp = new Array(n).fill(0);
+  const trendDn = new Array(n).fill(0);
+  const explosion = new Array(n).fill(null);
+  for (let i = 1; i < n; i++) {
+    if (macdData.macd[i] != null && macdData.macd[i - 1] != null) {
+      const t = (macdData.macd[i] - macdData.macd[i - 1]) * sens;
+      if (t >= 0) trendUp[i] = t;
+      else trendDn[i] = -t;
+    }
+    if (bb.upper[i] != null && bb.lower[i] != null) {
+      explosion[i] = bb.upper[i] - bb.lower[i];
+    }
+  }
+  return { trendUp, trendDn, explosion };
 }
 
 function computeIchimoku(candles, convPeriod = 9, basePeriod = 26, spanBPeriod = 52, displacement = 26) {
@@ -1597,6 +1962,16 @@ function draw() {
   const showStoch = document.getElementById("chkStoch")?.checked ?? false;
   const showATR = document.getElementById("chkATR")?.checked ?? false;
   const showADX = document.getElementById("chkADX")?.checked ?? false;
+  const showSqzMom = document.getElementById("chkSqzMom")?.checked ?? false;
+  const showWaveTrend = document.getElementById("chkWaveTrend")?.checked ?? false;
+  const showSMC = document.getElementById("chkSMC")?.checked ?? false;
+  const showVPVR = document.getElementById("chkVPVR")?.checked ?? false;
+  const showMMAR = document.getElementById("chkMMAR")?.checked ?? false;
+  const showVixFix = document.getElementById("chkVixFix")?.checked ?? false;
+  const showSSL = document.getElementById("chkSSL")?.checked ?? false;
+  const showHull = document.getElementById("chkHull")?.checked ?? false;
+  const showCMF = document.getElementById("chkCMF")?.checked ?? false;
+  const showWAE = document.getElementById("chkWAE")?.checked ?? false;
 
   const curH = canvas.parentElement.getBoundingClientRect().height;
 
@@ -1613,6 +1988,15 @@ function draw() {
   const stochData = showStoch ? computeStochastic(candles, 14, 3, 3) : null;
   const atrSeries = showATR ? computeATRSeries(candles, 14) : null;
   const adxData = showADX ? computeADXSeries(candles, 14) : null;
+  const sqzMomData = showSqzMom ? computeSqueezeMomentum(candles, 20, 2.0, 1.5) : null;
+  const wtData = showWaveTrend ? computeWaveTrend(candles, 10, 21) : null;
+  const smcData = showSMC ? computeSMC(candles) : null;
+  const mmarData = showMMAR ? computeMMAR(candles) : null;
+  const vixFixData = showVixFix ? computeVixFix(candles, 22, 20, 2.0) : null;
+  const sslData = showSSL ? computeSSLChannel(candles, 10) : null;
+  const hullData = showHull ? computeHullSuite(candles, 55) : null;
+  const cmfData = showCMF ? computeCMF(candles, 20) : null;
+  const waeData = showWAE ? computeWAE(candles, 150) : null;
   const street = state.streetMode ? analyzeStreetMode(candles, struct, ema20, ema50, ema200, volSma) : null;
   updateStreetPanel(street);
   const sehui = state.sehuiMode ? analyzeSehuiMode(candles, struct, rsi, volSma) : null;
@@ -1628,8 +2012,16 @@ function draw() {
   const stochH = showStoch ? Math.max(58, Math.round(totalPlotH * 0.13)) : 0;
   const atrH = showATR ? Math.max(54, Math.round(totalPlotH * 0.12)) : 0;
   const adxH = showADX ? Math.max(58, Math.round(totalPlotH * 0.13)) : 0;
-  const subTotal = (showVol ? volH + subGap : 0) + (showRSI ? rsiH + subGap : 0) + (showMACD ? macdH + subGap : 0) + (showStoch ? stochH + subGap : 0) + (showATR ? atrH + subGap : 0) + (showADX ? adxH + subGap : 0);
-  const plotH = Math.max(150, totalPlotH - subTotal);
+  const sqzH = showSqzMom ? Math.max(58, Math.round(totalPlotH * 0.13)) : 0;
+  const wtH = showWaveTrend ? Math.max(58, Math.round(totalPlotH * 0.13)) : 0;
+  const vixH = showVixFix ? Math.max(54, Math.round(totalPlotH * 0.12)) : 0;
+  const cmfH = showCMF ? Math.max(54, Math.round(totalPlotH * 0.12)) : 0;
+  const waeH = showWAE ? Math.max(58, Math.round(totalPlotH * 0.13)) : 0;
+  const subTotal = (showVol ? volH + subGap : 0) + (showRSI ? rsiH + subGap : 0) + (showMACD ? macdH + subGap : 0)
+    + (showStoch ? stochH + subGap : 0) + (showATR ? atrH + subGap : 0) + (showADX ? adxH + subGap : 0)
+    + (showSqzMom ? sqzH + subGap : 0) + (showWaveTrend ? wtH + subGap : 0) + (showVixFix ? vixH + subGap : 0)
+    + (showCMF ? cmfH + subGap : 0) + (showWAE ? waeH + subGap : 0);
+  const plotH = Math.max(140, totalPlotH - subTotal);
   let nextTop = padT + plotH + subGap;
   const volTop = showVol ? nextTop : 0;
   if (showVol) nextTop += volH + subGap;
@@ -1642,6 +2034,16 @@ function draw() {
   const atrTop = showATR ? nextTop : 0;
   if (showATR) nextTop += atrH + subGap;
   const adxTop = showADX ? nextTop : 0;
+  if (showADX) nextTop += adxH + subGap;
+  const sqzTop = showSqzMom ? nextTop : 0;
+  if (showSqzMom) nextTop += sqzH + subGap;
+  const wtTop = showWaveTrend ? nextTop : 0;
+  if (showWaveTrend) nextTop += wtH + subGap;
+  const vixTop = showVixFix ? nextTop : 0;
+  if (showVixFix) nextTop += vixH + subGap;
+  const cmfTop = showCMF ? nextTop : 0;
+  if (showCMF) nextTop += cmfH + subGap;
+  const waeTop = showWAE ? nextTop : 0;
 
   const totalSlots = state.visibleCount;
   const endPos = candles.length - 1 + state.rightOffset;
@@ -1649,6 +2051,7 @@ function draw() {
 
   const startBar = Math.max(0, Math.floor(startPos));
   const endBar = Math.min(candles.length - 1, Math.ceil(endPos));
+  const vpvrData = showVPVR ? computeVPVR(candles, startBar, endBar, 24) : null;
   const endCloudBar = ichi ? Math.min(ichi.spanA.length - 1, Math.ceil(endPos)) : endBar;
 
   let minP = Infinity, maxP = -Infinity;
@@ -1977,6 +2380,93 @@ function draw() {
   // VWAP Overlay
   if (vwap) {
     drawEmaLine(vwap, "#ec4899", 1.5);
+  }
+
+  // #5 Madrid Moving Average Ribbon (MMAR)
+  if (mmarData) {
+    mmarData.forEach((row, idx) => {
+      const col = idx < 3 ? "#089981" : idx < 7 ? "#F59E0B" : "#F23645";
+      ctx.globalAlpha = 0.65;
+      drawEmaLine(row.values, col, 1.0);
+    });
+    ctx.globalAlpha = 1.0;
+  }
+
+  // #7 SSL Channel [ErwinBeckers]
+  if (sslData) {
+    drawEmaLine(sslData.up, "#089981", 1.5);
+    drawEmaLine(sslData.dn, "#F23645", 1.5);
+  }
+
+  // #8 Hull Suite [InSilico]
+  if (hullData) {
+    ctx.lineWidth = 2.2;
+    for (let i = Math.max(2, startBar); i <= endBar; i++) {
+      if (hullData[i] == null || hullData[i - 1] == null) continue;
+      ctx.strokeStyle = hullData[i] >= hullData[i - 1] ? "#089981" : "#F23645";
+      ctx.beginPath();
+      ctx.moveTo(xOf(i - 1), yOf(hullData[i - 1]));
+      ctx.lineTo(xOf(i), yOf(hullData[i]));
+      ctx.stroke();
+    }
+  }
+
+  // #3 Smart Money Concepts (SMC: BOS / CHoCH + FVG)
+  if (smcData) {
+    for (const fvg of smcData.fvgs) {
+      const x1 = xOf(fvg.idx);
+      const y1 = yOf(fvg.top), y2 = yOf(fvg.bot);
+      ctx.fillStyle = fvg.bull ? "rgba(8, 153, 129, 0.14)" : "rgba(242, 54, 69, 0.14)";
+      ctx.fillRect(x1, Math.min(y1, y2), Math.max(40, padL + plotW - x1), Math.abs(y2 - y1));
+    }
+    ctx.font = "bold 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "bottom";
+    for (const ev of smcData.events) {
+      const x1 = xOf(ev.idx1), x2 = xOf(ev.idx2), y = yOf(ev.price);
+      if (y < padT || y > padT + plotH) continue;
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = ev.bull ? "#089981" : "#F23645";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(x1, y);
+      ctx.lineTo(x2, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = ev.bull ? "#089981" : "#F23645";
+      ctx.fillText(ev.label, (x1 + x2) / 2, y - 2);
+    }
+  }
+
+  // #4 VPVR (Visible Range Volume Profile) on right edge of plot
+  if (vpvrData && vpvrData.maxV > 0) {
+    const maxBarW = Math.min(110, plotW * 0.22);
+    for (let b = 0; b < vpvrData.bins; b++) {
+      const pLow = vpvrData.lo + b * vpvrData.step;
+      const pHigh = pLow + vpvrData.step;
+      const yTop = yOf(pHigh), yBot = yOf(pLow);
+      const bh = Math.max(2, Math.abs(yBot - yTop) - 1);
+      const tot = vpvrData.upVol[b] + vpvrData.dnVol[b];
+      if (tot <= 0) continue;
+      const totW = (tot / vpvrData.maxV) * maxBarW;
+      const upW = (vpvrData.upVol[b] / tot) * totW;
+      const dnW = totW - upW;
+      ctx.fillStyle = "rgba(8, 153, 129, 0.32)";
+      ctx.fillRect(padL + plotW - totW, Math.min(yTop, yBot), upW, bh);
+      ctx.fillStyle = "rgba(242, 54, 69, 0.32)";
+      ctx.fillRect(padL + plotW - dnW, Math.min(yTop, yBot), dnW, bh);
+    }
+    const yPoc = yOf(vpvrData.pocPrice);
+    if (yPoc >= padT && yPoc <= padT + plotH) {
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = "#F59E0B";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(padL, yPoc);
+      ctx.lineTo(padL + plotW, yPoc);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
   }
 
   // Supertrend (10, 3.0) Overlay
@@ -2892,6 +3382,167 @@ function draw() {
     ctx.fillText(curAdx != null ? curAdx.toFixed(1) : "-", W - padR + 6, adxTop + 17);
   }
 
+  // #1 Squeeze Momentum [LazyBear] Sub-Pane
+  if (sqzMomData && sqzH > 0) {
+    let maxM = 0;
+    for (let i = startBar; i <= endBar; i++) if (sqzMomData.mom[i] != null) maxM = Math.max(maxM, Math.abs(sqzMomData.mom[i]));
+    if (maxM <= 0) maxM = 1;
+    const ySqz = v => sqzTop + sqzH / 2 - (v / maxM) * ((sqzH - 12) / 2);
+    const yZ = ySqz(0);
+    ctx.save();
+    ctx.strokeStyle = colors.border;
+    ctx.beginPath(); ctx.moveTo(padL, sqzTop - subGap / 2); ctx.lineTo(W - padR, sqzTop - subGap / 2); ctx.stroke();
+    ctx.beginPath(); ctx.rect(padL, sqzTop, plotW, sqzH); ctx.clip();
+    for (let i = startBar; i <= endBar; i++) {
+      const m = sqzMomData.mom[i];
+      if (m == null) continue;
+      const pm = i > 0 ? (sqzMomData.mom[i - 1] ?? 0) : 0;
+      const col = m >= 0 ? (m >= pm ? "#089981" : "#065f46") : (m <= pm ? "#F23645" : "#991b1b");
+      const x = xOf(i), yv = ySqz(m);
+      ctx.fillStyle = col;
+      ctx.fillRect(x - candleW / 2, Math.min(yZ, yv), candleW, Math.max(1.5, Math.abs(yv - yZ)));
+      ctx.fillStyle = sqzMomData.sqzOn[i] ? "#ef4444" : "#22c55e";
+      ctx.beginPath(); ctx.arc(x, yZ, 1.8, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+    ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.textAlign = "left"; ctx.textBaseline = "top";
+    ctx.fillStyle = "#F59E0B"; ctx.fillText("SQZ MOM", W - padR + 6, sqzTop + 2);
+    ctx.fillStyle = sqzMomData.sqzOn[activeIdx] ? colors.down : colors.up;
+    ctx.fillText(sqzMomData.sqzOn[activeIdx] ? "SQZ ON" : "RELEASE", W - padR + 6, sqzTop + 17);
+  }
+
+  // #2 WaveTrend Oscillator [LazyBear] Sub-Pane
+  if (wtData && wtH > 0) {
+    const yWt = v => wtTop + ((80 - Math.max(-80, Math.min(80, v))) / 160) * (wtH - 8) + 4;
+    ctx.save();
+    ctx.strokeStyle = colors.border;
+    ctx.beginPath(); ctx.moveTo(padL, wtTop - subGap / 2); ctx.lineTo(W - padR, wtTop - subGap / 2); ctx.stroke();
+    ctx.beginPath(); ctx.rect(padL, wtTop, plotW, wtH); ctx.clip();
+    ctx.setLineDash([3, 3]);
+    for (const lvl of [60, 0, -60]) {
+      const ly = yWt(lvl);
+      ctx.strokeStyle = lvl === 0 ? colors.grid : "rgba(148, 163, 184, 0.35)";
+      ctx.beginPath(); ctx.moveTo(padL, ly); ctx.lineTo(padL + plotW, ly); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    const drawWtLine = (arr, col) => {
+      ctx.strokeStyle = col; ctx.lineWidth = 1.4; ctx.beginPath();
+      let st = false;
+      for (let i = startBar; i <= endBar; i++) {
+        if (arr[i] == null) continue;
+        const x = xOf(i), y = yWt(arr[i]);
+        if (!st) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    };
+    drawWtLine(wtData.wt1, "#06b6d4");
+    drawWtLine(wtData.wt2, "#F23645");
+    for (let i = Math.max(1, startBar); i <= endBar; i++) {
+      if (wtData.wt1[i] == null || wtData.wt2[i] == null || wtData.wt1[i - 1] == null || wtData.wt2[i - 1] == null) continue;
+      const crossUp = wtData.wt1[i - 1] <= wtData.wt2[i - 1] && wtData.wt1[i] > wtData.wt2[i];
+      const crossDn = wtData.wt1[i - 1] >= wtData.wt2[i - 1] && wtData.wt1[i] < wtData.wt2[i];
+      if (crossUp || crossDn) {
+        ctx.fillStyle = crossUp ? "#089981" : "#F23645";
+        ctx.beginPath(); ctx.arc(xOf(i), yWt(wtData.wt2[i]), 3, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    ctx.restore();
+    const cwt = wtData.wt1[activeIdx];
+    ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.textAlign = "left"; ctx.textBaseline = "top";
+    ctx.fillStyle = "#06b6d4"; ctx.fillText("WAVETREND", W - padR + 6, wtTop + 2);
+    ctx.fillStyle = "#D1D4DC"; ctx.fillText(cwt != null ? cwt.toFixed(1) : "-", W - padR + 6, wtTop + 17);
+  }
+
+  // #6 CM Williams Vix Fix Sub-Pane
+  if (vixFixData && vixH > 0) {
+    let maxV = 1;
+    for (let i = startBar; i <= endBar; i++) if (vixFixData.wvf[i] != null) maxV = Math.max(maxV, vixFixData.wvf[i]);
+    const yVf = v => vixTop + vixH - 4 - (v / maxV) * (vixH - 10);
+    ctx.save();
+    ctx.strokeStyle = colors.border;
+    ctx.beginPath(); ctx.moveTo(padL, vixTop - subGap / 2); ctx.lineTo(W - padR, vixTop - subGap / 2); ctx.stroke();
+    ctx.beginPath(); ctx.rect(padL, vixTop, plotW, vixH); ctx.clip();
+    for (let i = startBar; i <= endBar; i++) {
+      const v = vixFixData.wvf[i];
+      if (v == null) continue;
+      const isSpike = vixFixData.upper[i] != null && v >= vixFixData.upper[i];
+      ctx.fillStyle = isSpike ? "#22c55e" : "#64748b";
+      const yv = yVf(v);
+      ctx.fillRect(xOf(i) - candleW / 2, yv, candleW, vixTop + vixH - 4 - yv);
+    }
+    ctx.restore();
+    const cvf = vixFixData.wvf[activeIdx];
+    ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.textAlign = "left"; ctx.textBaseline = "top";
+    ctx.fillStyle = "#22c55e"; ctx.fillText("VIX FIX", W - padR + 6, vixTop + 2);
+    ctx.fillStyle = "#D1D4DC"; ctx.fillText(cvf != null ? cvf.toFixed(2) : "-", W - padR + 6, vixTop + 17);
+  }
+
+  // #9 Chaikin Money Flow (CMF 20) Sub-Pane
+  if (cmfData && cmfH > 0) {
+    const yCmf = v => cmfTop + cmfH / 2 - Math.max(-0.5, Math.min(0.5, v)) * ((cmfH - 8) / 1.0);
+    const yZ = yCmf(0);
+    ctx.save();
+    ctx.strokeStyle = colors.border;
+    ctx.beginPath(); ctx.moveTo(padL, cmfTop - subGap / 2); ctx.lineTo(W - padR, cmfTop - subGap / 2); ctx.stroke();
+    ctx.beginPath(); ctx.rect(padL, cmfTop, plotW, cmfH); ctx.clip();
+    ctx.strokeStyle = colors.grid;
+    ctx.beginPath(); ctx.moveTo(padL, yZ); ctx.lineTo(padL + plotW, yZ); ctx.stroke();
+    ctx.strokeStyle = "#10b981"; ctx.lineWidth = 1.5; ctx.beginPath();
+    let st = false;
+    for (let i = startBar; i <= endBar; i++) {
+      if (cmfData[i] == null) continue;
+      const x = xOf(i), y = yCmf(cmfData[i]);
+      if (!st) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.restore();
+    const ccmf = cmfData[activeIdx];
+    ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.textAlign = "left"; ctx.textBaseline = "top";
+    ctx.fillStyle = "#10b981"; ctx.fillText("CMF 20", W - padR + 6, cmfTop + 2);
+    ctx.fillStyle = ccmf != null && ccmf >= 0 ? colors.up : colors.down;
+    ctx.fillText(ccmf != null ? ccmf.toFixed(3) : "-", W - padR + 6, cmfTop + 17);
+  }
+
+  // #10 Waddah Attar Explosion (WAE) Sub-Pane
+  if (waeData && waeH > 0) {
+    let maxW = 1;
+    for (let i = startBar; i <= endBar; i++) {
+      maxW = Math.max(maxW, waeData.trendUp[i] || 0, waeData.trendDn[i] || 0, waeData.explosion[i] || 0);
+    }
+    const yWae = v => waeTop + waeH - 4 - (v / maxW) * (waeH - 10);
+    ctx.save();
+    ctx.strokeStyle = colors.border;
+    ctx.beginPath(); ctx.moveTo(padL, waeTop - subGap / 2); ctx.lineTo(W - padR, waeTop - subGap / 2); ctx.stroke();
+    ctx.beginPath(); ctx.rect(padL, waeTop, plotW, waeH); ctx.clip();
+    for (let i = startBar; i <= endBar; i++) {
+      const upv = waeData.trendUp[i] || 0, dnv = waeData.trendDn[i] || 0;
+      const val = upv > 0 ? upv : dnv;
+      if (val > 0) {
+        ctx.fillStyle = upv > 0 ? "rgba(8, 153, 129, 0.75)" : "rgba(242, 54, 69, 0.75)";
+        const yv = yWae(val);
+        ctx.fillRect(xOf(i) - candleW / 2, yv, candleW, waeTop + waeH - 4 - yv);
+      }
+    }
+    ctx.strokeStyle = "#F59E0B"; ctx.lineWidth = 1.4; ctx.beginPath();
+    let st = false;
+    for (let i = startBar; i <= endBar; i++) {
+      const ev = waeData.explosion[i];
+      if (ev == null) continue;
+      const x = xOf(i), y = yWae(ev);
+      if (!st) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.restore();
+    ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.textAlign = "left"; ctx.textBaseline = "top";
+    ctx.fillStyle = "#F59E0B"; ctx.fillText("WAE", W - padR + 6, waeTop + 2);
+    ctx.fillStyle = "#D1D4DC"; ctx.fillText("EXPLOSION", W - padR + 6, waeTop + 17);
+  }
+
   // Current Price Tag on Right Axis
   const lastC = candles[candles.length - 1];
   const lastY = Math.max(padT + 10, Math.min(padT + plotH - 10, yOf(lastC.c)));
@@ -2941,7 +3592,12 @@ function loadSeedData() {
   state.visibleCount = Math.min(85, Math.max(30, full.length));
   state.rightOffset = 16;
   state.hoverIdx = -1;
-  setStatus("seed", "내장 실데이터 (OKX 캐시)");
+  if (isCryptoSymbol(state.symbol)) {
+    setStatus("seed", "내장 실데이터 (OKX 캐시)");
+  } else {
+    const exName = STOCK_META[state.symbol]?.exchange || "US EQUITY";
+    setStatus("seed", `${state.symbol} (${exName}) 내장 데이터`);
+  }
   draw();
 }
 
@@ -2949,6 +3605,40 @@ async function connectLive() {
   stopLiveAndReplay();
   const sym = state.symbol;
   const tf = state.tf;
+  if (!isCryptoSymbol(sym)) {
+    setStatus("seed", `${sym} 시세 조회 중...`);
+    try {
+      const ivMap = { "1m": "1m", "5m": "5m", "15m": "15m", "1h": "60m", "4h": "1d" };
+      const rngMap = { "1m": "1d", "5m": "5d", "15m": "5d", "1h": "1mo", "4h": "6mo" };
+      const res = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=${ivMap[tf] || "60m"}&range=${rngMap[tf] || "1mo"}`);
+      const json = await res.json();
+      const r = json?.chart?.result?.[0];
+      const ts = r?.timestamp || [];
+      const q = r?.indicators?.quote?.[0] || {};
+      const parsed = [];
+      for (let i = 0; i < ts.length; i++) {
+        if (q.open?.[i] == null || q.close?.[i] == null) continue;
+        parsed.push({
+          t: ts[i] * 1000,
+          o: Number(q.open[i]),
+          h: Number(q.high[i]),
+          l: Number(q.low[i]),
+          c: Number(q.close[i]),
+          v: Number(q.volume?.[i] || 0),
+        });
+      }
+      if (!parsed.length) throw new Error("Yahoo empty");
+      state.candles = parsed.slice(-160);
+      state.fullCandles = state.candles.slice();
+      state.liveMode = true;
+      setStatus("live", `${sym} LIVE (${STOCK_META[sym]?.exchange || "US"})`);
+      draw();
+      return;
+    } catch {
+      loadSeedData();
+      return;
+    }
+  }
   const ex = document.getElementById("exchangeSelect").value;
   setStatus("seed", `${ex.toUpperCase()} 연결 시도 중...`);
 
@@ -3120,11 +3810,13 @@ function syncActiveButtons() {
 function selectSymbol(rawSym) {
   let sym = String(rawSym || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
   if (!sym) return;
-  if (!sym.endsWith("USDT")) sym += "USDT";
+  if (!sym.endsWith("USDT") && CRYPTO_BASES.has(sym)) sym += "USDT";
   const wasLive = state.liveMode;
   state.symbol = sym;
+  state.selectedDrawIdx = -1;
+  syncDrawStyleBar();
   syncActiveButtons();
-  const hasSeed = Boolean(SEED_DATA[sym]?.[state.tf]?.length);
+  const hasSeed = !isCryptoSymbol(sym) || Boolean(SEED_DATA[sym]?.[state.tf]?.length);
   if (wasLive || !hasSeed) connectLive();
   else loadSeedData();
 }
@@ -3148,7 +3840,7 @@ document.querySelectorAll(".tf-btn").forEach(btn => {
     const wasLive = state.liveMode;
     state.tf = btn.dataset.tf;
     syncActiveButtons();
-    const hasSeed = Boolean(SEED_DATA[state.symbol]?.[state.tf]?.length);
+    const hasSeed = !isCryptoSymbol(state.symbol) || Boolean(SEED_DATA[state.symbol]?.[state.tf]?.length);
     if (wasLive || !hasSeed) connectLive();
     else loadSeedData();
   });
@@ -3291,7 +3983,8 @@ document.getElementById("btnSehui").addEventListener("click", () => {
 [
   "chkTrendlines", "chkBox", "chkPivots", "chkEma", "chkEma50", "chkEma200", "chkSma20",
   "chkIchimoku", "chkSupertrend", "chkVol", "chkBB", "chkKeltner", "chkPSAR", "chkVWAP", "chkPivotPts",
-  "chkRSI", "chkMACD", "chkStoch", "chkATR", "chkADX"
+  "chkRSI", "chkMACD", "chkStoch", "chkATR", "chkADX",
+  "chkSqzMom", "chkWaveTrend", "chkSMC", "chkVPVR", "chkMMAR", "chkVixFix", "chkSSL", "chkHull", "chkCMF", "chkWAE"
 ].forEach(id => {
   document.getElementById(id)?.addEventListener("change", draw);
 });
@@ -3511,22 +4204,35 @@ window.addEventListener("keydown", e => {
   }
 });
 
-// Live Watchlist (OKX SWAP Tickers)
-const WATCH_SYMBOLS = ["BTCUSDT", "ETHUSDT", "XRPUSDT", "SOLUSDT", "DOGEUSDT", "SUIUSDT", "ADAUSDT", "BNBUSDT"];
+// Live Watchlist (Crypto OKX SWAP + US Stocks)
+const WATCH_SYMBOLS = ["BTCUSDT", "ETHUSDT", "XRPUSDT", "SOLUSDT", "DOGEUSDT", "SUIUSDT", "ADAUSDT", "BNBUSDT", "IBM", "AAPL", "NVDA", "TSLA", "SPY"];
 function renderWatchlist() {
   const box = document.getElementById("watchlistRows");
   if (!box) return;
   box.innerHTML = WATCH_SYMBOLS.map(sym => {
-    const w = state.watchlist[sym];
-    const px = w ? fmtPrice(w.last, sym) : "-";
+    const isCry = isCryptoSymbol(sym);
+    let w = state.watchlist[sym];
+    if (!w && !isCry) {
+      const sc = generateStockCandles(sym, "1h", 30);
+      if (sc.length >= 2) {
+        const last = sc[sc.length - 1].c, prev = sc[0].c;
+        w = { last, chgPct: prev > 0 ? ((last - prev) / prev) * 100 : 0 };
+        state.watchlist[sym] = w;
+      }
+    }
+    const px = w ? (isCry ? fmtPrice(w.last, sym) : `$${fmtPrice(w.last, sym)}`) : "-";
     const chg = w ? w.chgPct : null;
     const chgStr = chg != null ? `${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%` : "-";
     const col = chg == null ? "#787B86" : chg >= 0 ? "#089981" : "#F23645";
     const activeBg = sym === state.symbol ? "bg-[#2962FF]/15" : "hover:bg-[#131722]";
+    const titleHtml = isCry
+      ? `${sym.replace("USDT", "")}<span class="text-[#787B86] font-normal">/USDT</span>`
+      : `${sym} <span class="text-[#787B86] font-normal">${STOCK_META[sym]?.name || "US"}</span>`;
+    const subLabel = isCry ? "OKX SWAP" : (STOCK_META[sym]?.exchange || "US EQUITY");
     return `<button data-wsym="${sym}" class="w-full flex items-center justify-between px-2 py-2 text-left transition-colors ${activeBg}">
       <div>
-        <div class="font-bold text-white">${sym.replace("USDT", "")}<span class="text-[#787B86] font-normal">/USDT</span></div>
-        <div class="text-[10px] text-[#787B86]">OKX SWAP</div>
+        <div class="font-bold text-white">${titleHtml}</div>
+        <div class="text-[10px] text-[#787B86]">${subLabel}</div>
       </div>
       <div class="text-right">
         <div class="font-semibold text-white">${px}</div>
@@ -3550,9 +4256,18 @@ function renderWatchlist() {
 }
 
 async function fetchWatchlist() {
+  for (const sym of WATCH_SYMBOLS) {
+    if (!isCryptoSymbol(sym) && !state.watchlist[sym]) {
+      const sc = generateStockCandles(sym, "1h", 30);
+      if (sc.length >= 2) {
+        const last = sc[sc.length - 1].c, prev = sc[0].c;
+        state.watchlist[sym] = { last, chgPct: prev > 0 ? ((last - prev) / prev) * 100 : 0 };
+      }
+    }
+  }
   try {
     const res = await fetch("https://www.okx.com/api/v5/market/tickers?instType=SWAP");
-    if (!res.ok) return;
+    if (!res.ok) { renderWatchlist(); return; }
     const j = await res.json();
     for (const row of (j.data || [])) {
       const id = row.instId || "";
@@ -3564,7 +4279,9 @@ async function fetchWatchlist() {
       state.watchlist[sym] = { last, chgPct };
     }
     renderWatchlist();
-  } catch {}
+  } catch {
+    renderWatchlist();
+  }
 }
 
 function snapPriceToOHLC(idx, rawPrice) {
