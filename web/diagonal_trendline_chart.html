@@ -329,6 +329,43 @@
       </div>
     </div>
 
+    <!-- AI Trading Desk & API Cost Monitor (GrokDesk + Catminal) -->
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 sm:p-4 space-y-3 text-xs">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border)]">
+        <div class="flex items-center gap-2">
+          <span class="font-semibold text-sm">🤖 AI 트레이딩 데스크 & API 비용 모니터</span>
+          <span class="px-2 py-0.5 rounded-full text-[11px] border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)]">GrokDesk · Catminal 가드</span>
+        </div>
+        <div id="aiCostHeader" class="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono tabular-nums text-[var(--muted-foreground)]">
+          <span>오늘 호출: <strong id="aiCallsToday" class="text-[var(--foreground)]">0 / 100</strong></span>
+          <span>오늘 예상비: <strong id="aiCostToday" class="text-[var(--success)]">$0.0000 (0원)</strong></span>
+          <span>월간 예상비: <strong id="aiCostMonthly" class="text-[var(--warning)]">$0.00 (0원)</strong></span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5 font-mono tabular-nums">
+        <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-2.5 space-y-0.5">
+          <div class="text-[var(--muted-foreground)]">API 절약 (과호출 방지)</div>
+          <div id="aiSavedStats" class="font-semibold text-[var(--success)]">캐시 0 · 로컬차단 0 · 예산차단 0</div>
+        </div>
+        <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-2.5 space-y-0.5">
+          <div class="text-[var(--muted-foreground)]">시간당 제한 / 일일 상한</div>
+          <div id="aiLimitStats" class="font-semibold text-[var(--foreground)]">0/12회(시간) · 상한 $0.50/일</div>
+        </div>
+        <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-2.5 space-y-0.5">
+          <div class="text-[var(--muted-foreground)]">누적 절약 비용</div>
+          <div id="aiSavedUsd" class="font-semibold text-[#06b6d4]">$0.00000</div>
+        </div>
+      </div>
+
+      <div class="space-y-1">
+        <div class="text-[var(--muted-foreground)] font-medium">최근 데스크 티켓 (SIGNAL · WHALE · RISK · JOURNAL)</div>
+        <div id="aiTicketsList" class="font-mono tabular-nums text-[var(--muted-foreground)] space-y-1">
+          <div>3단 이상 물타기/역추세 등 AI 게이트 심사 발생 시 티켓과 비용이 기록됩니다.</div>
+        </div>
+      </div>
+    </div>
+
   </div>
 
 <script>
@@ -2306,6 +2343,33 @@ function updateBotPanel() {
         <span>$${fmtPrice(Number(tr.price), tr.symbol)} × ${tr.qty} · ${fmtTime(Number(tr.timestamp_ms))}</span>
       </div>`;
     }).join("");
+  }
+
+  // AI Trading Desk & API Cost Monitor
+  const desk = bs.ai_desk;
+  if (desk && desk.cost) {
+    const c = desk.cost;
+    document.getElementById("aiCallsToday").textContent = `${c.calls_today || 0} / ${c.max_calls_per_day || 100}`;
+    document.getElementById("aiCostToday").textContent = `$${Number(c.est_cost_usd_today || 0).toFixed(5)} (${Math.round(c.est_cost_krw_today || 0).toLocaleString()}원)`;
+    document.getElementById("aiCostMonthly").textContent = `$${Number(c.projected_monthly_usd || 0).toFixed(3)} (${Math.round(c.projected_monthly_krw || 0).toLocaleString()}원)`;
+    document.getElementById("aiSavedStats").textContent = `캐시 ${c.cache_hits || 0} · 로컬차단 ${c.local_veto_skips || 0} · 예산차단 ${c.budget_skips || 0}`;
+    document.getElementById("aiLimitStats").textContent = `${c.calls_this_hour || 0}/${c.max_calls_per_hour || 12}회(시간) · 상한 $${Number(c.daily_budget_usd || 0.5).toFixed(2)}/일`;
+    document.getElementById("aiSavedUsd").textContent = `$${Number(c.est_saved_usd || 0).toFixed(5)}`;
+
+    const ticketsBox = document.getElementById("aiTicketsList");
+    const tks = (desk.recent_tickets || []).slice(-5).reverse();
+    if (!tks.length) {
+      ticketsBox.innerHTML = "<div>아직 생성된 데스크 티켓이 없습니다.</div>";
+    } else {
+      ticketsBox.innerHTML = tks.map(tk => {
+        const isOk = tk.outcome === "APPROVED" || tk.outcome === "CACHED" || tk.outcome === "BUDGET_GUARD";
+        const col = isOk ? "var(--success)" : tk.outcome === "REDUCED" ? "var(--warning)" : "var(--error)";
+        return `<div class="flex flex-wrap items-center justify-between gap-2 py-0.5 border-b border-[var(--border)] last:border-0">
+          <span><strong style="color:${col}">[${tk.outcome}]</strong> ${tk.symbol} ${tk.side} L${tk.layer} · 점수 ${Number(tk.desk_score || 0).toFixed(2)} (SIG ${Number(tk.signal_score || 0).toFixed(2)} / WHALE ${Number(tk.whale_score || 0).toFixed(2)})</span>
+          <span>${tk.llm_called ? `LLM $${Number(tk.est_cost_usd || 0).toFixed(5)}` : "0원(로컬)"} · ${tk.reason || ""}</span>
+        </div>`;
+      }).join("");
+    }
   }
 }
 

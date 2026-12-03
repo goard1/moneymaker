@@ -12,6 +12,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from src.ai.base import BaseAIReviewer
+from src.ai.desk import TradingDesk
 from src.models import (
     AIDecision,
     AIDecisionType,
@@ -213,6 +214,8 @@ class AIReviewGate:
         else:
             self.shadow_logger = None
         self._regime_cache: dict[str, CachedRegime] = {}
+        self.desk = TradingDesk(self.config)
+        self._entry_cache: dict[tuple[str, str, int, float], tuple[int, AIDecision]] = {}
 
     def get_cached_regime(self, symbol: str) -> CachedRegime | None:
         """Return the cached regime record for ``symbol``, if any."""
@@ -247,11 +250,18 @@ class AIReviewGate:
             )
             return context.regime_1h
 
+        allowed, guard_reason = self.desk.cost_tracker.can_call_api("", now_ms=now_ms)
+        if not allowed:
+            self.desk.cost_tracker.record_saved("budget", self.config.model)
+            return cached.regime if cached is not None else context.regime_1h
+
         try:
             decision = await asyncio.wait_for(
                 self.reviewer.assess_regime(context),
                 timeout=self.config.timeout_seconds,
             )
+            self.desk.cost_tracker.record_call(self.config.model, "", now_ms=now_ms)
+            self.desk.cost_tracker.save_report(list(self.desk.recent_tickets))
             self._regime_cache[symbol] = CachedRegime(
                 regime=decision.regime,
                 reason=decision.reason,
@@ -365,13 +375,79 @@ class AIReviewGate:
             if context.proposed_order
             else context.model_copy(update={"proposed_order": intent.model_dump(mode="json")})
         )
+        now_ms = context.timestamp_ms if context.timestamp_ms > 0 else utc_now_ms()
+
+        # 1. GrokDesk + Catminal local multi-seat filter (SIGNAL + WHALE + RISK veto, 0 LLM cost)
+        sig_s, whale_s, desk_s, risk_veto, desk_reason = self.desk.evaluate_seats(intent, eval_context)
+        if risk_veto:
+            self.desk.cost_tracker.record_saved("local_veto", self.config.model)
+            veto_decision = AIDecision(
+                decision=AIDecisionType.REJECT,
+                size_multiplier=0.0,
+                regime=eval_context.regime_1h,
+                confidence=1.0,
+                reason=f"Desk local veto: {desk_reason}",
+                latency_ms=0.0,
+                provider="desk_local",
+                is_fallback=False,
+            )
+            self.desk.record_ticket(
+                intent, eval_context, sig_s, whale_s, desk_s, True,
+                "REJECTED_LOCAL", False, 0.0, desk_reason,
+            )
+            self._record_shadow_if_needed(intent, eval_context, veto_decision)
+            return None, veto_decision
+
+        # 2. Entry deduplication cache (prevents repeated LLM calls on identical setups)
+        cache_key = (intent.symbol, intent.side.value, intent.target_layer, round(eval_context.current_price, 4))
+        cache_ttl_ms = max(0, self.config.entry_cache_ttl_seconds) * 1000
+        cached_entry = self._entry_cache.get(cache_key)
+        if self.config.desk_enabled and cache_ttl_ms > 0 and cached_entry is not None:
+            c_ts, c_dec = cached_entry
+            if 0 <= (now_ms - c_ts) < cache_ttl_ms:
+                self.desk.cost_tracker.record_saved("cache", self.config.model)
+                self.desk.record_ticket(
+                    intent, eval_context, sig_s, whale_s, desk_s, False,
+                    "CACHED", False, 0.0, f"Cache hit ({c_dec.decision.value})",
+                )
+                if c_dec.decision == AIDecisionType.REJECT:
+                    return None, c_dec
+                if c_dec.decision == AIDecisionType.REDUCE:
+                    scaled_qty = intent.qty * c_dec.size_multiplier
+                    return (intent.model_copy(update={"qty": scaled_qty}), c_dec) if scaled_qty > 0 else (None, c_dec)
+                return intent, c_dec
+
+        # 3. API Budget & Cooldown Guard (prevents runaway API cost)
+        allowed, guard_reason = self.desk.cost_tracker.can_call_api(intent.symbol, now_ms=now_ms)
+        if not allowed:
+            self.desk.cost_tracker.record_saved("budget", self.config.model)
+            guard_decision = AIDecision(
+                decision=AIDecisionType.APPROVE,
+                size_multiplier=1.0,
+                regime=eval_context.regime_1h,
+                confidence=desk_s,
+                reason=f"Budget/Cooldown guard ({guard_reason}); desk score={desk_s}",
+                latency_ms=0.0,
+                provider="desk_guard",
+                is_fallback=True,
+            )
+            self.desk.record_ticket(
+                intent, eval_context, sig_s, whale_s, desk_s, False,
+                "BUDGET_GUARD", False, 0.0, guard_reason,
+            )
+            return intent, guard_decision
 
         start = time.perf_counter()
+        llm_called = False
+        est_cost = 0.0
         try:
             decision = await asyncio.wait_for(
                 self.reviewer.review_entry(eval_context),
                 timeout=self.config.timeout_seconds,
             )
+            llm_called = True
+            est_cost = self.desk.cost_tracker.record_call(self.config.model, intent.symbol, now_ms=now_ms)
+            self._entry_cache[cache_key] = (now_ms, decision)
         except Exception as exc:
             elapsed_ms = (time.perf_counter() - start) * 1000.0
             logger.warning(
@@ -386,7 +462,6 @@ class AIReviewGate:
 
         # If the model flags EXTREME_RISK during an entry review, update cache and halt.
         if decision.regime == MarketRegime.EXTREME_RISK:
-            now_ms = context.timestamp_ms if context.timestamp_ms > 0 else utc_now_ms()
             self._regime_cache[intent.symbol] = CachedRegime(
                 regime=MarketRegime.EXTREME_RISK,
                 reason=decision.reason,
@@ -404,15 +479,27 @@ class AIReviewGate:
                 )
 
         if decision.decision == AIDecisionType.REJECT:
+            self.desk.record_ticket(
+                intent, eval_context, sig_s, whale_s, desk_s, False,
+                "REJECTED_LLM", llm_called, est_cost, decision.reason,
+            )
             self._record_shadow_if_needed(intent, eval_context, decision)
             return None, decision
 
         if decision.decision == AIDecisionType.REDUCE:
             scaled_qty = intent.qty * decision.size_multiplier
+            self.desk.record_ticket(
+                intent, eval_context, sig_s, whale_s, desk_s, False,
+                "REDUCED", llm_called, est_cost, decision.reason,
+            )
             self._record_shadow_if_needed(intent, eval_context, decision)
             if scaled_qty <= 0.0:
                 return None, decision
             scaled_intent = intent.model_copy(update={"qty": scaled_qty})
             return scaled_intent, decision
 
+        self.desk.record_ticket(
+            intent, eval_context, sig_s, whale_s, desk_s, False,
+            "APPROVED", llm_called, est_cost, decision.reason,
+        )
         return intent, decision

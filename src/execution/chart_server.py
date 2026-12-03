@@ -80,6 +80,16 @@ def load_latest_bot_state(root: Path) -> dict[str, Any]:
     total_equity = float(raw.get("total_equity", cash + total_u_pnl) or 0.0)
     mode = raw.get("mode") or ("paper" if latest_path.name == "paper_state.json" else "live")
 
+    ai_desk = raw.get("ai_desk")
+    if ai_desk is None:
+        report_file = root / "logs" / "ai_cost_report.json"
+        if report_file.exists():
+            try:
+                rep = json.loads(report_file.read_text(encoding="utf-8"))
+                ai_desk = {"cost": rep, "recent_tickets": rep.get("recent_tickets", [])}
+            except Exception:
+                ai_desk = None
+
     return {
         "connected": True,
         "source_file": latest_path.name,
@@ -94,6 +104,7 @@ def load_latest_bot_state(root: Path) -> dict[str, Any]:
         "mark_prices": mark_prices,
         "positions": positions_out,
         "trades": list(raw.get("trades") or [])[-40:],
+        "ai_desk": ai_desk,
     }
 
 

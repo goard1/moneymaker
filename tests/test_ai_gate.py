@@ -595,3 +595,78 @@ def test_create_ai_reviewer_factory() -> None:
     assert isinstance(gem, GeminiReviewer)
     assert isinstance(oai, OpenAIReviewer)
     assert isinstance(cla, ClaudeReviewer)
+
+
+def test_desk_local_veto_and_cache_save_api_calls(tmp_path: Path) -> None:
+    reviewer = MockAIReviewer()
+    cfg = AIGateConfig(
+        shadow_mode=False,
+        gate_min_score=0.55,
+        entry_cache_ttl_seconds=180,
+        symbol_cooldown_seconds=0,
+    )
+    gate = AIReviewGate(reviewer, cfg)
+    gate.desk.ledger_path = tmp_path / "desk_ledger.jsonl"
+    gate.desk.cost_tracker.report_path = tmp_path / "ai_cost_report.json"
+
+    # 1. Bad structure + high funding triggers local RISK veto -> 0 LLM calls
+    bad_ctx = _make_context(price=65000.0, timestamp_ms=1_700_000_000_000).model_copy(
+        update={
+            "timeframe_summary": {"structure": {"box_pos": 0.85, "sup_broken": True, "res_broken": False}},
+            "derivatives_data": {"funding_rate": 0.002},
+        }
+    )
+    out1, dec1 = asyncio.run(gate.evaluate_order(_make_intent(side=Side.LONG, requires_ai_review=True), bad_ctx))
+    assert out1 is None
+    assert dec1 is not None and dec1.provider == "desk_local"
+    assert len(reviewer.entry_calls) == 0
+    assert gate.desk.cost_tracker.local_veto_skips == 1
+
+    # 2. Good setup calls LLM once, then identical repeat hits cache -> still 1 LLM call
+    good_ctx = _make_context(price=65000.0, timestamp_ms=1_700_000_010_000)
+    out2, dec2 = asyncio.run(gate.evaluate_order(_make_intent(side=Side.LONG, requires_ai_review=True), good_ctx))
+    assert out2 is not None
+    assert len(reviewer.entry_calls) == 1
+    out3, dec3 = asyncio.run(
+        gate.evaluate_order(
+            _make_intent(side=Side.LONG, requires_ai_review=True),
+            _make_context(price=65000.0, timestamp_ms=1_700_000_020_000),
+        )
+    )
+    assert out3 is not None
+    assert len(reviewer.entry_calls) == 1
+    assert gate.desk.cost_tracker.cache_hits == 1
+
+
+def test_api_cost_tracker_budget_guard_and_projection(tmp_path: Path) -> None:
+    reviewer = MockAIReviewer()
+    cfg = AIGateConfig(
+        shadow_mode=False,
+        max_calls_per_hour=1,
+        max_calls_per_day=5,
+        daily_budget_usd=0.50,
+        entry_cache_ttl_seconds=0,
+        symbol_cooldown_seconds=0,
+    )
+    gate = AIReviewGate(reviewer, cfg)
+    gate.desk.ledger_path = tmp_path / "desk_ledger.jsonl"
+    gate.desk.cost_tracker.report_path = tmp_path / "ai_cost_report.json"
+
+    t0 = 1_700_000_000_000
+    # First call succeeds
+    asyncio.run(gate.evaluate_order(_make_intent(requires_ai_review=True), _make_context(price=65000.0, timestamp_ms=t0)))
+    assert gate.desk.cost_tracker.calls_today == 1
+
+    # Second call within same hour is blocked by max_calls_per_hour=1 -> 0 extra LLM calls
+    out2, dec2 = asyncio.run(
+        gate.evaluate_order(_make_intent(requires_ai_review=True), _make_context(price=65100.0, timestamp_ms=t0 + 10_000))
+    )
+    assert out2 is not None
+    assert dec2 is not None and dec2.provider == "desk_guard"
+    assert gate.desk.cost_tracker.calls_today == 1
+    assert gate.desk.cost_tracker.budget_skips == 1
+
+    summary = gate.desk.cost_tracker.summary(now_ms=t0 + 60_000)
+    assert summary["projected_monthly_usd"] >= 0.0
+    assert summary["est_saved_usd"] > 0.0
+

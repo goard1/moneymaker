@@ -287,6 +287,14 @@ class AIGateConfig(BaseModel):
     require_ai_on_countertrend: bool = True
     fail_safe_on_error: AIDecisionType = AIDecisionType.REJECT
     shadow_mode: bool = True
+    desk_enabled: bool = True
+    gate_min_score: float = 0.50
+    max_calls_per_hour: int = 12
+    max_calls_per_day: int = 100
+    daily_budget_usd: float = 0.50
+    symbol_cooldown_seconds: int = 180
+    entry_cache_ttl_seconds: int = 180
+    krw_per_usd: float = 1400.0
 
 
 class AppConfig(BaseModel):

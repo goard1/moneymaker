@@ -219,6 +219,7 @@ async def run_live_command(args: argparse.Namespace) -> int:
                 "tp_heavy_extra_pct": config.strategy.tp_heavy_extra_pct,
                 "leverage": config.exchange.leverage,
             },
+            "ai_desk": ai_gate.desk.snapshot() if ai_gate is not None else None,
         }
         state_path.parent.mkdir(parents=True, exist_ok=True)
         state_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
