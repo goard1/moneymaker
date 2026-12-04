@@ -13,6 +13,9 @@ from typing import Any
 
 import httpx
 
+from src.ai.reflector import ReflectAgent, load_reflection
+from src.backtest.optimizer import AlphaOptimizer
+
 logger = logging.getLogger(__name__)
 
 
@@ -163,15 +166,17 @@ def _build_local_quant_answer(prompt: str, context: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def ask_chart_ai(prompt: str, context: dict[str, Any]) -> dict[str, Any]:
-    """Send user prompt + current chart snapshot to configured LLM or local fallback."""
+def ask_chart_ai(prompt: str, context: dict[str, Any], reflection_text: str = "") -> dict[str, Any]:
+    """Send user prompt + current chart snapshot + reflection feedback to configured LLM or local fallback."""
     sys_msg = (
         "You are an expert quantitative trading assistant embedded in a TradingView-style Superchart. "
         "Analyze the user's question together with the exact live chart state JSON provided. "
+        "If recent Reflect-agent trade critique is provided, adapt your risk advice accordingly. "
         "Respond concisely in Korean with actionable levels, risk notes, and clear bullet points."
     )
+    ref_block = f"\n\n[최근 매매 복기(Reflect) 피드백]\n{reflection_text}" if reflection_text else ""
     user_msg = (
-        f"[사용자 질문]\n{prompt}\n\n"
+        f"[사용자 질문]\n{prompt}{ref_block}\n\n"
         f"[현재 차트 실시간 값 (JSON)]\n{json.dumps(context, ensure_ascii=False, indent=2)}"
     )
 
@@ -315,7 +320,9 @@ def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
                     body = json.loads(raw_body.decode("utf-8"))
                     prompt = str(body.get("prompt") or "").strip() or "현재 차트 상태 종합 분석해줘"
                     context = body.get("context") if isinstance(body.get("context"), dict) else {}
-                    result = ask_chart_ai(prompt, context)
+                    ref = load_reflection(root)
+                    ref_text = ref.prompt_injection if ref is not None else ""
+                    result = ask_chart_ai(prompt, context, reflection_text=ref_text)
                     payload = json.dumps(result, ensure_ascii=False).encode("utf-8")
                     self.send_response(HTTPStatus.OK)
                     self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -333,9 +340,75 @@ def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
                     self.end_headers()
                     self.wfile.write(err)
                 return
+
+            if self.path.startswith("/api/reflect"):
+                try:
+                    bot_state = load_latest_bot_state(root)
+                    report = ReflectAgent().reflect(root, bot_state=bot_state, use_llm=True)
+                    payload = json.dumps({"ok": True, "report": report.model_dump()}, ensure_ascii=False).encode("utf-8")
+                    self.send_response(HTTPStatus.OK)
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Access-Control-Allow-Origin", "*")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload)
+                except Exception as exc:
+                    err = json.dumps({"ok": False, "error": str(exc)}).encode("utf-8")
+                    self.send_response(HTTPStatus.BAD_REQUEST)
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Access-Control-Allow-Origin", "*")
+                    self.send_header("Content-Length", str(len(err)))
+                    self.end_headers()
+                    self.wfile.write(err)
+                return
+
+            if self.path.startswith("/api/optimize"):
+                try:
+                    length = int(self.headers.get("Content-Length", "0") or 0)
+                    raw_body = self.rfile.read(length) if length > 0 else b"{}"
+                    body = json.loads(raw_body.decode("utf-8"))
+                    sym = str(body.get("symbol") or "BTCUSDT").strip() or "BTCUSDT"
+                    start_price = float(body.get("price") or 60000.0)
+                    results = AlphaOptimizer().optimize(symbol=sym, start_price=start_price, num_candles=1440)
+                    payload = json.dumps(
+                        {"ok": True, "symbol": sym, "candidates": [r.model_dump() for r in results]},
+                        ensure_ascii=False,
+                    ).encode("utf-8")
+                    self.send_response(HTTPStatus.OK)
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Access-Control-Allow-Origin", "*")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload)
+                except Exception as exc:
+                    err = json.dumps({"ok": False, "error": str(exc)}).encode("utf-8")
+                    self.send_response(HTTPStatus.BAD_REQUEST)
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Access-Control-Allow-Origin", "*")
+                    self.send_header("Content-Length", str(len(err)))
+                    self.end_headers()
+                    self.wfile.write(err)
+                return
+
             self.send_error(HTTPStatus.NOT_FOUND, "Not found")
 
         def do_GET(self) -> None:
+            if self.path.startswith("/api/reflect"):
+                ref = load_reflection(root)
+                if ref is None:
+                    ref = ReflectAgent().reflect(root, bot_state=load_latest_bot_state(root), use_llm=False)
+                payload = json.dumps({"ok": True, "report": ref.model_dump()}, ensure_ascii=False).encode("utf-8")
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+                return
+
             if self.path.startswith("/api/drawings"):
                 payload = json.dumps(load_chart_drawings(root), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
                 self.send_response(HTTPStatus.OK)

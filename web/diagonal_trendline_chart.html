@@ -607,6 +607,45 @@
       </div>
 
     </div>
+
+    <!-- Row 3: Research-Backed AI Upgrades (Reflect Agent + Alpha Optimizer) -->
+    <div class="max-w-[1800px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+      <!-- Left (6 cols): Reflect Agent (arXiv:2510.08068) -->
+      <div class="lg:col-span-6 bg-[#1E222D]/90 border border-[#2A2E39] rounded-xl p-4 space-y-3 shadow-lg">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#2A2E39] pb-2">
+          <div>
+            <span class="text-xs font-semibold text-white">🪞 AI 매매 복기 에이전트 (Reflect Loop)</span>
+            <span class="ml-1.5 px-1.5 py-0.5 rounded text-[10px] bg-[#8B5CF6]/15 text-[#A78BFA] border border-[#8B5CF6]/30">arXiv:2510.08068</span>
+          </div>
+          <button id="btnRunReflect" class="px-2.5 py-1 rounded-lg bg-[#8B5CF6] hover:bg-[#7C3AED] text-white text-[11px] font-semibold transition-colors">🔄 매매 복기 실행</button>
+        </div>
+        <div class="grid grid-cols-4 gap-2 font-mono tabular-nums text-xs">
+          <div class="bg-[#131722] rounded-lg p-2"><div class="text-[10px] text-[#787B86]">승률</div><strong id="gdRefWinRate" class="text-white">-</strong></div>
+          <div class="bg-[#131722] rounded-lg p-2"><div class="text-[10px] text-[#787B86]">손익비(PF)</div><strong id="gdRefPF" class="text-white">-</strong></div>
+          <div class="bg-[#131722] rounded-lg p-2"><div class="text-[10px] text-[#787B86]">Veto 적중률</div><strong id="gdRefShadowAcc" class="text-[#06B6D4]">-</strong></div>
+          <div class="bg-[#131722] rounded-lg p-2"><div class="text-[10px] text-[#787B86]">권장 리스크</div><strong id="gdRefRiskMult" class="text-[#089981]">1.00x</strong></div>
+        </div>
+        <div id="gdRefCritiques" class="p-2.5 rounded-lg bg-[#131722] border border-[#2A2E39] text-[11px] text-[#D1D4DC] space-y-1 max-h-36 overflow-y-auto tv-scroll">
+          <div>"🔄 매매 복기 실행"을 누르면 최근 체결·AI Veto 로그를 분석해 다음 판단 프롬프트에 자동 반영합니다.</div>
+        </div>
+      </div>
+
+      <!-- Right (6 cols): Alpha Optimizer (AlphaAgent / PPO inspired) -->
+      <div class="lg:col-span-6 bg-[#1E222D]/90 border border-[#2A2E39] rounded-xl p-4 space-y-3 shadow-lg">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#2A2E39] pb-2">
+          <div>
+            <span class="text-xs font-semibold text-white">🧬 백테스트 알파 파라미터 탐색기</span>
+            <span class="ml-1.5 px-1.5 py-0.5 rounded text-[10px] bg-[#089981]/15 text-[#089981] border border-[#089981]/30">HedgeBacktestEngine</span>
+          </div>
+          <button id="btnRunAlphaOpt" class="px-2.5 py-1 rounded-lg bg-[#089981] hover:bg-[#07846f] text-white text-[11px] font-semibold transition-colors">⚡ 최적 전략 탐색</button>
+        </div>
+        <div id="gdAlphaResults" class="space-y-2 font-mono tabular-nums text-[11px] max-h-52 overflow-y-auto tv-scroll">
+          <div class="p-2.5 rounded-lg bg-[#131722] border border-[#2A2E39] text-[#787B86]">"⚡ 최적 전략 탐색"을 누르면 현재 종목 기준으로 5가지 퀀트 프리셋(균형/구조필터/메이커/방어/돌파)을 백테스트해 샤프·MDD 기준 상위 조합을 추천합니다.</div>
+        </div>
+      </div>
+
+    </div>
   </section>
 
   <!-- SYMBOL SEARCH MODAL (TradingView Style) -->
@@ -4667,6 +4706,88 @@ document.getElementById("gdAiInput")?.addEventListener("keydown", e => {
 document.querySelectorAll(".gd-quick-chip").forEach(btn => {
   btn.addEventListener("click", () => sendGrokDeskAi(btn.dataset.gdPrompt || ""));
 });
+
+function renderReflectReport(rep) {
+  if (!rep) return;
+  const setT = (id, txt, col) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = txt;
+    if (col) el.style.color = col;
+  };
+  setT("gdRefWinRate", `${Number(rep.win_rate_pct || 0).toFixed(1)}%`);
+  setT("gdRefPF", Number(rep.profit_factor || 1).toFixed(2));
+  setT("gdRefShadowAcc", rep.shadow_events_analyzed > 0 ? `${Number(rep.shadow_veto_accuracy_pct || 0).toFixed(1)}%` : "N/A");
+  const mult = Number(rep.risk_multiplier || 1.0);
+  setT("gdRefRiskMult", `${mult.toFixed(2)}x (${rep.recommended_bias || "BALANCED"})`, mult < 0.9 ? "#F23645" : mult > 1.05 ? "#089981" : "#F59E0B");
+  const box = document.getElementById("gdRefCritiques");
+  if (box) {
+    const list = rep.verbal_critiques || [];
+    box.innerHTML = list.length
+      ? list.map(c => `<div class="flex gap-1.5"><span class="text-[#8B5CF6]">•</span><span>${c}</span></div>`).join("")
+      : "<div>분석된 복기 코멘트가 없습니다.</div>";
+  }
+}
+
+async function runReflectAgent(silent = false) {
+  const box = document.getElementById("gdRefCritiques");
+  if (!silent && box) box.innerHTML = "<div>⏳ Reflect 에이전트가 최근 체결·Veto 로그를 복기 중입니다...</div>";
+  const baseUrl = location.protocol.startsWith("http") ? "" : "http://127.0.0.1:8765";
+  try {
+    const res = await fetch(`${baseUrl}/api/reflect`, { method: silent ? "GET" : "POST" });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    renderReflectReport(data.report);
+  } catch (err) {
+    if (!silent && box) box.innerHTML = `<div class="text-[#F59E0B]">복기 서버 연결 실패 (${err.message}) — chart_server.py 실행 시 활성화됩니다.</div>`;
+  }
+}
+
+async function runAlphaOptimizer() {
+  const box = document.getElementById("gdAlphaResults");
+  const btn = document.getElementById("btnRunAlphaOpt");
+  if (box) box.innerHTML = `<div class="p-2.5 rounded-lg bg-[#131722] border border-[#2A2E39] text-[#089981]">⏳ ${state.symbol} 기준 5개 알파 프리셋 백테스트 실행 중...</div>`;
+  if (btn) btn.disabled = true;
+  const baseUrl = location.protocol.startsWith("http") ? "" : "http://127.0.0.1:8765";
+  const lastC = state.candles?.[state.candles.length - 1];
+  try {
+    const res = await fetch(`${baseUrl}/api/optimize`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ symbol: state.symbol, price: lastC?.c || 60000 }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    const cands = data.candidates || [];
+    if (box) {
+      box.innerHTML = cands.map((c, idx) => {
+        const retCol = c.total_return_pct >= 0 ? "#089981" : "#F23645";
+        return `<div class="p-2.5 rounded-lg bg-[#131722] border ${idx === 0 ? "border-[#089981]" : "border-[#2A2E39]"} space-y-1">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-white">${idx === 0 ? "🏆 " : `#${idx + 1} `}${c.name}</span>
+            <span class="px-1.5 py-0.5 rounded bg-[#1E222D] text-[#60A5FA]">점수 ${Number(c.score).toFixed(2)}</span>
+          </div>
+          <div class="text-[10px] text-[#787B86]">${c.description}</div>
+          <div class="flex flex-wrap gap-3 text-[11px]">
+            <span>수익률 <strong style="color:${retCol}">${c.total_return_pct >= 0 ? "+" : ""}${c.total_return_pct}%</strong></span>
+            <span>MDD <strong class="text-[#F23645]">-${c.max_drawdown_pct}%</strong></span>
+            <span>승률 <strong class="text-white">${c.win_rate_pct}%</strong></span>
+            <span>샤프 <strong class="text-[#06B6D4]">${c.sharpe_proxy}</strong></span>
+            <span>청산 ${c.closing_trades}회</span>
+          </div>
+        </div>`;
+      }).join("");
+    }
+  } catch (err) {
+    if (box) box.innerHTML = `<div class="p-2.5 rounded-lg bg-[#131722] border border-[#2A2E39] text-[#F59E0B]">백테스트 서버 연결 실패 (${err.message}) — chart_server.py 실행 시 동작합니다.</div>`;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+document.getElementById("btnRunReflect")?.addEventListener("click", () => runReflectAgent(false));
+document.getElementById("btnRunAlphaOpt")?.addEventListener("click", runAlphaOptimizer);
+runReflectAgent(true);
 
 async function fetchBotState() {
   const apiUrl = location.protocol.startsWith("http") ? "/api/state" : "http://127.0.0.1:8765/api/state";
