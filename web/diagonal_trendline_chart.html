@@ -812,6 +812,9 @@
             <label data-ind-name="피벗 포인트 스탠다드 pivot points r1 s1" class="ind-item flex items-center gap-2 cursor-pointer p-2 rounded bg-[#131722] border border-[#2A2E39] hover:border-[#2962FF]">
               <input id="chkPivotPts" type="checkbox" class="accent-[#2962FF]" /> <span>피벗 포인트 (P/R/S)</span>
             </label>
+            <label data-ind-name="ATH 피보나치 계단 다무스 2층 xh x8 x7 x6 x5 x3 x2 x1" class="ind-item flex items-center gap-2 cursor-pointer p-2 rounded bg-[#131722] border border-[#2A2E39] hover:border-[#a855f7]">
+              <input id="chkAthFib" type="checkbox" class="accent-[#a855f7]" /> <span>ATH 피보나치 계단 (XH~X1 · 2층)</span>
+            </label>
           </div>
         </div>
         <div>
@@ -2444,6 +2447,7 @@ function draw() {
   const showPSAR = document.getElementById("chkPSAR")?.checked ?? false;
   const showVWAP = document.getElementById("chkVWAP")?.checked ?? false;
   const showPivotPts = document.getElementById("chkPivotPts")?.checked ?? false;
+  const showAthFib = (document.getElementById("chkAthFib")?.checked ?? false) || state.damusMode;
   const showRSI = document.getElementById("chkRSI")?.checked ?? false;
   const showMACD = document.getElementById("chkMACD")?.checked ?? false;
   const showStoch = document.getElementById("chkStoch")?.checked ?? false;
@@ -3285,6 +3289,65 @@ function draw() {
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     ctx.fillText(shText, padL + 16, shTop + 12);
+  }
+
+  // ATH / Rolling-High Fibonacci Step Lines (XH ~ X1 · Damus 2층 라인)
+  if (showAthFib && candles.length >= 2) {
+    const runHigh = new Array(candles.length);
+    let curMax = -Infinity;
+    for (let i = 0; i < candles.length; i++) {
+      if (candles[i].h > curMax) curMax = candles[i].h;
+      runHigh[i] = curMax;
+    }
+    const athFibLevels = [
+      { tag: "XH", r: 1.000, col: "#5eead4", w: 1.3 },
+      { tag: "X8", r: 0.854, col: "#3b82f6", w: 1.1 },
+      { tag: "X7", r: 0.764, col: "#2563eb", w: 1.1 },
+      { tag: "X6", r: 0.618, col: "#ef4444", w: 1.2 },
+      { tag: "X5", r: 0.500, col: "#9ca3af", w: 1.1 },
+      { tag: "X3", r: 0.382, col: "#3b82f6", w: 1.2 },
+      { tag: "X2(2층)", r: 0.236, col: "#F23645", w: 1.6 },
+      { tag: "X1(1층)", r: 0.146, col: "#b91c1c", w: 1.2 },
+    ];
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(padL, padT, plotW, plotH);
+    ctx.clip();
+    const lastHigh = runHigh[candles.length - 1];
+    for (const lv of athFibLevels) {
+      ctx.strokeStyle = lv.col;
+      ctx.lineWidth = lv.w;
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      let started = false;
+      for (let i = startBar; i <= endBar; i++) {
+        const px = xOf(i);
+        const py = yOf(runHigh[i] * lv.r);
+        if (!started) {
+          ctx.moveTo(px, py);
+          started = true;
+        } else {
+          ctx.lineTo(px, py);
+        }
+      }
+      if (started) {
+        const endY = yOf(lastHigh * lv.r);
+        ctx.lineTo(padL + plotW, endY);
+        ctx.stroke();
+        if (endY >= padT + 8 && endY <= padT + plotH - 8) {
+          const txt = `${lv.tag} ${fmtPrice(lastHigh * lv.r, state.symbol)}`;
+          ctx.font = "bold 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+          const tw = ctx.measureText(txt).width + 8;
+          ctx.fillStyle = "rgba(13, 17, 26, 0.85)";
+          ctx.fillRect(padL + plotW - tw - 4, endY - 8, tw, 15);
+          ctx.fillStyle = lv.col;
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          ctx.fillText(txt, padL + plotW - tw, endY);
+        }
+      }
+    }
+    ctx.restore();
   }
 
   // Damus Wave / Retest / Homework / SOP Overlay & HUD Badge
@@ -5004,7 +5067,7 @@ document.getElementById("btnDamus")?.addEventListener("click", () => {
 });
 [
   "chkTrendlines", "chkBox", "chkPivots", "chkEma", "chkEma50", "chkEma200", "chkSma20",
-  "chkIchimoku", "chkSupertrend", "chkVol", "chkBB", "chkKeltner", "chkPSAR", "chkVWAP", "chkPivotPts",
+  "chkIchimoku", "chkSupertrend", "chkVol", "chkBB", "chkKeltner", "chkPSAR", "chkVWAP", "chkPivotPts", "chkAthFib",
   "chkRSI", "chkMACD", "chkStoch", "chkATR", "chkADX",
   "chkSqzMom", "chkWaveTrend", "chkSMC", "chkVPVR", "chkMMAR", "chkVixFix", "chkSSL", "chkHull", "chkCMF", "chkWAE"
 ].forEach(id => {
