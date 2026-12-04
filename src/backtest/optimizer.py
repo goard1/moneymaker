@@ -6,6 +6,7 @@ HedgeBacktestEngine and ranks them by risk-adjusted score (Sharpe proxy + return
 
 from __future__ import annotations
 
+from pathlib import Path
 import math
 from typing import Any
 
@@ -127,7 +128,13 @@ class AlphaOptimizer:
         num_candles: int = 2_880,
         base_config: AppConfig | None = None,
     ) -> list[AlphaCandidateResult]:
-        cfg_base = base_config.model_copy(deep=True) if base_config else AppConfig()
+        if base_config is not None:
+            cfg_base = base_config.model_copy(deep=True)
+        elif Path("config/settings.yaml").exists():
+            cfg_base = AppConfig.from_yaml("config/settings.yaml")
+        else:
+            cfg_base = AppConfig()
+            cfg_base.risk.initial_capital = max(cfg_base.risk.initial_capital, 10_000.0)
         existing_sym_cfg = cfg_base.symbols.get(symbol)
         if existing_sym_cfg is None:
             tick = 0.1 if start_price >= 1000 else 0.01 if start_price >= 10 else 0.0001
