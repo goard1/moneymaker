@@ -198,9 +198,20 @@ def ask_chart_ai(prompt: str, context: dict[str, Any], reflection_text: str = ""
 
     gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
     if _is_real_api_key(gemini_key):
+        is_aq = gemini_key.startswith("AQ.")
+        urls_to_try = []
         for gem_model in ("gemini-2.5-flash", "gemini-2.0-flash"):
+            studio_url = f"https://generativelanguage.googleapis.com/v1beta/models/{gem_model}:generateContent?key={gemini_key}"
+            vertex_url = f"https://aiplatform.googleapis.com/v1/publishers/google/models/{gem_model}:generateContent?key={gemini_key}"
+            if is_aq:
+                urls_to_try.append((f"{gem_model}-vertex", vertex_url))
+                urls_to_try.append((gem_model, studio_url))
+            else:
+                urls_to_try.append((gem_model, studio_url))
+                urls_to_try.append((f"{gem_model}-vertex", vertex_url))
+
+        for label, url in urls_to_try:
             try:
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/{gem_model}:generateContent?key={gemini_key}"
                 resp = httpx.post(
                     url,
                     json={
@@ -213,9 +224,9 @@ def ask_chart_ai(prompt: str, context: dict[str, Any], reflection_text: str = ""
                 resp.raise_for_status()
                 data = resp.json()
                 text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
-                return {"ok": True, "provider": gem_model, "answer": text}
+                return {"ok": True, "provider": label, "answer": text}
             except Exception as exc:
-                logger.warning("Gemini (%s) chart AI failed, falling back: %s", gem_model, exc)
+                logger.warning("Gemini (%s) chart AI failed, trying next: %s", label, exc)
 
     openai_key = os.getenv("OPENAI_API_KEY", "").strip()
     if _is_real_api_key(openai_key):
