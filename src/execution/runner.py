@@ -311,6 +311,21 @@ async def run_live_command(args: argparse.Namespace) -> int:
         state_path.parent.mkdir(parents=True, exist_ok=True)
         state_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
+    kline_cache: dict[tuple[str, str], tuple[int, list[Candle]]] = {}
+
+    def _get_cached_klines(
+        sym: str, interval: str, lookback_ms: int, ttl_ms: int, now_ms: int
+    ) -> list[Candle]:
+        key = (sym, interval)
+        cached = kline_cache.get(key)
+        if cached is not None and (now_ms - cached[0]) < ttl_ms and cached[1]:
+            return cached[1]
+        data = fetcher.fetch_klines(sym, interval, now_ms - lookback_ms, now_ms)
+        if data:
+            kline_cache[key] = (now_ms, data)
+            return data
+        return cached[1] if cached is not None else []
+
     async with BybitLiveBroker(
         config=config,
         api_key=api_key,
@@ -369,9 +384,9 @@ async def run_live_command(args: argparse.Namespace) -> int:
 
                 if not risk_manager.is_in_cooldown(now_ms):
                     for sym in config.symbols:
-                        c5 = fetcher.fetch_klines(sym, "5m", now_ms - 12 * 3_600_000, now_ms)
-                        c1h = fetcher.fetch_klines(sym, "1h", now_ms - 180 * 3_600_000, now_ms)
-                        c4h = fetcher.fetch_klines(sym, "4h", now_ms - 480 * 3_600_000, now_ms)
+                        c5 = _get_cached_klines(sym, "5m", 12 * 3_600_000, 30_000, now_ms)
+                        c1h = _get_cached_klines(sym, "1h", 180 * 3_600_000, 300_000, now_ms)
+                        c4h = _get_cached_klines(sym, "4h", 480 * 3_600_000, 900_000, now_ms)
                         if not c5:
                             continue
                         mark_prices.setdefault(sym, c5[-1].close)
