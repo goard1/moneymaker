@@ -188,3 +188,99 @@ class AlphaOptimizer:
 
         results.sort(key=lambda r: r.score, reverse=True)
         return results
+
+    def optimize_optuna(
+        self,
+        symbol: str = "BTCUSDT",
+        candles_1m: list[Candle] | None = None,
+        start_price: float = 60_000.0,
+        num_candles: int = 1_440,
+        n_trials: int = 10,
+        regime: str = "mixed",
+        base_config: AppConfig | None = None,
+    ) -> list[AlphaCandidateResult]:
+        """Run Optuna TPE Bayesian optimization over strategy hyperparameters."""
+        import optuna
+
+        optuna.logging.set_verbosity(optuna.logging.WARNING)
+
+        if base_config is not None:
+            cfg_base = base_config.model_copy(deep=True)
+        elif Path("config/settings.yaml").exists():
+            cfg_base = AppConfig.from_yaml("config/settings.yaml")
+        else:
+            cfg_base = AppConfig()
+            cfg_base.risk.initial_capital = max(cfg_base.risk.initial_capital, 10_000.0)
+
+        existing_sym_cfg = cfg_base.symbols.get(symbol)
+        if existing_sym_cfg is None:
+            tick = 0.1 if start_price >= 1000 else 0.01 if start_price >= 10 else 0.0001
+            existing_sym_cfg = SymbolConfig(
+                allocation=1.0,
+                qty_step=0.001,
+                min_qty=0.001,
+                tick_size=tick,
+            )
+        else:
+            existing_sym_cfg = existing_sym_cfg.model_copy(update={"allocation": 1.0})
+        cfg_base.symbols = {symbol: existing_sym_cfg}
+
+        data_1m = (
+            candles_1m
+            if candles_1m and len(candles_1m) >= 300
+            else generate_synthetic_1m_candles(
+                num_candles=num_candles,
+                start_price=max(1.0, start_price),
+                regime=regime,
+                seed=42,
+            )
+        )
+        candles_by_sym = {symbol: data_1m}
+        trial_results: list[AlphaCandidateResult] = []
+
+        def objective(trial: optuna.Trial) -> float:
+            rsi_os = trial.suggest_int("rsi_oversold", 26, 40, step=2)
+            rsi_ob = trial.suggest_int("rsi_overbought", 60, 74, step=2)
+            mart_mult = trial.suggest_float("martingale_mult", 1.2, 1.7, step=0.1)
+            max_layers = trial.suggest_int("max_layers", 3, 6)
+            struct_on = trial.suggest_categorical("structure_filter_enabled", [True, False])
+            tp_mode = trial.suggest_categorical("tp_light_mode", ["trailing", "maker_fixed"])
+
+            overrides = {
+                "rsi_oversold": float(rsi_os),
+                "rsi_overbought": float(rsi_ob),
+                "martingale_mult": round(float(mart_mult), 2),
+                "max_layers": int(max_layers),
+                "structure_filter_enabled": bool(struct_on),
+                "tp_light_mode": str(tp_mode),
+            }
+            cfg = cfg_base.model_copy(deep=True)
+            for k, v in overrides.items():
+                if hasattr(cfg.strategy, k):
+                    setattr(cfg.strategy, k, v)
+
+            bt = HedgeBacktestEngine(cfg).run(candles_by_sym, use_ai_gate=False)
+            sharpe = _compute_sharpe_proxy(bt.equity_curve)
+            score = bt.total_return_pct - 0.65 * bt.max_drawdown_pct + 0.5 * max(-3.0, min(5.0, sharpe))
+            trial_results.append(
+                AlphaCandidateResult(
+                    name=f"Optuna Trial #{trial.number + 1}",
+                    description=f"RSI {rsi_os}/{rsi_ob} · 마틴 {mart_mult:.1f}x · 최대{max_layers}단 · {'구조ON' if struct_on else '구조OFF'} · {tp_mode}",
+                    params=overrides,
+                    total_return_pct=round(bt.total_return_pct, 2),
+                    max_drawdown_pct=round(bt.max_drawdown_pct, 2),
+                    win_rate_pct=round(bt.win_rate_pct, 2),
+                    closing_trades=bt.closing_trades,
+                    sharpe_proxy=round(sharpe, 2),
+                    score=round(score, 2),
+                )
+            )
+            return score
+
+        study = optuna.create_study(
+            direction="maximize",
+            sampler=optuna.samplers.TPESampler(seed=42),
+        )
+        study.optimize(objective, n_trials=max(3, n_trials))
+        trial_results.sort(key=lambda r: r.score, reverse=True)
+        return trial_results[:5]

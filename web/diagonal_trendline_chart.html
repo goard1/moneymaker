@@ -638,7 +638,10 @@
             <span class="text-xs font-semibold text-white">🧬 백테스트 알파 파라미터 탐색기</span>
             <span class="ml-1.5 px-1.5 py-0.5 rounded text-[10px] bg-[#089981]/15 text-[#089981] border border-[#089981]/30">HedgeBacktestEngine</span>
           </div>
-          <button id="btnRunAlphaOpt" class="px-2.5 py-1 rounded-lg bg-[#089981] hover:bg-[#07846f] text-white text-[11px] font-semibold transition-colors">⚡ 최적 전략 탐색</button>
+          <div class="flex items-center gap-1.5">
+            <button id="btnRunAlphaOpt" class="px-2.5 py-1 rounded-lg bg-[#089981] hover:bg-[#07846f] text-white text-[11px] font-semibold transition-colors">⚡ 프리셋 5종</button>
+            <button id="btnRunOptunaOpt" class="px-2.5 py-1 rounded-lg bg-[#2962FF] hover:bg-[#1e4bd8] text-white text-[11px] font-semibold transition-colors">🧬 Optuna 탐색</button>
+          </div>
         </div>
         <div id="gdAlphaResults" class="space-y-2 font-mono tabular-nums text-[11px] max-h-52 overflow-y-auto tv-scroll">
           <div class="p-2.5 rounded-lg bg-[#131722] border border-[#2A2E39] text-[#787B86]">"⚡ 최적 전략 탐색"을 누르면 현재 종목 기준으로 5가지 퀀트 프리셋(균형/구조필터/메이커/방어/돌파)을 백테스트해 샤프·MDD 기준 상위 조합을 추천합니다.</div>
@@ -4743,18 +4746,21 @@ async function runReflectAgent(silent = false) {
   }
 }
 
-async function runAlphaOptimizer() {
+async function runAlphaOptimizer(mode = "presets") {
   const box = document.getElementById("gdAlphaResults");
-  const btn = document.getElementById("btnRunAlphaOpt");
-  if (box) box.innerHTML = `<div class="p-2.5 rounded-lg bg-[#131722] border border-[#2A2E39] text-[#089981]">⏳ ${state.symbol} 기준 5개 알파 프리셋 백테스트 실행 중...</div>`;
-  if (btn) btn.disabled = true;
+  const btnP = document.getElementById("btnRunAlphaOpt");
+  const btnO = document.getElementById("btnRunOptunaOpt");
+  const isOptuna = mode === "optuna";
+  if (box) box.innerHTML = `<div class="p-2.5 rounded-lg bg-[#131722] border border-[#2A2E39] text-[#089981]">⏳ ${state.symbol} 기준 ${isOptuna ? "Optuna TPE 8회 탐색" : "5개 알파 프리셋"} 백테스트 실행 중...</div>`;
+  if (btnP) btnP.disabled = true;
+  if (btnO) btnO.disabled = true;
   const baseUrl = location.protocol.startsWith("http") ? "" : "http://127.0.0.1:8765";
   const lastC = state.candles?.[state.candles.length - 1];
   try {
     const res = await fetch(`${baseUrl}/api/optimize`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ symbol: state.symbol, price: lastC?.c || 60000 }),
+      body: JSON.stringify({ symbol: state.symbol, price: lastC?.c || 60000, mode, n_trials: 8 }),
     });
     const data = await res.json();
     if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
@@ -4781,12 +4787,14 @@ async function runAlphaOptimizer() {
   } catch (err) {
     if (box) box.innerHTML = `<div class="p-2.5 rounded-lg bg-[#131722] border border-[#2A2E39] text-[#F59E0B]">백테스트 서버 연결 실패 (${err.message}) — chart_server.py 실행 시 동작합니다.</div>`;
   } finally {
-    if (btn) btn.disabled = false;
+    if (btnP) btnP.disabled = false;
+    if (btnO) btnO.disabled = false;
   }
 }
 
 document.getElementById("btnRunReflect")?.addEventListener("click", () => runReflectAgent(false));
-document.getElementById("btnRunAlphaOpt")?.addEventListener("click", runAlphaOptimizer);
+document.getElementById("btnRunAlphaOpt")?.addEventListener("click", () => runAlphaOptimizer("presets"));
+document.getElementById("btnRunOptunaOpt")?.addEventListener("click", () => runAlphaOptimizer("optuna"));
 runReflectAgent(true);
 
 async function fetchBotState() {

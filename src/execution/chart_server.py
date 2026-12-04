@@ -12,9 +12,12 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from dotenv import load_dotenv
 
 from src.ai.reflector import ReflectAgent, load_reflection
 from src.backtest.optimizer import AlphaOptimizer
+
+load_dotenv()
 
 logger = logging.getLogger(__name__)
 
@@ -370,9 +373,20 @@ def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
                     body = json.loads(raw_body.decode("utf-8"))
                     sym = str(body.get("symbol") or "BTCUSDT").strip() or "BTCUSDT"
                     start_price = float(body.get("price") or 60000.0)
-                    results = AlphaOptimizer().optimize(symbol=sym, start_price=start_price, num_candles=1440)
+                    mode = str(body.get("mode") or "presets").strip().lower()
+                    opt = AlphaOptimizer()
+                    if mode == "optuna":
+                        n_trials = max(4, min(20, int(body.get("n_trials") or 8)))
+                        results = opt.optimize_optuna(
+                            symbol=sym,
+                            start_price=start_price,
+                            num_candles=1440,
+                            n_trials=n_trials,
+                        )
+                    else:
+                        results = opt.optimize(symbol=sym, start_price=start_price, num_candles=1440)
                     payload = json.dumps(
-                        {"ok": True, "symbol": sym, "candidates": [r.model_dump() for r in results]},
+                        {"ok": True, "symbol": sym, "mode": mode, "candidates": [r.model_dump() for r in results]},
                         ensure_ascii=False,
                     ).encode("utf-8")
                     self.send_response(HTTPStatus.OK)

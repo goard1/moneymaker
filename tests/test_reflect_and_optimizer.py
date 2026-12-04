@@ -61,3 +61,16 @@ def test_alpha_optimizer_ranks_presets() -> None:
     scores = [r.score for r in results]
     assert scores == sorted(scores, reverse=True)
     assert all(r.name for r in results)
+
+
+def test_alpha_optimizer_optuna_runs() -> None:
+    results = AlphaOptimizer().optimize_optuna(
+        symbol="BTCUSDT",
+        start_price=60_000.0,
+        num_candles=720,
+        n_trials=4,
+    )
+    assert len(results) == 4
+    scores = [r.score for r in results]
+    assert scores == sorted(scores, reverse=True)
+    assert all(r.name.startswith("Optuna Trial") for r in results)
