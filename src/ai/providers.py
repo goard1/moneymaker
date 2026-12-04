@@ -92,42 +92,66 @@ class GeminiReviewer(_HTTPReviewer):
 
     provider_name = "gemini"
     env_var_name = "GEMINI_API_KEY"
-    default_model = "gemini-flash-lite-latest"
+    default_model = "gemini-3.5-flash-lite"
     default_base_url = "https://generativelanguage.googleapis.com/v1beta"
+    fallback_models: tuple[str, ...] = (
+        "gemini-3.5-flash-lite",
+        "gemini-4-hydrogen",
+        "gemini-3.6-flash",
+        "gemini-flash-lite-latest",
+    )
 
     async def _call_api(self, system_prompt: str, user_prompt: str) -> str:
         api_key = self._require_api_key()
-        url = f"{self.base_url}/models/{self.model}:generateContent"
         headers = {
             "x-goog-api-key": api_key,
             "Content-Type": "application/json",
         }
-        payload = {
-            "system_instruction": {"parts": [{"text": system_prompt}]},
-            "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
-            "generationConfig": {
+        client = self._get_client()
+        models_to_try = [self.model] + [m for m in self.fallback_models if m != self.model]
+        last_exc: Exception | None = None
+
+        for model_id in models_to_try:
+            url = f"{self.base_url}/models/{model_id}:generateContent"
+            gen_cfg: dict[str, Any] = {
                 "temperature": 0.1,
                 "responseMimeType": "application/json",
-            },
-        }
-        client = self._get_client()
-        response = await client.post(
-            url,
-            headers=headers,
-            json=payload,
-            timeout=self.timeout_seconds,
-        )
-        response.raise_for_status()
-        data = response.json()
+            }
+            if "flash-lite" in model_id and "latest" not in model_id:
+                gen_cfg["thinkingConfig"] = {"thinkingLevel": "MINIMAL"}
+            elif "hydrogen" in model_id or "3.6" in model_id or "3.8" in model_id:
+                gen_cfg["thinkingConfig"] = {"thinkingLevel": "LOW"}
 
-        candidates = data.get("candidates")
-        if not isinstance(candidates, list) or not candidates:
-            raise AIResponseParseError(f"Gemini response missing candidates: {data}")
-        parts = candidates[0].get("content", {}).get("parts", [])
-        texts = [p.get("text", "") for p in parts if isinstance(p, dict) and p.get("text")]
-        if not texts:
-            raise AIResponseParseError(f"Gemini response candidate missing text parts: {data}")
-        return "\n".join(texts)
+            payload = {
+                "system_instruction": {"parts": [{"text": system_prompt}]},
+                "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+                "generationConfig": gen_cfg,
+            }
+            try:
+                response = await client.post(
+                    url,
+                    headers=headers,
+                    json=payload,
+                    timeout=self.timeout_seconds,
+                )
+                response.raise_for_status()
+                data = response.json()
+
+                candidates = data.get("candidates")
+                if not isinstance(candidates, list) or not candidates:
+                    raise AIResponseParseError(f"Gemini response missing candidates: {data}")
+                parts = candidates[0].get("content", {}).get("parts", [])
+                texts = [p.get("text", "") for p in parts if isinstance(p, dict) and p.get("text")]
+                if not texts:
+                    raise AIResponseParseError(f"Gemini response candidate missing text parts: {data}")
+                return "\n".join(texts)
+            except Exception as exc:
+                last_exc = exc
+                continue
+
+        if last_exc is not None:
+            raise last_exc
+        raise AIResponseParseError("No Gemini model succeeded")
 
 
 class OpenAIReviewer(_HTTPReviewer):
