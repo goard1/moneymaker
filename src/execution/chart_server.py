@@ -204,7 +204,7 @@ def ask_chart_ai(prompt: str, context: dict[str, Any], reflection_text: str = ""
             "contents": [{"role": "user", "parts": [{"text": user_msg}]}],
             "generationConfig": {"temperature": 0.3, "maxOutputTokens": 900},
         }
-        candidate_models = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-2.5-flash"]
+        candidate_models = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-flash-latest"]
         urls_to_try: list[tuple[str, str]] = [
             (m, f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent")
             for m in candidate_models
