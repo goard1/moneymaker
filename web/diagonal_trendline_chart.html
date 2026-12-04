@@ -26,7 +26,6 @@
       color: var(--foreground);
       margin: 0;
       padding: 0;
-      overflow: hidden;
     }
     canvas { touch-action: none; }
     .tabular-nums { font-variant-numeric: tabular-nums; }
@@ -37,7 +36,7 @@
     .tv-tab-btn.active { color: #D1D4DC; border-bottom: 2px solid #2962FF; }
   </style>
 </head>
-<body class="bg-[#131722] text-[#D1D4DC] antialiased h-screen w-screen flex flex-col overflow-hidden select-none">
+<body class="bg-[#131722] text-[#D1D4DC] antialiased min-h-screen w-full flex flex-col overflow-x-hidden overflow-y-auto tv-scroll select-none">
 
   <!-- TOP TOOLBAR (TradingView Supercharts Header) -->
   <header class="h-11 shrink-0 bg-[#1E222D] border-b border-[#2A2E39] px-2 flex items-center justify-between gap-2 text-xs">
@@ -115,6 +114,8 @@
 
       <button id="btnAiAskModal" class="px-2.5 py-1 rounded font-semibold bg-gradient-to-r from-[#2962FF] to-[#8B5CF6] text-white hover:opacity-90 transition-opacity" title="현재 차트 값과 함께 AI에게 질문하기">✨ AI</button>
 
+      <button id="btnScrollGrokDesk" class="px-2 py-1 rounded font-semibold bg-[#131722] border border-[#2A2E39] hover:border-[#8B5CF6] text-[#A78BFA] transition-colors" title="아래 그록데스크 비주얼 화면으로 이동">⚡ 데스크 ↓</button>
+
       <button id="btnLive" class="px-2.5 py-1 rounded font-semibold bg-[#2962FF] text-white hover:opacity-90 transition-opacity">실시간</button>
 
       <button id="btnSnapshot" class="p-1.5 rounded hover:bg-[#2A2E39] text-[#787B86] hover:text-white" title="차트 PNG 저장">
@@ -136,7 +137,7 @@
   </header>
 
   <!-- MAIN SUPERCHARTS WORKSPACE -->
-  <div class="flex-1 flex min-h-0 overflow-hidden">
+  <div id="chartWorkspace" class="h-[calc(100vh-44px)] min-h-[580px] flex min-h-0 overflow-hidden shrink-0">
 
     <!-- LEFT DRAWING TOOLBAR (TradingView Vertical Rail) -->
     <aside class="w-11 shrink-0 bg-[#1E222D] border-r border-[#2A2E39] py-2 flex flex-col items-center gap-1 overflow-y-auto tv-scroll">
@@ -373,6 +374,240 @@
       </div>
     </aside>
   </div>
+
+  <!-- GROK DESK VISUAL INTELLIGENCE TERMINAL (Scrollable Below Chart) -->
+  <section id="grokDeskSection" class="w-full bg-gradient-to-b from-[#0D111A] via-[#131722] to-[#0B0F17] border-t-2 border-[#2A2E39] px-4 py-6 lg:px-6 space-y-5">
+    <!-- Grok Desk Header -->
+    <div class="max-w-[1800px] mx-auto flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#2A2E39]">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-[#2962FF] via-[#6366F1] to-[#8B5CF6] flex items-center justify-center shadow-lg shadow-[#2962FF]/20 text-white font-black text-base">G</div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h2 class="text-base font-bold text-white tracking-tight">GROK DESK · QUANT VISUAL TERMINAL</h2>
+            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#089981]/15 text-[#089981] border border-[#089981]/30">
+              <span class="w-1.5 h-1.5 rounded-full bg-[#089981] animate-pulse"></span>LIVE SYNC
+            </span>
+            <span id="gdSymBadge" class="px-2 py-0.5 rounded bg-[#1E222D] border border-[#2A2E39] text-[11px] font-mono font-semibold text-[#60A5FA]">BTCUSDT · 5m</span>
+            <span id="gdRegimeBadge" class="px-2 py-0.5 rounded bg-[#1E222D] border border-[#2A2E39] text-[11px] font-semibold text-[#F59E0B]">레짐 분석중</span>
+          </div>
+          <p class="text-[11px] text-[#787B86] mt-0.5">멀티 에이전트 합의 · 오더플로우 압력 · 매물대 사다리 · 실시간 AI 브리핑을 한눈에 보는 비주얼 데스크</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button id="btnGdQuickBrief" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gradient-to-r from-[#2962FF] to-[#8B5CF6] text-white hover:opacity-90 transition-opacity shadow-md shadow-[#2962FF]/20">✨ Grok 즉시 브리핑</button>
+        <button id="btnScrollChartTop" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#1E222D] border border-[#2A2E39] hover:border-[#2962FF] text-[#D1D4DC] transition-colors">↑ 차트 위로</button>
+      </div>
+    </div>
+
+    <!-- Row 1: 4 Visual KPI & Gauge Cards -->
+    <div class="max-w-[1800px] mx-auto grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+
+      <!-- Card 1: AI & Technical Signal Gauge -->
+      <div class="bg-[#1E222D]/90 border border-[#2A2E39] rounded-xl p-4 flex flex-col justify-between shadow-lg">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-semibold text-white">🎯 종합 퀀트 시그널 게이지</span>
+          <span id="gdGaugeVerdict" class="px-2 py-0.5 rounded text-[10px] font-bold bg-[#131722] text-[#F59E0B]">중립</span>
+        </div>
+        <div class="flex items-center justify-center my-1">
+          <svg viewBox="0 0 200 115" class="w-48 h-28 overflow-visible">
+            <defs>
+              <linearGradient id="gdGaugeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#F23645" />
+                <stop offset="50%" stop-color="#F59E0B" />
+                <stop offset="100%" stop-color="#089981" />
+              </linearGradient>
+            </defs>
+            <!-- Background Arc -->
+            <path d="M 20 95 A 80 80 0 0 1 180 95" fill="none" stroke="#131722" stroke-width="14" stroke-linecap="round" />
+            <!-- Active Gradient Arc -->
+            <path id="gdGaugeArc" d="M 20 95 A 80 80 0 0 1 180 95" fill="none" stroke="url(#gdGaugeGrad)" stroke-width="14" stroke-linecap="round" stroke-dasharray="251.2" stroke-dashoffset="125.6" />
+            <!-- Needle -->
+            <line id="gdGaugeNeedle" x1="100" y1="95" x2="100" y2="28" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round" transform="rotate(0 100 95)" />
+            <circle cx="100" cy="95" r="5" fill="#FFFFFF" />
+            <text id="gdGaugeScore" x="100" y="76" text-anchor="middle" fill="#FFFFFF" font-size="22" font-weight="800" class="font-mono">50</text>
+            <text x="20" y="112" text-anchor="middle" fill="#F23645" font-size="9" font-weight="600">SELL</text>
+            <text x="100" y="112" text-anchor="middle" fill="#787B86" font-size="9" font-weight="600">NEUTRAL</text>
+            <text x="180" y="112" text-anchor="middle" fill="#089981" font-size="9" font-weight="600">BUY</text>
+          </svg>
+        </div>
+        <div class="grid grid-cols-3 gap-1.5 pt-2 border-t border-[#2A2E39] text-[11px] font-mono tabular-nums text-center">
+          <div class="bg-[#131722] rounded p-1.5"><div class="text-[10px] text-[#787B86]">RSI(14)</div><strong id="gdRsiVal" class="text-white">-</strong></div>
+          <div class="bg-[#131722] rounded p-1.5"><div class="text-[10px] text-[#787B86]">EMA 추세</div><strong id="gdEmaVal" class="text-white">-</strong></div>
+          <div class="bg-[#131722] rounded p-1.5"><div class="text-[10px] text-[#787B86]">박스 위치</div><strong id="gdBoxVal" class="text-white">-</strong></div>
+        </div>
+      </div>
+
+      <!-- Card 2: Multi-Agent Consensus Board -->
+      <div class="bg-[#1E222D]/90 border border-[#2A2E39] rounded-xl p-4 flex flex-col justify-between shadow-lg">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-semibold text-white">🧠 멀티 에이전트 심사 합의</span>
+          <span id="gdConsensusBadge" class="px-2 py-0.5 rounded text-[10px] font-bold bg-[#131722] text-[#60A5FA]">합의 대기</span>
+        </div>
+        <div id="gdAgentsGrid" class="grid grid-cols-2 gap-2 my-1">
+          <div class="bg-[#131722] border border-[#2A2E39] rounded-lg p-2">
+            <div class="text-[10px] text-[#787B86]">추세 에이전트</div>
+            <div class="flex items-center justify-between mt-1"><strong id="gdAgTrendVote" class="text-xs font-mono">-</strong><span id="gdAgTrendConf" class="text-[10px] font-mono text-[#787B86]">-</span></div>
+          </div>
+          <div class="bg-[#131722] border border-[#2A2E39] rounded-lg p-2">
+            <div class="text-[10px] text-[#787B86]">평균회귀 에이전트</div>
+            <div class="flex items-center justify-between mt-1"><strong id="gdAgMrVote" class="text-xs font-mono">-</strong><span id="gdAgMrConf" class="text-[10px] font-mono text-[#787B86]">-</span></div>
+          </div>
+          <div class="bg-[#131722] border border-[#2A2E39] rounded-lg p-2">
+            <div class="text-[10px] text-[#787B86]">리스크 · 변동성</div>
+            <div class="flex items-center justify-between mt-1"><strong id="gdAgRiskVote" class="text-xs font-mono">-</strong><span id="gdAgRiskConf" class="text-[10px] font-mono text-[#787B86]">-</span></div>
+          </div>
+          <div class="bg-[#131722] border border-[#2A2E39] rounded-lg p-2">
+            <div class="text-[10px] text-[#787B86]">Grok AI 게이트</div>
+            <div class="flex items-center justify-between mt-1"><strong id="gdAgAiVote" class="text-xs font-mono">-</strong><span id="gdAgAiConf" class="text-[10px] font-mono text-[#787B86]">-</span></div>
+          </div>
+        </div>
+        <div class="space-y-1 pt-2 border-t border-[#2A2E39]">
+          <div class="flex justify-between text-[10px] font-mono text-[#787B86]">
+            <span>LONG <strong id="gdConsLongPct" class="text-[#089981]">0%</strong></span>
+            <span>HOLD <strong id="gdConsHoldPct" class="text-[#F59E0B]">0%</strong></span>
+            <span>SHORT <strong id="gdConsShortPct" class="text-[#F23645]">0%</strong></span>
+          </div>
+          <div class="w-full h-2 rounded-full bg-[#131722] overflow-hidden flex">
+            <div id="gdBarLong" class="bg-[#089981] h-full transition-all duration-300" style="width:33%"></div>
+            <div id="gdBarHold" class="bg-[#F59E0B] h-full transition-all duration-300" style="width:34%"></div>
+            <div id="gdBarShort" class="bg-[#F23645] h-full transition-all duration-300" style="width:33%"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Card 3: Account, Exposure & Risk Meter -->
+      <div class="bg-[#1E222D]/90 border border-[#2A2E39] rounded-xl p-4 flex flex-col justify-between shadow-lg">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-semibold text-white">💼 계좌 · 포지션 익스포저</span>
+          <span id="gdBotModeBadge" class="px-2 py-0.5 rounded text-[10px] font-semibold bg-[#131722] text-[#787B86]">대기</span>
+        </div>
+        <div class="grid grid-cols-3 gap-2 font-mono tabular-nums text-xs">
+          <div class="bg-[#131722] rounded-lg p-2"><div class="text-[10px] text-[#787B86]">총 자산</div><strong id="gdEquity" class="text-white text-xs">-</strong></div>
+          <div class="bg-[#131722] rounded-lg p-2"><div class="text-[10px] text-[#787B86]">미실현</div><strong id="gdUpnl" class="text-xs">-</strong></div>
+          <div class="bg-[#131722] rounded-lg p-2"><div class="text-[10px] text-[#787B86]">금고</div><strong id="gdVault" class="text-white text-xs">-</strong></div>
+        </div>
+        <div class="space-y-1.5 my-2 text-[11px] font-mono tabular-nums">
+          <div class="flex items-center justify-between">
+            <span class="text-[#089981] font-semibold">LONG <span id="gdLongLayer" class="text-[#787B86]">0단</span></span>
+            <span id="gdLongPnl">-</span>
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="text-[#F23645] font-semibold">SHORT <span id="gdShortLayer" class="text-[#787B86]">0단</span></span>
+            <span id="gdShortPnl">-</span>
+          </div>
+        </div>
+        <div class="space-y-1 pt-2 border-t border-[#2A2E39]">
+          <div class="flex justify-between text-[10px] text-[#787B86]">
+            <span>변동성 리스크 미터</span>
+            <strong id="gdRiskLevelText" class="font-mono text-white">-</strong>
+          </div>
+          <div class="w-full h-2 rounded-full bg-[#131722] overflow-hidden">
+            <div id="gdRiskMeterBar" class="h-full bg-gradient-to-r from-[#089981] via-[#F59E0B] to-[#F23645] transition-all duration-300" style="width:25%"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Card 4: AI Desk Cost & Efficiency -->
+      <div class="bg-[#1E222D]/90 border border-[#2A2E39] rounded-xl p-4 flex flex-col justify-between shadow-lg">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-semibold text-white">⚡ AI 비용 · 캐시 방어율</span>
+          <span class="px-2 py-0.5 rounded text-[10px] font-mono bg-[#131722] text-[#06B6D4]">Catminal Guard</span>
+        </div>
+        <div class="grid grid-cols-2 gap-2 font-mono tabular-nums text-xs">
+          <div class="bg-[#131722] rounded-lg p-2"><div class="text-[10px] text-[#787B86]">오늘 비용</div><strong id="gdAiCostToday" class="text-[#089981]">$0.0000</strong></div>
+          <div class="bg-[#131722] rounded-lg p-2"><div class="text-[10px] text-[#787B86]">절약 금액</div><strong id="gdAiSavedUsd" class="text-[#06B6D4]">$0.0000</strong></div>
+        </div>
+        <div class="space-y-2 my-2 text-[11px] font-mono">
+          <div>
+            <div class="flex justify-between text-[10px] text-[#787B86] mb-1"><span>일일 호출 한도</span><span id="gdAiCallsText" class="text-white">0 / 100</span></div>
+            <div class="w-full h-1.5 rounded-full bg-[#131722] overflow-hidden"><div id="gdAiCallsBar" class="h-full bg-[#2962FF] transition-all" style="width:0%"></div></div>
+          </div>
+          <div>
+            <div class="flex justify-between text-[10px] text-[#787B86] mb-1"><span>로컬 차단 + 캐시 효율</span><span id="gdAiEffText" class="text-[#089981]">0%</span></div>
+            <div class="w-full h-1.5 rounded-full bg-[#131722] overflow-hidden"><div id="gdAiEffBar" class="h-full bg-[#089981] transition-all" style="width:0%"></div></div>
+          </div>
+        </div>
+        <div id="gdAiLimitFooter" class="text-[10px] font-mono text-[#787B86] pt-2 border-t border-[#2A2E39]">시간당 0/12 · 월 예상 $0.00</div>
+      </div>
+    </div>
+
+    <!-- Row 2: 3-Column Visual Analytics Grid -->
+    <div class="max-w-[1800px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+      <!-- Left (4 cols): Orderflow Pressure & MTF Heatmap -->
+      <div class="lg:col-span-4 bg-[#1E222D]/90 border border-[#2A2E39] rounded-xl p-4 space-y-4 shadow-lg">
+        <div class="flex items-center justify-between border-b border-[#2A2E39] pb-2">
+          <span class="text-xs font-semibold text-white">🔥 오더플로우 · 멀티 타임프레임 히트맵</span>
+          <span class="text-[10px] text-[#787B86] font-mono">최근 24봉 기준</span>
+        </div>
+
+        <!-- Buy/Sell Volume Pressure -->
+        <div class="space-y-1.5">
+          <div class="flex justify-between text-[11px] font-mono">
+            <span class="text-[#089981] font-semibold">매수 압력 <strong id="gdBuyVolPct">50%</strong></span>
+            <span class="text-[#F23645] font-semibold"><strong id="gdSellVolPct">50%</strong> 매도 압력</span>
+          </div>
+          <div class="w-full h-3 rounded-full bg-[#131722] overflow-hidden flex border border-[#2A2E39]">
+            <div id="gdBuyVolBar" class="bg-gradient-to-r from-[#089981] to-[#10B981] h-full transition-all duration-300" style="width:50%"></div>
+            <div id="gdSellVolBar" class="bg-gradient-to-r from-[#EF4444] to-[#F23645] h-full transition-all duration-300" style="width:50%"></div>
+          </div>
+        </div>
+
+        <!-- MTF Heatmap Grid -->
+        <div>
+          <div class="text-[11px] text-[#787B86] mb-2">타임프레임별 추세 매트릭스</div>
+          <div id="gdMtfGrid" class="grid grid-cols-5 gap-1.5 font-mono tabular-nums text-center"></div>
+        </div>
+
+        <!-- Quick Market Telemetry -->
+        <div class="grid grid-cols-2 gap-2 pt-2 border-t border-[#2A2E39] text-[11px] font-mono tabular-nums">
+          <div class="bg-[#131722] rounded-lg p-2 flex justify-between"><span class="text-[#787B86]">ATR(14)</span><strong id="gdAtrVal" class="text-white">-</strong></div>
+          <div class="bg-[#131722] rounded-lg p-2 flex justify-between"><span class="text-[#787B86]">24봉 고/저폭</span><strong id="gdRangePct" class="text-white">-</strong></div>
+        </div>
+      </div>
+
+      <!-- Middle (4 cols): Key Levels Price Ladder -->
+      <div class="lg:col-span-4 bg-[#1E222D]/90 border border-[#2A2E39] rounded-xl p-4 space-y-3 shadow-lg">
+        <div class="flex items-center justify-between border-b border-[#2A2E39] pb-2">
+          <span class="text-xs font-semibold text-white">🪜 주요 가격대 비주얼 사다리</span>
+          <span class="text-[10px] text-[#787B86] font-mono">현재가 대비 이격도</span>
+        </div>
+        <div id="gdPriceLadder" class="space-y-2 font-mono tabular-nums text-xs">
+          <div class="text-[#787B86] text-[11px]">차트 데이터 로딩 중...</div>
+        </div>
+      </div>
+
+      <!-- Right (4 cols): Grok Desk Interactive AI Briefing & Recent Tickets -->
+      <div class="lg:col-span-4 bg-[#1E222D]/90 border border-[#2A2E39] rounded-xl p-4 flex flex-col justify-between space-y-3 shadow-lg">
+        <div class="flex items-center justify-between border-b border-[#2A2E39] pb-2">
+          <span class="text-xs font-semibold text-white">✨ Grok 실시간 브리핑 · 심사 티켓</span>
+          <span id="gdAiProviderBadge" class="px-2 py-0.5 rounded text-[10px] font-semibold bg-[#2962FF]/20 text-[#60A5FA] border border-[#2962FF]/40">대기</span>
+        </div>
+
+        <div class="flex flex-wrap gap-1.5 text-[11px]">
+          <button data-gd-prompt="현재 차트 기준으로 롱/숏 시나리오별 확률과 핵심 가격대를 요약해줘" class="gd-quick-chip px-2 py-1 rounded bg-[#131722] border border-[#2A2E39] hover:border-[#8B5CF6] text-[#D1D4DC]">시나리오 확률</button>
+          <button data-gd-prompt="지금 바로 진입한다면 손절가·익절가와 손익비(R:R)를 잡아줘" class="gd-quick-chip px-2 py-1 rounded bg-[#131722] border border-[#2A2E39] hover:border-[#8B5CF6] text-[#D1D4DC]">타점 · R:R</button>
+          <button data-gd-prompt="현재 봇 포지션과 리스크 관리 관점에서 주의할 점을 알려줘" class="gd-quick-chip px-2 py-1 rounded bg-[#131722] border border-[#2A2E39] hover:border-[#8B5CF6] text-[#D1D4DC]">리스크 점검</button>
+        </div>
+
+        <div class="flex gap-1.5">
+          <input id="gdAiInput" type="text" placeholder="그록 데스크에 질문하기... (Enter 전송)" class="flex-1 px-2.5 py-1.5 rounded-lg bg-[#131722] border border-[#2A2E39] text-white text-xs focus:outline-none focus:border-[#8B5CF6]" />
+          <button id="btnGdSendAi" class="px-3 py-1.5 rounded-lg bg-[#2962FF] hover:bg-[#1e4bd8] text-white text-xs font-semibold shrink-0">전송</button>
+        </div>
+
+        <div id="gdAiAnswer" class="p-2.5 rounded-lg bg-[#131722] border border-[#2A2E39] text-[11px] text-[#D1D4DC] whitespace-pre-wrap leading-relaxed max-h-40 overflow-y-auto tv-scroll">상단의 "✨ Grok 즉시 브리핑" 또는 칩을 누르면 현재 차트·지표·봇 상태를 종합해 브리핑합니다.</div>
+
+        <div class="space-y-1 pt-1 border-t border-[#2A2E39]">
+          <div class="text-[10px] font-semibold text-[#787B86] uppercase tracking-wider">최근 에이전트 심사 티켓</div>
+          <div id="gdTicketsFeed" class="space-y-1 max-h-28 overflow-y-auto tv-scroll text-[11px] font-mono text-[#787B86]">
+            <div>아직 생성된 데스크 티켓이 없습니다.</div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </section>
 
   <!-- SYMBOL SEARCH MODAL (TradingView Style) -->
   <div id="symbolModal" class="hidden fixed inset-0 z-50 bg-black/60 flex items-start justify-center pt-20 px-4">
@@ -3703,6 +3938,7 @@ function draw() {
       wavetrend: wtData && wtData.wt1[lastIdx] != null ? Number(wtData.wt1[lastIdx].toFixed(1)) : null,
     },
   };
+  if (typeof updateGrokDesk === "function") updateGrokDesk();
 }
 
 function stopLiveAndReplay() {
@@ -4091,7 +4327,346 @@ function updateBotPanel() {
       }).join("");
     }
   }
+  if (typeof updateGrokDesk === "function") updateGrokDesk();
 }
+
+function _gdCalcEmaLast(arr, period) {
+  if (!arr || !arr.length) return null;
+  const k = 2 / (period + 1);
+  let ema = arr[0];
+  for (let i = 1; i < arr.length; i++) ema = arr[i] * k + ema * (1 - k);
+  return ema;
+}
+
+function _gdCalcRsiLast(closes, period = 14) {
+  if (!closes || closes.length <= period) return null;
+  let gains = 0, losses = 0;
+  for (let i = 1; i <= period; i++) {
+    const d = closes[i] - closes[i - 1];
+    if (d >= 0) gains += d; else losses -= d;
+  }
+  let avgGain = gains / period, avgLoss = losses / period;
+  for (let i = period + 1; i < closes.length; i++) {
+    const d = closes[i] - closes[i - 1];
+    avgGain = (avgGain * (period - 1) + (d > 0 ? d : 0)) / period;
+    avgLoss = (avgLoss * (period - 1) + (d < 0 ? -d : 0)) / period;
+  }
+  if (avgLoss === 0) return 100;
+  return 100 - 100 / (1 + avgGain / avgLoss);
+}
+
+function updateGrokDesk() {
+  if (!document.getElementById("grokDeskSection")) return;
+  const candles = state.candles || [];
+  const lastC = candles[candles.length - 1];
+  const symBadge = document.getElementById("gdSymBadge");
+  if (symBadge) symBadge.textContent = `${state.symbol} · ${state.tf}`;
+
+  if (lastC) {
+    const closes = candles.map(c => c.c);
+    const ema20 = _gdCalcEmaLast(closes.slice(-60), 20);
+    const ema50 = _gdCalcEmaLast(closes.slice(-120), 50);
+    const rsi = _gdCalcRsiLast(closes.slice(-80), 14);
+    const snap = state._lastSnapshot || {};
+    const struct = snap.structure || {};
+    const boxPos = struct.box_pos_pct != null ? Number(struct.box_pos_pct) : 50;
+
+    // 1. Quant Signal Gauge Score (0..100)
+    let score = 50;
+    if (rsi != null) {
+      if (rsi < 30) score += 18;
+      else if (rsi < 45) score += 8;
+      else if (rsi > 70) score -= 18;
+      else if (rsi > 55) score -= 5;
+    }
+    if (ema20 != null && ema50 != null) {
+      if (lastC.c > ema20 && ema20 > ema50) score += 20;
+      else if (lastC.c < ema20 && ema20 < ema50) score -= 20;
+      else if (lastC.c > ema20) score += 8;
+      else score -= 8;
+    }
+    if (boxPos < 25) score += 10;
+    else if (boxPos > 75) score -= 10;
+    score = Math.max(4, Math.min(96, Math.round(score)));
+
+    const arc = document.getElementById("gdGaugeArc");
+    const needle = document.getElementById("gdGaugeNeedle");
+    const scoreEl = document.getElementById("gdGaugeScore");
+    const verdictEl = document.getElementById("gdGaugeVerdict");
+    if (arc) {
+      const totalLen = 251.2;
+      arc.setAttribute("stroke-dashoffset", String((totalLen * (1 - score / 100)).toFixed(1)));
+    }
+    if (needle) {
+      const deg = -90 + (score / 100) * 180;
+      needle.setAttribute("transform", `rotate(${deg.toFixed(1)} 100 95)`);
+    }
+    if (scoreEl) scoreEl.textContent = String(score);
+    if (verdictEl) {
+      if (score >= 65) {
+        verdictEl.textContent = "매수 우위";
+        verdictEl.style.color = "#089981";
+      } else if (score <= 35) {
+        verdictEl.textContent = "매도 우위";
+        verdictEl.style.color = "#F23645";
+      } else {
+        verdictEl.textContent = "중립/관망";
+        verdictEl.style.color = "#F59E0B";
+      }
+    }
+
+    const rsiEl = document.getElementById("gdRsiVal");
+    if (rsiEl) {
+      rsiEl.textContent = rsi != null ? rsi.toFixed(1) : "-";
+      rsiEl.style.color = rsi == null ? "#fff" : rsi >= 70 ? "#F23645" : rsi <= 30 ? "#089981" : "#D1D4DC";
+    }
+    const emaEl = document.getElementById("gdEmaVal");
+    if (emaEl) {
+      const bull = ema20 != null && ema50 != null && ema20 >= ema50;
+      emaEl.textContent = ema20 == null ? "-" : bull ? "정배열 ▲" : "역배열 ▼";
+      emaEl.style.color = bull ? "#089981" : "#F23645";
+    }
+    const boxEl = document.getElementById("gdBoxVal");
+    if (boxEl) boxEl.textContent = `${boxPos.toFixed(1)}%`;
+
+    // Regime Badge
+    const regimeEl = document.getElementById("gdRegimeBadge");
+    if (regimeEl) {
+      if (ema20 && ema50 && lastC.c > ema20 && ema20 > ema50) {
+        regimeEl.textContent = "상승 추세 (BULL)";
+        regimeEl.style.color = "#089981";
+      } else if (ema20 && ema50 && lastC.c < ema20 && ema20 < ema50) {
+        regimeEl.textContent = "하락 추세 (BEAR)";
+        regimeEl.style.color = "#F23645";
+      } else {
+        regimeEl.textContent = "박스 횡보 (RANGE)";
+        regimeEl.style.color = "#F59E0B";
+      }
+    }
+
+    // 2. Multi-Agent Consensus Board
+    const trendVote = (ema20 && ema50 && lastC.c > ema20 && ema20 > ema50) ? "LONG" : (ema20 && ema50 && lastC.c < ema20 && ema20 < ema50) ? "SHORT" : "HOLD";
+    const mrVote = rsi != null ? (rsi < 36 ? "LONG" : rsi > 64 ? "SHORT" : "HOLD") : "HOLD";
+    const recent24 = candles.slice(-24);
+    const hi24 = Math.max(...recent24.map(c => c.h));
+    const lo24 = Math.min(...recent24.map(c => c.l));
+    const rangePct = lo24 > 0 ? ((hi24 - lo24) / lo24) * 100 : 0;
+    const riskVote = rangePct > 4.5 ? "HOLD" : score >= 58 ? "LONG" : score <= 42 ? "SHORT" : "HOLD";
+    const aiVote = score >= 62 ? "LONG" : score <= 38 ? "SHORT" : "HOLD";
+
+    const setAg = (voteId, confId, vote, conf) => {
+      const vEl = document.getElementById(voteId);
+      const cEl = document.getElementById(confId);
+      if (vEl) {
+        vEl.textContent = vote;
+        vEl.style.color = vote === "LONG" ? "#089981" : vote === "SHORT" ? "#F23645" : "#F59E0B";
+      }
+      if (cEl) cEl.textContent = `${conf}%`;
+    };
+    setAg("gdAgTrendVote", "gdAgTrendConf", trendVote, trendVote === "HOLD" ? 52 : 76);
+    setAg("gdAgMrVote", "gdAgMrConf", mrVote, mrVote === "HOLD" ? 55 : 74);
+    setAg("gdAgRiskVote", "gdAgRiskConf", riskVote, rangePct > 4.5 ? 82 : 68);
+    setAg("gdAgAiVote", "gdAgAiConf", aiVote, Math.min(92, Math.max(52, Math.abs(score - 50) * 2 + 45)));
+
+    const votes = [trendVote, mrVote, riskVote, aiVote];
+    const lPct = Math.round((votes.filter(v => v === "LONG").length / 4) * 100);
+    const sPct = Math.round((votes.filter(v => v === "SHORT").length / 4) * 100);
+    const hPct = 100 - lPct - sPct;
+    const setW = (id, pct) => { const el = document.getElementById(id); if (el) el.style.width = `${pct}%`; };
+    const setT = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+    setT("gdConsLongPct", `${lPct}%`);
+    setT("gdConsHoldPct", `${hPct}%`);
+    setT("gdConsShortPct", `${sPct}%`);
+    setW("gdBarLong", lPct);
+    setW("gdBarHold", hPct);
+    setW("gdBarShort", sPct);
+    const consBadge = document.getElementById("gdConsensusBadge");
+    if (consBadge) {
+      consBadge.textContent = lPct >= 50 ? "LONG 우세" : sPct >= 50 ? "SHORT 우세" : "관망 합의";
+      consBadge.style.color = lPct >= 50 ? "#089981" : sPct >= 50 ? "#F23645" : "#F59E0B";
+    }
+
+    // 3. Orderflow Pressure & MTF Heatmap
+    let buyVol = 0, sellVol = 0;
+    recent24.forEach(c => { if (c.c >= c.o) buyVol += (c.v || 1); else sellVol += (c.v || 1); });
+    const totVol = Math.max(1e-9, buyVol + sellVol);
+    const buyPct = Math.round((buyVol / totVol) * 100);
+    const sellPct = 100 - buyPct;
+    setT("gdBuyVolPct", `${buyPct}%`);
+    setT("gdSellVolPct", `${sellPct}%`);
+    setW("gdBuyVolBar", buyPct);
+    setW("gdSellVolBar", sellPct);
+    setT("gdAtrVal", struct.atr14 != null ? String(struct.atr14) : "-");
+    setT("gdRangePct", `${rangePct.toFixed(2)}%`);
+    setT("gdRiskLevelText", rangePct > 4 ? "높음 (High Vol)" : rangePct > 2 ? "보통 (Normal)" : "안정 (Low Vol)");
+    setW("gdRiskMeterBar", Math.min(100, Math.max(12, Math.round(rangePct * 18))));
+
+    // MTF Heatmap tiles
+    const mtfGrid = document.getElementById("gdMtfGrid");
+    if (mtfGrid) {
+      const tfs = ["1m", "5m", "15m", "1h", "4h"];
+      mtfGrid.innerHTML = tfs.map(tf => {
+        const arr = (tf === state.tf ? candles : (SEED_DATA[state.symbol]?.[tf] || []).map(r => ({ o: r[1], c: r[4] })));
+        let chg = 0, up = true, active = tf === state.tf;
+        if (arr && arr.length >= 10) {
+          const prev = arr[Math.max(0, arr.length - 12)].c;
+          const cur = arr[arr.length - 1].c;
+          chg = prev > 0 ? ((cur - prev) / prev) * 100 : 0;
+          up = chg >= 0;
+        }
+        const cls = Math.abs(chg) < 0.08
+          ? "bg-[#131722] border-[#2A2E39] text-[#F59E0B]"
+          : up
+          ? "bg-[#089981]/15 border-[#089981]/40 text-[#089981]"
+          : "bg-[#F23645]/15 border-[#F23645]/40 text-[#F23645]";
+        return `<div class="rounded-lg border p-2 ${cls} ${active ? "ring-1 ring-[#2962FF]" : ""}">
+          <div class="text-[10px] text-[#D1D4DC] font-bold">${tf}</div>
+          <div class="text-xs font-bold mt-0.5">${Math.abs(chg) < 0.08 ? "—" : up ? "▲" : "▼"}</div>
+          <div class="text-[10px]">${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%</div>
+        </div>`;
+      }).join("");
+    }
+
+    // 4. Key Levels Price Ladder
+    const ladderEl = document.getElementById("gdPriceLadder");
+    if (ladderEl) {
+      const symPos = state.botState?.positions?.[state.symbol] || {};
+      const levels = [];
+      if (struct.resistance) levels.push({ label: "저항 빗각 (Res)", price: Number(struct.resistance), color: "#F23645" });
+      if (struct.box_high) levels.push({ label: "박스 상단 (High)", price: Number(struct.box_high), color: "#FB7185" });
+      if (symPos.long?.tp_price) levels.push({ label: "롱 목표 TP", price: Number(symPos.long.tp_price), color: "#10B981" });
+      if (symPos.long?.avg_price) levels.push({ label: "롱 평단 (Entry)", price: Number(symPos.long.avg_price), color: "#06B6D4" });
+      if (symPos.short?.avg_price) levels.push({ label: "숏 평단 (Entry)", price: Number(symPos.short.avg_price), color: "#F59E0B" });
+      levels.push({ label: "현재가 (Mark)", price: lastC.c, color: "#2962FF", current: true });
+      if (struct.box_low) levels.push({ label: "박스 하단 (Low)", price: Number(struct.box_low), color: "#34D399" });
+      if (struct.support) levels.push({ label: "지지 빗각 (Sup)", price: Number(struct.support), color: "#089981" });
+      levels.sort((a, b) => b.price - a.price);
+
+      ladderEl.innerHTML = levels.map(lv => {
+        const diffPct = lastC.c > 0 ? ((lv.price - lastC.c) / lastC.c) * 100 : 0;
+        const barW = Math.min(100, Math.max(8, 100 - Math.abs(diffPct) * 15));
+        return `<div class="p-2 rounded-lg border ${lv.current ? "bg-[#2962FF]/15 border-[#2962FF]" : "bg-[#131722] border-[#2A2E39]"}">
+          <div class="flex items-center justify-between text-[11px]">
+            <span class="font-semibold" style="color:${lv.color}">${lv.label}</span>
+            <span class="text-white font-bold">${fmtPrice(lv.price, state.symbol)} <span class="text-[10px] text-[#787B86]">(${diffPct >= 0 ? "+" : ""}${diffPct.toFixed(2)}%)</span></span>
+          </div>
+          <div class="w-full h-1 rounded-full bg-[#1E222D] mt-1 overflow-hidden">
+            <div class="h-full rounded-full" style="width:${barW}%; background:${lv.color}"></div>
+          </div>
+        </div>`;
+      }).join("");
+    }
+  }
+
+  // 5. Bot Account & AI Cost Sync
+  const bot = state.botState;
+  const setTxt = (id, txt, col) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = txt;
+    if (col) el.style.color = col;
+  };
+  if (bot) {
+    setTxt("gdBotModeBadge", bot.mode || "LIVE", "#089981");
+    const acc = bot.account || {};
+    setTxt("gdEquity", acc.total_equity != null ? `$${Number(acc.total_equity).toFixed(2)}` : "-");
+    const upnl = Number(acc.unrealized_pnl || 0);
+    setTxt("gdUpnl", acc.unrealized_pnl != null ? `${upnl >= 0 ? "+" : ""}$${upnl.toFixed(2)}` : "-", upnl >= 0 ? "#089981" : "#F23645");
+    setTxt("gdVault", acc.vault_balance != null ? `$${Number(acc.vault_balance).toFixed(2)}` : "-");
+
+    const pos = bot.positions?.[state.symbol] || {};
+    const lg = pos.long || {}, sh = pos.short || {};
+    setTxt("gdLongLayer", `${lg.layer || 0}단`);
+    setTxt("gdShortLayer", `${sh.layer || 0}단`);
+    const lp = Number(lg.upnl || 0), sp = Number(sh.upnl || 0);
+    setTxt("gdLongPnl", lg.qty > 0 ? `${lp >= 0 ? "+" : ""}$${lp.toFixed(2)} (${Number(lg.upnl_pct || 0).toFixed(2)}%)` : "대기중", lp >= 0 ? "#089981" : "#F23645");
+    setTxt("gdShortPnl", sh.qty > 0 ? `${sp >= 0 ? "+" : ""}$${sp.toFixed(2)} (${Number(sh.upnl_pct || 0).toFixed(2)}%)` : "대기중", sp >= 0 ? "#089981" : "#F23645");
+
+    const desk = bot.ai_desk || {};
+    if (desk.cost) {
+      const c = desk.cost;
+      const calls = Number(c.calls_today || 0), maxCalls = Math.max(1, Number(c.max_calls_per_day || 100));
+      setTxt("gdAiCostToday", `$${Number(c.est_cost_usd_today || 0).toFixed(4)}`);
+      setTxt("gdAiSavedUsd", `$${Number(c.est_saved_usd || 0).toFixed(4)}`);
+      setTxt("gdAiCallsText", `${calls} / ${maxCalls}`);
+      const cBar = document.getElementById("gdAiCallsBar");
+      if (cBar) cBar.style.width = `${Math.min(100, Math.round((calls / maxCalls) * 100))}%`;
+      const savedCnt = Number(c.cache_hits || 0) + Number(c.local_veto_skips || 0) + Number(c.budget_skips || 0);
+      const eff = (calls + savedCnt) > 0 ? Math.round((savedCnt / (calls + savedCnt)) * 100) : 0;
+      setTxt("gdAiEffText", `${eff}% (${savedCnt}건 방어)`);
+      const eBar = document.getElementById("gdAiEffBar");
+      if (eBar) eBar.style.width = `${eff}%`;
+      setTxt("gdAiLimitFooter", `시간당 ${c.calls_this_hour || 0}/${c.max_calls_per_hour || 12} · 월 예상 $${Number(c.projected_monthly_usd || 0).toFixed(2)}`);
+    }
+
+    const gdTickets = document.getElementById("gdTicketsFeed");
+    if (gdTickets) {
+      const tks = (desk.recent_tickets || []).slice(-4).reverse();
+      if (!tks.length) {
+        gdTickets.innerHTML = "<div>아직 생성된 데스크 티켓이 없습니다.</div>";
+      } else {
+        gdTickets.innerHTML = tks.map(tk => {
+          const isOk = tk.outcome === "APPROVED" || tk.outcome === "CACHED" || tk.outcome === "BUDGET_GUARD";
+          const col = isOk ? "#089981" : tk.outcome === "REDUCED" ? "#F59E0B" : "#F23645";
+          return `<div class="p-1.5 rounded bg-[#131722] border border-[#2A2E39] flex items-center justify-between gap-2">
+            <span><strong style="color:${col}">[${tk.outcome}]</strong> ${tk.symbol} ${tk.side} L${tk.layer}</span>
+            <span>${tk.llm_called ? `$${Number(tk.est_cost_usd || 0).toFixed(4)}` : "로컬0원"}</span>
+          </div>`;
+        }).join("");
+      }
+    }
+  }
+}
+
+async function sendGrokDeskAi(customPrompt) {
+  const inputEl = document.getElementById("gdAiInput");
+  const ansBox = document.getElementById("gdAiAnswer");
+  const provBadge = document.getElementById("gdAiProviderBadge");
+  const prompt = (customPrompt || inputEl?.value || "").trim() || "현재 차트 기준으로 롱/숏 시나리오와 핵심 지지·저항을 브리핑해줘";
+  const context = typeof collectCurrentChartContext === "function" ? collectCurrentChartContext() : { symbol: state.symbol, tf: state.tf };
+
+  if (ansBox) ansBox.textContent = "⏳ Grok Desk가 현재 차트 · 에이전트 합의 · 포지션 값을 분석 중입니다...";
+  const baseUrl = location.protocol.startsWith("http") ? "" : "http://127.0.0.1:8765";
+  try {
+    const res = await fetch(`${baseUrl}/api/ai/ask`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt, context }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    if (provBadge) provBadge.textContent = data.provider || "AI";
+    if (ansBox) ansBox.textContent = data.answer || "(응답 없음)";
+  } catch (err) {
+    if (provBadge) provBadge.textContent = "로컬 요약";
+    if (ansBox) {
+      ansBox.textContent = `[오프라인 요약 · ${context.symbol} (${context.tf})]\n` +
+        `• 현재가: ${context.price ?? "-"} | 박스 위치: ${context.structure?.box_pos_pct ?? "-"}%\n` +
+        `• 지지/저항: ${context.structure?.support ?? "-"} / ${context.structure?.resistance ?? "-"}\n` +
+        `※ chart_server.py 실행 시 실시간 AI 브리핑이 활성화됩니다.`;
+    }
+  }
+}
+
+document.getElementById("btnScrollGrokDesk")?.addEventListener("click", () => {
+  document.getElementById("grokDeskSection")?.scrollIntoView({ behavior: "smooth" });
+});
+document.getElementById("btnScrollChartTop")?.addEventListener("click", () => {
+  window.scrollTo({ top: 0, behavior: "smooth" });
+});
+document.getElementById("btnGdQuickBrief")?.addEventListener("click", () => {
+  sendGrokDeskAi("현재 차트 상태, 멀티 에이전트 합의, 지지·저항 사다리를 바탕으로 지금 시점의 핵심 브리핑을 해줘");
+});
+document.getElementById("btnGdSendAi")?.addEventListener("click", () => sendGrokDeskAi());
+document.getElementById("gdAiInput")?.addEventListener("keydown", e => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    sendGrokDeskAi();
+  }
+});
+document.querySelectorAll(".gd-quick-chip").forEach(btn => {
+  btn.addEventListener("click", () => sendGrokDeskAi(btn.dataset.gdPrompt || ""));
+});
 
 async function fetchBotState() {
   const apiUrl = location.protocol.startsWith("http") ? "/api/state" : "http://127.0.0.1:8765/api/state";
