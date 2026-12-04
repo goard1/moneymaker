@@ -201,11 +201,11 @@ def ask_chart_ai(prompt: str, context: dict[str, Any], reflection_text: str = ""
         is_aq = gemini_key.startswith("AQ.")
         urls_to_try = []
         for gem_model in ("gemini-2.5-flash", "gemini-2.0-flash"):
-            studio_url = f"https://generativelanguage.googleapis.com/v1beta/models/{gem_model}:generateContent?key={gemini_key}"
-            vertex_url = f"https://aiplatform.googleapis.com/v1/publishers/google/models/{gem_model}:generateContent?key={gemini_key}"
+            studio_url = f"https://generativelanguage.googleapis.com/v1beta/models/{gem_model}:generateContent"
+            vertex_url = f"https://aiplatform.googleapis.com/v1/publishers/google/models/{gem_model}:generateContent"
             if is_aq:
-                urls_to_try.append((f"{gem_model}-vertex", vertex_url))
                 urls_to_try.append((gem_model, studio_url))
+                urls_to_try.append((f"{gem_model}-vertex", vertex_url))
             else:
                 urls_to_try.append((gem_model, studio_url))
                 urls_to_try.append((f"{gem_model}-vertex", vertex_url))
@@ -214,6 +214,7 @@ def ask_chart_ai(prompt: str, context: dict[str, Any], reflection_text: str = ""
             try:
                 resp = httpx.post(
                     url,
+                    headers={"x-goog-api-key": gemini_key},
                     json={
                         "systemInstruction": {"parts": [{"text": sys_msg}]},
                         "contents": [{"role": "user", "parts": [{"text": user_msg}]}],
