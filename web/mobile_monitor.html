@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Moneymaker Mobile · 실시간 모니터</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", Roboto, sans-serif;
+      background: #0D111A;
+      color: #D1D4DC;
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body class="min-h-screen pb-8">
+  <header class="sticky top-0 z-20 bg-[#131722]/95 backdrop-blur border-b border-[#2A2E39] px-4 py-3 flex items-center justify-between">
+    <div class="flex items-center gap-2">
+      <div class="w-7 h-7 rounded-lg bg-gradient-to-br from-[#2962FF] to-[#8B5CF6] flex items-center justify-center text-white font-black text-xs">M</div>
+      <div>
+        <div class="text-sm font-bold text-white leading-tight">Moneymaker Mobile</div>
+        <div class="text-[10px] text-[#787B86] flex items-center gap-1.5">
+          <span id="liveDot" class="w-1.5 h-1.5 rounded-full bg-[#F59E0B]"></span>
+          <span id="liveStatus">연결 중...</span>
+        </div>
+      </div>
+    </div>
+    <div class="flex items-center gap-2 text-xs">
+      <button id="btnRefresh" class="px-2.5 py-1 rounded-lg bg-[#1E222D] border border-[#2A2E39] text-[#D1D4DC]">새로고침</button>
+      <a href="/" class="px-2.5 py-1 rounded-lg bg-[#2962FF] text-white font-semibold">차트</a>
+    </div>
+  </header>
+
+  <main class="max-w-xl mx-auto px-3.5 pt-4 space-y-4">
+    <!-- Account Summary -->
+    <section class="grid grid-cols-3 gap-2 font-mono tabular-nums">
+      <div class="bg-[#1E222D] border border-[#2A2E39] rounded-xl p-3">
+        <div class="text-[10px] text-[#787B86]">총 자산</div>
+        <div id="mEquity" class="text-sm font-bold text-white mt-0.5">-</div>
+      </div>
+      <div class="bg-[#1E222D] border border-[#2A2E39] rounded-xl p-3">
+        <div class="text-[10px] text-[#787B86]">미실현 손익</div>
+        <div id="mUpnl" class="text-sm font-bold mt-0.5">-</div>
+      </div>
+      <div class="bg-[#1E222D] border border-[#2A2E39] rounded-xl p-3">
+        <div class="text-[10px] text-[#787B86]">금고 (Vault)</div>
+        <div id="mVault" class="text-sm font-bold text-[#06B6D4] mt-0.5">-</div>
+      </div>
+    </section>
+
+    <!-- Active Positions -->
+    <section class="bg-[#1E222D] border border-[#2A2E39] rounded-xl p-3.5 space-y-2.5">
+      <div class="flex items-center justify-between border-b border-[#2A2E39] pb-2">
+        <span class="text-xs font-bold text-white">📊 현재 보유 포지션</span>
+        <span id="mModeBadge" class="text-[10px] px-2 py-0.5 rounded bg-[#131722] text-[#787B86] font-mono">-</span>
+      </div>
+      <div id="mPositions" class="space-y-2 text-xs font-mono tabular-nums text-[#787B86]">
+        <div>데이터 불러오는 중...</div>
+      </div>
+    </section>
+
+    <!-- Recent Trades -->
+    <section class="bg-[#1E222D] border border-[#2A2E39] rounded-xl p-3.5 space-y-2.5">
+      <div class="flex items-center justify-between border-b border-[#2A2E39] pb-2">
+        <span class="text-xs font-bold text-white">⚡ 실시간 체결 내역</span>
+        <span id="mTradesCount" class="text-[10px] text-[#787B86] font-mono">0건</span>
+      </div>
+      <div id="mTrades" class="space-y-1.5 text-xs font-mono tabular-nums max-h-64 overflow-y-auto">
+        <div class="text-[#787B86]">체결 내역이 없습니다.</div>
+      </div>
+    </section>
+
+    <!-- Reflect Summary -->
+    <section class="bg-[#1E222D] border border-[#2A2E39] rounded-xl p-3.5 space-y-2">
+      <div class="flex items-center justify-between border-b border-[#2A2E39] pb-2">
+        <span class="text-xs font-bold text-white">🪞 AI 매매 복기 (Reflect)</span>
+        <span id="mRefMult" class="text-[11px] font-mono font-bold text-[#089981]">1.00x</span>
+      </div>
+      <div id="mRefBody" class="text-xs text-[#D1D4DC] space-y-1">
+        <div class="text-[#787B86]">복기 데이터 로딩 중...</div>
+      </div>
+    </section>
+
+    <!-- Desk Tickets & Logs -->
+    <section class="bg-[#1E222D] border border-[#2A2E39] rounded-xl p-3.5 space-y-2.5">
+      <div class="flex items-center justify-between border-b border-[#2A2E39] pb-2">
+        <span class="text-xs font-bold text-white">📜 데스크 심사 · 실행 로그</span>
+        <span class="text-[10px] text-[#787B86]">3초 자동 갱신</span>
+      </div>
+      <div id="mLogs" class="space-y-1.5 text-[11px] font-mono text-[#9CA3AF] max-h-64 overflow-y-auto">
+        <div>로그 불러오는 중...</div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    function fmtMoney(v) {
+      if (v == null || Number.isNaN(Number(v))) return "-";
+      const n = Number(v);
+      return `${n < 0 ? "-" : ""}$${Math.abs(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    }
+
+    async function refreshAll() {
+      const dot = document.getElementById("liveDot");
+      const status = document.getElementById("liveStatus");
+      try {
+        const [stRes, refRes, logRes] = await Promise.all([
+          fetch("/api/state", { cache: "no-store" }),
+          fetch("/api/reflect", { cache: "no-store" }),
+          fetch("/api/logs", { cache: "no-store" }),
+        ]);
+        const st = await stRes.json();
+        const refData = await refRes.json();
+        const logData = await logRes.json();
+
+        dot.className = "w-1.5 h-1.5 rounded-full bg-[#089981] animate-pulse";
+        status.textContent = `LIVE · ${new Date().toLocaleTimeString()}`;
+
+        const acc = st.account || {};
+        document.getElementById("mEquity").textContent = fmtMoney(acc.total_equity);
+        const upnl = Number(acc.unrealized_pnl || 0);
+        const uEl = document.getElementById("mUpnl");
+        uEl.textContent = `${upnl >= 0 ? "+" : ""}${fmtMoney(upnl)}`;
+        uEl.style.color = upnl >= 0 ? "#089981" : "#F23645";
+        document.getElementById("mVault").textContent = fmtMoney(acc.vault_balance);
+        document.getElementById("mModeBadge").textContent = `${st.mode || "LIVE"} · ${st.status || "OK"}`;
+
+        // Positions
+        const posObj = st.positions || {};
+        const posCards = [];
+        Object.entries(posObj).forEach(([sym, p]) => {
+          ["long", "short"].forEach(side => {
+            const leg = p?.[side];
+            if (!leg || !(Number(leg.qty) > 0)) return;
+            const pnl = Number(leg.upnl || 0);
+            const isLong = side === "long";
+            posCards.push(`
+              <div class="p-2.5 rounded-lg bg-[#131722] border border-[#2A2E39] space-y-1">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-white">${sym} <span class="${isLong ? "text-[#089981]" : "text-[#F23645]"}">${side.toUpperCase()} L${leg.layer || 1}</span></span>
+                  <span class="font-bold ${pnl >= 0 ? "text-[#089981]" : "text-[#F23645]"}">${pnl >= 0 ? "+" : ""}${fmtMoney(pnl)} (${Number(leg.upnl_pct || 0).toFixed(2)}%)</span>
+                </div>
+                <div class="text-[11px] text-[#787B86]">수량 ${leg.qty} · 평단 ${leg.avg_price ?? "-"} · TP ${leg.tp_price ?? "-"}</div>
+              </div>
+            `);
+          });
+        });
+        document.getElementById("mPositions").innerHTML = posCards.length
+          ? posCards.join("")
+          : `<div class="text-[#787B86]">현재 열린 포지션이 없습니다.</div>`;
+
+        // Recent Trades
+        const trades = (st.recent_trades || []).slice(-20).reverse();
+        document.getElementById("mTradesCount").textContent = `${trades.length}건`;
+        document.getElementById("mTrades").innerHTML = trades.length
+          ? trades.map(t => {
+              const pnl = t.pnl != null ? Number(t.pnl) : null;
+              const pnlTxt = pnl == null ? "" : `<span class="${pnl >= 0 ? "text-[#089981]" : "text-[#F23645]"} font-bold">${pnl >= 0 ? "+" : ""}${fmtMoney(pnl)}</span>`;
+              const sideCol = String(t.side || "").includes("LONG") ? "text-[#089981]" : "text-[#F23645]";
+              const ts = t.timestamp_ms ? new Date(t.timestamp_ms).toLocaleTimeString() : "";
+              return `<div class="p-2 rounded-lg bg-[#131722] border border-[#2A2E39] flex items-center justify-between gap-2">
+                <div>
+                  <span class="text-white font-bold">${t.symbol || "-"}</span>
+                  <span class="${sideCol}">${t.side || ""}</span>
+                  <span class="text-[#787B86]">${t.action || ""} L${t.layer || "-"}</span>
+                  <div class="text-[10px] text-[#787B86]">${ts} · @${t.price ?? "-"} · qty ${t.qty ?? "-"}</div>
+                </div>
+                <div class="text-right">${pnlTxt}</div>
+              </div>`;
+            }).join("")
+          : `<div class="text-[#787B86]">최근 체결 내역이 없습니다.</div>`;
+
+        // Reflect
+        const rep = refData?.report;
+        if (rep) {
+          const mult = Number(rep.risk_multiplier || 1.0);
+          const mEl = document.getElementById("mRefMult");
+          mEl.textContent = `${mult.toFixed(2)}x (${rep.recommended_bias})`;
+          mEl.style.color = mult < 0.9 ? "#F23645" : mult > 1.05 ? "#089981" : "#F59E0B";
+          document.getElementById("mRefBody").innerHTML = (rep.verbal_critiques || [])
+            .map(c => `<div class="text-[11px] leading-relaxed">• ${c}</div>`).join("");
+        }
+
+        // Logs
+        const items = [];
+        (logData.desk_ledger || []).slice(-12).reverse().forEach(tk => {
+          items.push(`<div class="p-1.5 rounded bg-[#131722] border border-[#2A2E39]">
+            <span class="text-[#60A5FA]">[${tk.outcome}]</span> ${tk.symbol} ${tk.side} L${tk.layer} · ${tk.reason || ""}
+          </div>`);
+        });
+        (logData.log_lines || []).slice(-15).reverse().forEach(line => {
+          items.push(`<div class="px-1.5 py-0.5 border-b border-[#2A2E39]/60 break-all">${line}</div>`);
+        });
+        document.getElementById("mLogs").innerHTML = items.length ? items.join("") : "<div>기록된 로그가 없습니다.</div>";
+      } catch (err) {
+        dot.className = "w-1.5 h-1.5 rounded-full bg-[#F23645]";
+        status.textContent = `연결 오류 (${err.message})`;
+      }
+    }
+
+    document.getElementById("btnRefresh").addEventListener("click", refreshAll);
+    refreshAll();
+    setInterval(refreshAll, 3000);
+  </script>
+</body>
+</html>

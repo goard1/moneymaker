@@ -276,6 +276,35 @@ def save_chart_drawings(root: Path, drawings: dict[str, Any]) -> None:
     path.write_text(json.dumps(drawings, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def load_recent_logs(root: Path, limit: int = 30) -> dict[str, Any]:
+    """Return recent desk_ledger entries and text log lines for mobile monitoring."""
+    logs_dir = root / "logs"
+    desk_ledger: list[dict[str, Any]] = []
+    ledger_path = logs_dir / "desk_ledger.jsonl"
+    if ledger_path.exists():
+        try:
+            lines = [ln.strip() for ln in ledger_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            for ln in lines[-limit:]:
+                try:
+                    desk_ledger.append(json.loads(ln))
+                except Exception:
+                    continue
+        except Exception:
+            pass
+
+    log_lines: list[str] = []
+    if logs_dir.exists():
+        log_files = sorted(logs_dir.glob("*.log"), key=lambda p: p.stat().st_mtime, reverse=True)
+        for lf in log_files[:2]:
+            try:
+                lines = [ln for ln in lf.read_text(encoding="utf-8", errors="ignore").splitlines() if ln.strip()]
+                log_lines.extend(lines[-limit:])
+            except Exception:
+                continue
+
+    return {"ok": True, "desk_ledger": desk_ledger[-limit:], "log_lines": log_lines[-limit:]}
+
+
 def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
     class ChartHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
@@ -443,6 +472,31 @@ def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
                 self.send_header("Content-Length", str(len(payload)))
                 self.end_headers()
                 self.wfile.write(payload)
+                return
+
+            if self.path.startswith("/api/logs"):
+                payload = json.dumps(load_recent_logs(root), ensure_ascii=False).encode("utf-8")
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+                return
+
+            if self.path in ("/mobile", "/m", "/mobile_monitor.html"):
+                mobile_path = root / "web" / "mobile_monitor.html"
+                if not mobile_path.exists():
+                    self.send_error(HTTPStatus.NOT_FOUND, "Mobile HTML not found")
+                    return
+                body = mobile_path.read_bytes()
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
                 return
 
             if self.path in ("/", "/index.html", "/diagonal_trendline_chart.html"):
