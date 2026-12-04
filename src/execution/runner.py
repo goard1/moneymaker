@@ -474,10 +474,17 @@ async def run_live_command(args: argparse.Namespace) -> int:
                             )
                             if intent is None:
                                 continue
-                            ok, _ = risk_manager.check_entry_limits(
+                            ok, risk_reason = risk_manager.check_entry_limits(
                                 sym, intent, pos_map, mark_prices, total_equity
                             )
                             if not ok:
+                                logger.info(
+                                    "Entry blocked by risk_manager (%s %s L%d): %s",
+                                    sym,
+                                    intent.side.value,
+                                    intent.target_layer,
+                                    risk_reason,
+                                )
                                 continue
                             if ai_gate is not None:
                                 tf_summary = (
@@ -494,8 +501,15 @@ async def run_live_command(args: argparse.Namespace) -> int:
                                     news_headlines=news_fetcher.fetch_headlines(limit=5),
                                     proposed_order=intent.model_dump(mode="json"),
                                 )
-                                gated, _ = await ai_gate.evaluate_order(intent, ctx)
+                                gated, ai_dec = await ai_gate.evaluate_order(intent, ctx)
                                 if gated is None:
+                                    logger.info(
+                                        "Entry blocked by AI Gate (%s %s L%d): %s",
+                                        sym,
+                                        intent.side.value,
+                                        intent.target_layer,
+                                        ai_dec.reason if ai_dec else "rejected",
+                                    )
                                     continue
                                 intent = gated
                             entry_px = intent.limit_price or mark_prices[sym]

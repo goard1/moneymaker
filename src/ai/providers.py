@@ -92,7 +92,7 @@ class GeminiReviewer(_HTTPReviewer):
 
     provider_name = "gemini"
     env_var_name = "GEMINI_API_KEY"
-    default_model = "gemini-2.5-flash"
+    default_model = "gemini-flash-lite-latest"
     default_base_url = "https://generativelanguage.googleapis.com/v1beta"
 
     async def _call_api(self, system_prompt: str, user_prompt: str) -> str:
