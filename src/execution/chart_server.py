@@ -198,30 +198,51 @@ def ask_chart_ai(prompt: str, context: dict[str, Any], reflection_text: str = ""
 
     gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
     if _is_real_api_key(gemini_key):
-        is_aq = gemini_key.startswith("AQ.")
-        urls_to_try = []
-        for gem_model in ("gemini-2.5-flash", "gemini-2.0-flash"):
-            studio_url = f"https://generativelanguage.googleapis.com/v1beta/models/{gem_model}:generateContent"
-            vertex_url = f"https://aiplatform.googleapis.com/v1/publishers/google/models/{gem_model}:generateContent"
-            if is_aq:
-                urls_to_try.append((gem_model, studio_url))
-                urls_to_try.append((f"{gem_model}-vertex", vertex_url))
-            else:
-                urls_to_try.append((gem_model, studio_url))
-                urls_to_try.append((f"{gem_model}-vertex", vertex_url))
+        gem_headers = {"x-goog-api-key": gemini_key}
+        gem_payload = {
+            "systemInstruction": {"parts": [{"text": sys_msg}]},
+            "contents": [{"role": "user", "parts": [{"text": user_msg}]}],
+            "generationConfig": {"temperature": 0.3, "maxOutputTokens": 900},
+        }
+        candidate_models = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"]
+        urls_to_try: list[tuple[str, str]] = [
+            (m, f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent")
+            for m in candidate_models
+        ]
+        # Auto-discover available generateContent models if needed
+        def _discover_studio_model() -> str | None:
+            try:
+                mr = httpx.get(
+                    "https://generativelanguage.googleapis.com/v1beta/models",
+                    headers=gem_headers,
+                    timeout=6.0,
+                )
+                if mr.status_code == 200:
+                    models = mr.json().get("models") or []
+                    flash_picks = []
+                    other_picks = []
+                    for m in models:
+                        name = str(m.get("name") or "").replace("models/", "")
+                        methods = m.get("supportedGenerationMethods") or []
+                        if "generateContent" not in methods:
+                            continue
+                        low = name.lower()
+                        if any(bad in low for bad in ("tts", "image", "embedding", "aqa", "robotics")):
+                            continue
+                        if "flash" in low:
+                            flash_picks.append(name)
+                        else:
+                            other_picks.append(name)
+                    for pick in flash_picks + other_picks:
+                        if pick not in candidate_models:
+                            return pick
+            except Exception:
+                pass
+            return None
 
         for label, url in urls_to_try:
             try:
-                resp = httpx.post(
-                    url,
-                    headers={"x-goog-api-key": gemini_key},
-                    json={
-                        "systemInstruction": {"parts": [{"text": sys_msg}]},
-                        "contents": [{"role": "user", "parts": [{"text": user_msg}]}],
-                        "generationConfig": {"temperature": 0.3, "maxOutputTokens": 900},
-                    },
-                    timeout=15.0,
-                )
+                resp = httpx.post(url, headers=gem_headers, json=gem_payload, timeout=15.0)
                 resp.raise_for_status()
                 data = resp.json()
                 text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
@@ -231,6 +252,18 @@ def ask_chart_ai(prompt: str, context: dict[str, Any], reflection_text: str = ""
                 logger.warning("Gemini (%s) chart AI HTTP %s: %s", label, exc.response.status_code, detail)
             except Exception as exc:
                 logger.warning("Gemini (%s) chart AI failed, trying next: %s", label, exc)
+
+        discovered = _discover_studio_model()
+        if discovered:
+            try:
+                d_url = f"https://generativelanguage.googleapis.com/v1beta/models/{discovered}:generateContent"
+                resp = httpx.post(d_url, headers=gem_headers, json=gem_payload, timeout=15.0)
+                resp.raise_for_status()
+                data = resp.json()
+                text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+                return {"ok": True, "provider": discovered, "answer": text}
+            except Exception as exc:
+                logger.warning("Gemini discovered (%s) failed: %s", discovered, exc)
 
     openai_key = os.getenv("OPENAI_API_KEY", "").strip()
     if _is_real_api_key(openai_key):
