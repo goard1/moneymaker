@@ -392,6 +392,8 @@ def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
                     self.send_header("Content-Length", str(len(payload)))
                     self.end_headers()
                     self.wfile.write(payload)
+                except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+                    return
                 except Exception as exc:
                     err = json.dumps({"ok": False, "error": str(exc)}).encode("utf-8")
                     self.send_response(HTTPStatus.BAD_REQUEST)
