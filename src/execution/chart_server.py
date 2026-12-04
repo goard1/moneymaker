@@ -183,28 +183,42 @@ def ask_chart_ai(prompt: str, context: dict[str, Any], reflection_text: str = ""
         f"[현재 차트 실시간 값 (JSON)]\n{json.dumps(context, ensure_ascii=False, indent=2)}"
     )
 
+    def _is_real_api_key(val: str) -> bool:
+        v = val.strip()
+        if not v or len(v) < 12:
+            return False
+        low = v.lower()
+        return not (
+            low.startswith("your_")
+            or "your_" in low
+            or "placeholder" in low
+            or "changeme" in low
+            or "example" in low
+        )
+
     gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
-    if gemini_key:
-        try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={gemini_key}"
-            resp = httpx.post(
-                url,
-                json={
-                    "systemInstruction": {"parts": [{"text": sys_msg}]},
-                    "contents": [{"role": "user", "parts": [{"text": user_msg}]}],
-                    "generationConfig": {"temperature": 0.3, "maxOutputTokens": 900},
-                },
-                timeout=15.0,
-            )
-            resp.raise_for_status()
-            data = resp.json()
-            text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
-            return {"ok": True, "provider": "gemini-2.5-flash", "answer": text}
-        except Exception as exc:
-            logger.warning("Gemini chart AI failed, falling back: %s", exc)
+    if _is_real_api_key(gemini_key):
+        for gem_model in ("gemini-2.5-flash", "gemini-2.0-flash"):
+            try:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{gem_model}:generateContent?key={gemini_key}"
+                resp = httpx.post(
+                    url,
+                    json={
+                        "systemInstruction": {"parts": [{"text": sys_msg}]},
+                        "contents": [{"role": "user", "parts": [{"text": user_msg}]}],
+                        "generationConfig": {"temperature": 0.3, "maxOutputTokens": 900},
+                    },
+                    timeout=15.0,
+                )
+                resp.raise_for_status()
+                data = resp.json()
+                text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+                return {"ok": True, "provider": gem_model, "answer": text}
+            except Exception as exc:
+                logger.warning("Gemini (%s) chart AI failed, falling back: %s", gem_model, exc)
 
     openai_key = os.getenv("OPENAI_API_KEY", "").strip()
-    if openai_key:
+    if _is_real_api_key(openai_key):
         try:
             resp = httpx.post(
                 "https://api.openai.com/v1/chat/completions",
@@ -228,7 +242,7 @@ def ask_chart_ai(prompt: str, context: dict[str, Any], reflection_text: str = ""
             logger.warning("OpenAI chart AI failed, falling back: %s", exc)
 
     anthropic_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
-    if anthropic_key:
+    if _is_real_api_key(anthropic_key):
         try:
             resp = httpx.post(
                 "https://api.anthropic.com/v1/messages",
