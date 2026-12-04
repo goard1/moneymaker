@@ -199,16 +199,27 @@ def ask_chart_ai(prompt: str, context: dict[str, Any], reflection_text: str = ""
     gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
     if _is_real_api_key(gemini_key):
         gem_headers = {"x-goog-api-key": gemini_key}
-        gem_payload = {
-            "systemInstruction": {"parts": [{"text": sys_msg}]},
-            "contents": [{"role": "user", "parts": [{"text": user_msg}]}],
-            "generationConfig": {"temperature": 0.3, "maxOutputTokens": 900},
-        }
-        candidate_models = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-flash-latest"]
-        urls_to_try: list[tuple[str, str]] = [
-            (m, f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent")
-            for m in candidate_models
+        # Latest Dec 2026 Google AI Studio models (fast + free-tier capable)
+        # Tuple: (model_id, thinking_level)
+        candidate_specs: list[tuple[str, str | None]] = [
+            ("gemini-3.5-flash-lite", "MINIMAL"),
+            ("gemini-4-hydrogen", "LOW"),
+            ("gemini-3.6-flash", "LOW"),
+            ("gemini-flash-lite-latest", None),
+            ("gemini-3.8-flash", "LOW"),
         ]
+        candidate_models = [m for m, _ in candidate_specs]
+
+        def _make_gem_payload(thinking_level: str | None) -> dict[str, Any]:
+            gen_cfg: dict[str, Any] = {"temperature": 0.3, "maxOutputTokens": 900}
+            if thinking_level:
+                gen_cfg["thinkingConfig"] = {"thinkingLevel": thinking_level}
+            return {
+                "systemInstruction": {"parts": [{"text": sys_msg}]},
+                "contents": [{"role": "user", "parts": [{"text": user_msg}]}],
+                "generationConfig": gen_cfg,
+            }
+
         # Auto-discover available generateContent models if needed
         def _discover_studio_model() -> str | None:
             try:
@@ -229,7 +240,7 @@ def ask_chart_ai(prompt: str, context: dict[str, Any], reflection_text: str = ""
                         low = name.lower()
                         if any(bad in low for bad in ("tts", "image", "embedding", "aqa", "robotics")):
                             continue
-                        if "flash" in low:
+                        if "flash" in low or "hydrogen" in low:
                             flash_picks.append(name)
                         else:
                             other_picks.append(name)
@@ -240,9 +251,10 @@ def ask_chart_ai(prompt: str, context: dict[str, Any], reflection_text: str = ""
                 pass
             return None
 
-        for label, url in urls_to_try:
+        for label, t_level in candidate_specs:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{label}:generateContent"
             try:
-                resp = httpx.post(url, headers=gem_headers, json=gem_payload, timeout=15.0)
+                resp = httpx.post(url, headers=gem_headers, json=_make_gem_payload(t_level), timeout=20.0)
                 resp.raise_for_status()
                 data = resp.json()
                 text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
@@ -257,7 +269,7 @@ def ask_chart_ai(prompt: str, context: dict[str, Any], reflection_text: str = ""
         if discovered:
             try:
                 d_url = f"https://generativelanguage.googleapis.com/v1beta/models/{discovered}:generateContent"
-                resp = httpx.post(d_url, headers=gem_headers, json=gem_payload, timeout=15.0)
+                resp = httpx.post(d_url, headers=gem_headers, json=_make_gem_payload(None), timeout=20.0)
                 resp.raise_for_status()
                 data = resp.json()
                 text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
