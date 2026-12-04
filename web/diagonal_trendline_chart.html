@@ -90,6 +90,7 @@
       <!-- Strategy Overlays -->
       <button id="btnStreet" class="px-2 py-1 rounded font-semibold border border-[#F59E0B]/60 text-[#F59E0B] hover:bg-[#F59E0B]/10 shrink-0 transition-colors" title="스트릿TV 관점">🔥 스트릿</button>
       <button id="btnSehui" class="px-2 py-1 rounded font-semibold border border-[#06b6d4]/60 text-[#06b6d4] hover:bg-[#06b6d4]/10 shrink-0 transition-colors" title="세희클럽 관점">🛡️ 세희</button>
+      <button id="btnDamus" class="px-2 py-1 rounded font-semibold border border-[#a855f7]/60 text-[#a855f7] hover:bg-[#a855f7]/10 shrink-0 transition-colors" title="다무스 파동·리테스트·숙제·SOP 관점">🌊 다무스</button>
       <button id="btnReplay" class="px-2 py-1 rounded border border-[#2A2E39] hover:border-[#2962FF] shrink-0 transition-colors" title="바 리플레이">리플레이 ▶</button>
     </div>
 
@@ -370,6 +371,22 @@
           <div id="sehuiFakeout" class="text-[11px] text-white">-</div>
           <div id="sehuiSentiment" class="text-[11px] text-[#D1D4DC]">-</div>
           <div id="sehuiAction" class="text-[11px] text-[#06b6d4]">-</div>
+        </div>
+
+        <!-- Damus Wave / Retest / Homework / SOP Panel -->
+        <div id="damusPanel" class="hidden bg-[#131722] border border-[#a855f7] rounded-lg p-2.5 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="font-semibold text-[#a855f7]">🌊 다무스 관점</span>
+            <span id="damusBiasBadge" class="px-2 py-0.5 rounded text-[11px] font-bold bg-[#1E222D]">-</span>
+          </div>
+          <div class="grid grid-cols-3 gap-1 text-[11px] font-mono">
+            <div>리테스트 <strong id="damusRetestPrice" class="text-[#a855f7] block">-</strong></div>
+            <div>숙제 목표 <strong id="damusHomeworkPrice" class="text-[#089981] block">-</strong></div>
+            <div>SOP 기준 <strong id="damusSopPrice" class="text-[#F23645] block">-</strong></div>
+          </div>
+          <div id="damusSeason" class="text-[11px] text-white">-</div>
+          <div id="damusSizeGuide" class="text-[11px] text-[#D1D4DC]">-</div>
+          <div id="damusAction" class="text-[11px] text-[#a855f7]">-</div>
         </div>
       </div>
     </aside>
@@ -956,6 +973,7 @@ const state = {
   botState: null,
   streetMode: false,
   sehuiMode: false,
+  damusMode: false,
 };
 
 let _saveDrawingsTimer = null;
@@ -2200,6 +2218,106 @@ function updateSehuiPanel(sehui) {
   document.getElementById("sehuiAction").textContent = sehui.action;
 }
 
+function analyzeDamusMode(candles, struct, ema20, ema50, ema200, rsi) {
+  if (!candles || candles.length < 30 || !struct) return null;
+  const n = candles.length;
+  const last = candles[n - 1];
+  const e20 = ema20?.[n - 1] ?? last.c;
+  const e50 = ema50?.[n - 1] ?? last.c;
+  const e200 = ema200?.[n - 1] ?? e50;
+  const curRsi = rsi?.[n - 1] ?? 50;
+  const atr = Math.max(struct.atr || (last.c * 0.005), 1e-8);
+
+  const boxHi = struct.boxHigh ?? Math.max(...candles.slice(-40).map(c => c.h));
+  const boxLo = struct.boxLow ?? Math.min(...candles.slice(-40).map(c => c.l));
+  const boxMid = (boxHi + boxLo) / 2;
+  const boxPos = struct.boxPos ?? 0.5;
+
+  // 4계절 (거시 추세 국면)
+  let season = "봄/가을 전환 (박스 횡보)";
+  let bias = "WAIT";
+  let biasText = "파동 중립 · 리테스트 대기";
+  if (last.c > e20 && e20 > e50 && e50 >= e200) {
+    season = "☀️ 여름 (상승 파동 정배열)";
+    bias = "LONG";
+    biasText = "파동 상승 · 눌림 리테스트 롱";
+  } else if (last.c < e20 && e20 < e50 && e50 <= e200) {
+    season = "❄️ 겨울 (하락 파동 역배열)";
+    bias = "SHORT";
+    biasText = "파동 하락 · 반등 리테스트 숏";
+  } else if (last.c > e50) {
+    season = "🌱 봄 (상승 전환 초입)";
+    bias = "LONG";
+    biasText = "상승 전환 · 1파 리테스트";
+  } else {
+    season = "🍂 가을 (조정/변곡 구간)";
+    bias = "SHORT";
+    biasText = "조정 파동 · 저항 숙제 숏";
+  }
+
+  // 리테스트 기준가 / 숙제 목표가 / SOP 손절 기준선
+  let retestPrice, homeworkPrice, sopPrice, sizeGuide, action;
+  if (bias === "LONG") {
+    retestPrice = Math.min(last.c, Math.max(e20, struct.sup?.projected ?? boxMid));
+    homeworkPrice = Math.max(boxHi, last.c + atr * 2.2);
+    sopPrice = Math.min(retestPrice - atr * 1.1, boxLo);
+    if (boxPos < 0.35 && curRsi < 55) {
+      sizeGuide = "파동 초입/저점 구간 → 권장 Size 50% (분할 1~2차)";
+      action = "SOP: 리테스트 지지 확인 후 분할 롱 · 숙제 목표가 도달 시 절반 익절 후 트레일링";
+    } else if (boxPos > 0.78) {
+      sizeGuide = "파동 말기/상단 근접 → 추격 금지, Size 20% 이하 축소";
+      action = "SOP: 추격 매수 금지 · 리테스트 자리까지 눌림 대기 또는 기존 롱 익절 관리";
+    } else {
+      sizeGuide = "파동 진행 중반 → 권장 Size 30% (눌림 리테스트 분할)";
+      action = "SOP: EMA20/지지선 리테스트 확인 진입 · SOP 기준 이탈 시 기계적 정리";
+    }
+  } else {
+    retestPrice = Math.max(last.c, Math.min(e20, struct.res?.projected ?? boxMid));
+    homeworkPrice = Math.min(boxLo, last.c - atr * 2.2);
+    sopPrice = Math.max(retestPrice + atr * 1.1, boxHi);
+    if (boxPos > 0.65 && curRsi > 45) {
+      sizeGuide = "저항 리테스트 유리 구간 → 권장 Size 50% (분할 1~2차)";
+      action = "SOP: 저항 리테스트 실패 확인 후 분할 숏 · 하단 숙제 목표가에서 분할 청산";
+    } else if (boxPos < 0.22) {
+      sizeGuide = "하단 숙제 근접 → 추격 숏 금지, Size 20% 이하";
+      action = "SOP: 바닥 추격 숏 자제 · 반등 리테스트 대기 및 숏 수익 실현 우선";
+    } else {
+      sizeGuide = "하락 파동 중반 → 권장 Size 30% (반등 저항 진입)";
+      action = "SOP: 반등 시 리테스트 저항 확인 숏 · SOP 기준 돌파 시 즉시 손절";
+    }
+  }
+
+  return {
+    bias,
+    biasText,
+    season,
+    retestPrice,
+    homeworkPrice,
+    sopPrice,
+    sizeGuide,
+    action,
+  };
+}
+
+function updateDamusPanel(damus) {
+  const panel = document.getElementById("damusPanel");
+  if (!panel) return;
+  if (!state.damusMode || !damus) {
+    panel.classList.add("hidden");
+    return;
+  }
+  panel.classList.remove("hidden");
+  const badge = document.getElementById("damusBiasBadge");
+  badge.textContent = damus.biasText;
+  badge.style.color = damus.bias === "LONG" ? "var(--success)" : damus.bias === "SHORT" ? "var(--error)" : "#a855f7";
+  document.getElementById("damusRetestPrice").textContent = `$${fmtPrice(damus.retestPrice, state.symbol)}`;
+  document.getElementById("damusHomeworkPrice").textContent = `$${fmtPrice(damus.homeworkPrice, state.symbol)}`;
+  document.getElementById("damusSopPrice").textContent = `$${fmtPrice(damus.sopPrice, state.symbol)}`;
+  document.getElementById("damusSeason").textContent = damus.season;
+  document.getElementById("damusSizeGuide").textContent = damus.sizeGuide;
+  document.getElementById("damusAction").textContent = damus.action;
+}
+
 function setStatus(mode, text) {
   const dot = document.getElementById("statusDot");
   const txt = document.getElementById("statusText");
@@ -2352,7 +2470,7 @@ function draw() {
   const psar = showPSAR ? computePSAR(candles) : null;
   const vwap = showVWAP ? computeVWAP(candles) : null;
   const pivotPts = showPivotPts ? computePivotPoints(candles, 24) : null;
-  const rsi = (showRSI || state.sehuiMode) ? computeRSI(candles, 14) : null;
+  const rsi = (showRSI || state.sehuiMode || state.damusMode) ? computeRSI(candles, 14) : null;
   const macdData = showMACD ? computeMACD(candles, 12, 26, 9) : null;
   const stochData = showStoch ? computeStochastic(candles, 14, 3, 3) : null;
   const atrSeries = showATR ? computeATRSeries(candles, 14) : null;
@@ -2370,6 +2488,8 @@ function draw() {
   updateStreetPanel(street);
   const sehui = state.sehuiMode ? analyzeSehuiMode(candles, struct, rsi, volSma) : null;
   updateSehuiPanel(sehui);
+  const damus = state.damusMode ? analyzeDamusMode(candles, struct, ema20, ema50, ema200, rsi) : null;
+  updateDamusPanel(damus);
 
   const padL = 10, padR = 72, padT = 18, padB = 26;
   const plotW = Math.max(100, W - padL - padR);
@@ -3167,9 +3287,54 @@ function draw() {
     ctx.fillText(shText, padL + 16, shTop + 12);
   }
 
+  // Damus Wave / Retest / Homework / SOP Overlay & HUD Badge
+  if (state.damusMode && damus) {
+    const drawDamusLine = (price, color, label, dash) => {
+      if (!Number.isFinite(price)) return;
+      const ly = yOf(price);
+      if (ly < padT || ly > padT + plotH) return;
+      ctx.setLineDash(dash);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(padL, ly);
+      ctx.lineTo(padL + plotW, ly);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const tag = `${label} ${fmtPrice(price, state.symbol)}`;
+      ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
+      const tw = ctx.measureText(tag).width + 10;
+      ctx.fillStyle = color;
+      ctx.fillRect(padL + plotW - tw - 6, ly - 9, tw, 18);
+      ctx.fillStyle = "#ffffff";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(tag, padL + plotW - tw - 1, ly);
+    };
+    drawDamusLine(damus.retestPrice, "#a855f7", "🌊 리테스트", [5, 3]);
+    drawDamusLine(damus.homeworkPrice, "#089981", "📌 숙제목표", [3, 3]);
+    drawDamusLine(damus.sopPrice, "#F23645", "🛑 SOP손절", [2, 3]);
+
+    const dmColor = damus.bias === "LONG" ? colors.up : damus.bias === "SHORT" ? colors.down : "#a855f7";
+    const dmText = `🌊 다무스: ${damus.biasText} (${damus.season})`;
+    const dmTop = padT + 8 + ((state.streetMode && street) ? 30 : 0) + ((state.sehuiMode && sehui) ? 30 : 0);
+    ctx.font = "bold 12px sans-serif";
+    const dmW = ctx.measureText(dmText).width + 16;
+    ctx.fillStyle = "rgba(11, 15, 23, 0.85)";
+    ctx.fillRect(padL + 8, dmTop, dmW, 24);
+    ctx.strokeStyle = "#a855f7";
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(padL + 8, dmTop, dmW, 24);
+    ctx.fillStyle = dmColor;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(dmText, padL + 16, dmTop + 12);
+  }
+
   // Top-left Indicator Legend (positioned cleanly below #ohlcvBar to avoid overlap)
   const legendIdx = state.hoverIdx >= 0 && state.hoverIdx < candles.length ? state.hoverIdx : candles.length - 1;
-  let legendY = padT + 30 + ((state.streetMode && street) ? 30 : 0) + ((state.sehuiMode && sehui) ? 30 : 0);
+  let legendY = padT + 30 + ((state.streetMode && street) ? 30 : 0) + ((state.sehuiMode && sehui) ? 30 : 0) + ((state.damusMode && damus) ? 30 : 0);
   ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
   ctx.textAlign = "left";
   ctx.textBaseline = "top";
@@ -4218,6 +4383,11 @@ function syncActiveButtons() {
     sehuiBtn.style.backgroundColor = state.sehuiMode ? "#06b6d4" : "var(--background)";
     sehuiBtn.style.color = state.sehuiMode ? "#111827" : "#06b6d4";
   }
+  const damusBtn = document.getElementById("btnDamus");
+  if (damusBtn) {
+    damusBtn.style.backgroundColor = state.damusMode ? "#a855f7" : "var(--background)";
+    damusBtn.style.color = state.damusMode ? "#ffffff" : "#a855f7";
+  }
 }
 
 function selectSymbol(rawSym) {
@@ -4824,6 +4994,11 @@ document.getElementById("btnStreet").addEventListener("click", () => {
 });
 document.getElementById("btnSehui").addEventListener("click", () => {
   state.sehuiMode = !state.sehuiMode;
+  syncActiveButtons();
+  draw();
+});
+document.getElementById("btnDamus")?.addEventListener("click", () => {
+  state.damusMode = !state.damusMode;
   syncActiveButtons();
   draw();
 });
