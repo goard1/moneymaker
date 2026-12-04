@@ -118,13 +118,16 @@
         status.textContent = `LIVE · ${new Date().toLocaleTimeString()}`;
 
         const acc = st.account || {};
-        document.getElementById("mEquity").textContent = fmtMoney(acc.total_equity);
-        const upnl = Number(acc.unrealized_pnl || 0);
+        const eqVal = st.total_equity ?? acc.total_equity;
+        const upnlRaw = st.unrealized_pnl ?? acc.unrealized_pnl;
+        const vaultVal = st.vault_swept_total ?? acc.vault_balance;
+        document.getElementById("mEquity").textContent = fmtMoney(eqVal);
+        const upnl = Number(upnlRaw || 0);
         const uEl = document.getElementById("mUpnl");
         uEl.textContent = `${upnl >= 0 ? "+" : ""}${fmtMoney(upnl)}`;
         uEl.style.color = upnl >= 0 ? "#089981" : "#F23645";
-        document.getElementById("mVault").textContent = fmtMoney(acc.vault_balance);
-        document.getElementById("mModeBadge").textContent = `${st.mode || "LIVE"} · ${st.status || "OK"}`;
+        document.getElementById("mVault").textContent = fmtMoney(vaultVal);
+        document.getElementById("mModeBadge").textContent = `${st.mode || "LIVE"} · ${st.connected ? "ONLINE" : "WAIT"}`;
 
         // Positions
         const posObj = st.positions || {};
@@ -133,13 +136,13 @@
           ["long", "short"].forEach(side => {
             const leg = p?.[side];
             if (!leg || !(Number(leg.qty) > 0)) return;
-            const pnl = Number(leg.upnl || 0);
+            const pnl = Number(leg.unrealized_pnl ?? leg.upnl ?? 0);
             const isLong = side === "long";
             posCards.push(`
               <div class="p-2.5 rounded-lg bg-[#131722] border border-[#2A2E39] space-y-1">
                 <div class="flex items-center justify-between">
-                  <span class="font-bold text-white">${sym} <span class="${isLong ? "text-[#089981]" : "text-[#F23645]"}">${side.toUpperCase()} L${leg.layer || 1}</span></span>
-                  <span class="font-bold ${pnl >= 0 ? "text-[#089981]" : "text-[#F23645]"}">${pnl >= 0 ? "+" : ""}${fmtMoney(pnl)} (${Number(leg.upnl_pct || 0).toFixed(2)}%)</span>
+                  <span class="font-bold text-white">${sym} <span class="${isLong ? "text-[#089981]" : "text-[#F23645]"}">${side.toUpperCase()} L${leg.layers ?? leg.layer ?? 1}</span></span>
+                  <span class="font-bold ${pnl >= 0 ? "text-[#089981]" : "text-[#F23645]"}">${pnl >= 0 ? "+" : ""}${fmtMoney(pnl)}</span>
                 </div>
                 <div class="text-[11px] text-[#787B86]">수량 ${leg.qty} · 평단 ${leg.avg_price ?? "-"} · TP ${leg.tp_price ?? "-"}</div>
               </div>
@@ -151,7 +154,7 @@
           : `<div class="text-[#787B86]">현재 열린 포지션이 없습니다.</div>`;
 
         // Recent Trades
-        const trades = (st.recent_trades || []).slice(-20).reverse();
+        const trades = (st.trades || st.recent_trades || []).slice(-20).reverse();
         document.getElementById("mTradesCount").textContent = `${trades.length}건`;
         document.getElementById("mTrades").innerHTML = trades.length
           ? trades.map(t => {

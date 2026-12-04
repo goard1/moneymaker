@@ -86,7 +86,7 @@ class ReflectAgent:
         use_llm: bool = True,
     ) -> ReflectionReport:
         state = bot_state or {}
-        raw_trades = state.get("recent_trades") or []
+        raw_trades = state.get("trades") or state.get("recent_trades") or []
         closing = [
             t
             for t in raw_trades

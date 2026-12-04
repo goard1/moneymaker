@@ -199,10 +199,14 @@ class AlphaOptimizer:
         regime: str = "mixed",
         base_config: AppConfig | None = None,
     ) -> list[AlphaCandidateResult]:
-        """Run Optuna TPE Bayesian optimization over strategy hyperparameters."""
-        import optuna
-
-        optuna.logging.set_verbosity(optuna.logging.WARNING)
+        """Run Optuna TPE Bayesian optimization over strategy hyperparameters (falls back to seeded search if optuna is not installed)."""
+        try:
+            import optuna
+            optuna.logging.set_verbosity(optuna.logging.WARNING)
+            has_optuna = True
+        except ModuleNotFoundError:
+            optuna = None  # type: ignore[assignment]
+            has_optuna = False
 
         if base_config is not None:
             cfg_base = base_config.model_copy(deep=True)
@@ -238,14 +242,15 @@ class AlphaOptimizer:
         candles_by_sym = {symbol: data_1m}
         trial_results: list[AlphaCandidateResult] = []
 
-        def objective(trial: optuna.Trial) -> float:
-            rsi_os = trial.suggest_int("rsi_oversold", 26, 40, step=2)
-            rsi_ob = trial.suggest_int("rsi_overbought", 60, 74, step=2)
-            mart_mult = trial.suggest_float("martingale_mult", 1.2, 1.7, step=0.1)
-            max_layers = trial.suggest_int("max_layers", 3, 6)
-            struct_on = trial.suggest_categorical("structure_filter_enabled", [True, False])
-            tp_mode = trial.suggest_categorical("tp_light_mode", ["trailing", "maker_fixed"])
-
+        def evaluate_params(
+            trial_num: int,
+            rsi_os: int,
+            rsi_ob: int,
+            mart_mult: float,
+            max_layers: int,
+            struct_on: bool,
+            tp_mode: str,
+        ) -> float:
             overrides = {
                 "rsi_oversold": float(rsi_os),
                 "rsi_overbought": float(rsi_ob),
@@ -262,9 +267,10 @@ class AlphaOptimizer:
             bt = HedgeBacktestEngine(cfg).run(candles_by_sym, use_ai_gate=False)
             sharpe = _compute_sharpe_proxy(bt.equity_curve)
             score = bt.total_return_pct - 0.65 * bt.max_drawdown_pct + 0.5 * max(-3.0, min(5.0, sharpe))
+            prefix = "Optuna Trial" if has_optuna else "Alpha Search"
             trial_results.append(
                 AlphaCandidateResult(
-                    name=f"Optuna Trial #{trial.number + 1}",
+                    name=f"{prefix} #{trial_num + 1}",
                     description=f"RSI {rsi_os}/{rsi_ob} · 마틴 {mart_mult:.1f}x · 최대{max_layers}단 · {'구조ON' if struct_on else '구조OFF'} · {tp_mode}",
                     params=overrides,
                     total_return_pct=round(bt.total_return_pct, 2),
@@ -277,10 +283,36 @@ class AlphaOptimizer:
             )
             return score
 
-        study = optuna.create_study(
-            direction="maximize",
-            sampler=optuna.samplers.TPESampler(seed=42),
-        )
-        study.optimize(objective, n_trials=max(3, n_trials))
+        if has_optuna and optuna is not None:
+            def objective(trial: Any) -> float:
+                return evaluate_params(
+                    trial.number,
+                    trial.suggest_int("rsi_oversold", 26, 40, step=2),
+                    trial.suggest_int("rsi_overbought", 60, 74, step=2),
+                    trial.suggest_float("martingale_mult", 1.2, 1.7, step=0.1),
+                    trial.suggest_int("max_layers", 3, 6),
+                    trial.suggest_categorical("structure_filter_enabled", [True, False]),
+                    trial.suggest_categorical("tp_light_mode", ["trailing", "maker_fixed"]),
+                )
+
+            study = optuna.create_study(
+                direction="maximize",
+                sampler=optuna.samplers.TPESampler(seed=42),
+            )
+            study.optimize(objective, n_trials=max(3, n_trials))
+        else:
+            import random
+            rng = random.Random(42)
+            for idx in range(max(3, n_trials)):
+                evaluate_params(
+                    idx,
+                    rng.choice([26, 28, 30, 32, 34, 36, 38, 40]),
+                    rng.choice([60, 62, 64, 66, 68, 70, 72, 74]),
+                    rng.choice([1.2, 1.3, 1.4, 1.5, 1.6, 1.7]),
+                    rng.choice([3, 4, 5, 6]),
+                    rng.choice([True, False]),
+                    rng.choice(["trailing", "maker_fixed"]),
+                )
+
         trial_results.sort(key=lambda r: r.score, reverse=True)
         return trial_results[:5]

@@ -4611,18 +4611,21 @@ function updateGrokDesk() {
   if (bot) {
     setTxt("gdBotModeBadge", bot.mode || "LIVE", "#089981");
     const acc = bot.account || {};
-    setTxt("gdEquity", acc.total_equity != null ? `$${Number(acc.total_equity).toFixed(2)}` : "-");
-    const upnl = Number(acc.unrealized_pnl || 0);
-    setTxt("gdUpnl", acc.unrealized_pnl != null ? `${upnl >= 0 ? "+" : ""}$${upnl.toFixed(2)}` : "-", upnl >= 0 ? "#089981" : "#F23645");
-    setTxt("gdVault", acc.vault_balance != null ? `$${Number(acc.vault_balance).toFixed(2)}` : "-");
+    const eqVal = bot.total_equity ?? acc.total_equity;
+    const upnlRaw = bot.unrealized_pnl ?? acc.unrealized_pnl;
+    const vaultVal = bot.vault_swept_total ?? acc.vault_balance;
+    setTxt("gdEquity", eqVal != null ? `$${Number(eqVal).toFixed(2)}` : "-");
+    const upnl = Number(upnlRaw || 0);
+    setTxt("gdUpnl", upnlRaw != null ? `${upnl >= 0 ? "+" : ""}$${upnl.toFixed(2)}` : "-", upnl >= 0 ? "#089981" : "#F23645");
+    setTxt("gdVault", vaultVal != null ? `$${Number(vaultVal).toFixed(2)}` : "-");
 
     const pos = bot.positions?.[state.symbol] || {};
     const lg = pos.long || {}, sh = pos.short || {};
-    setTxt("gdLongLayer", `${lg.layer || 0}단`);
-    setTxt("gdShortLayer", `${sh.layer || 0}단`);
-    const lp = Number(lg.upnl || 0), sp = Number(sh.upnl || 0);
-    setTxt("gdLongPnl", lg.qty > 0 ? `${lp >= 0 ? "+" : ""}$${lp.toFixed(2)} (${Number(lg.upnl_pct || 0).toFixed(2)}%)` : "대기중", lp >= 0 ? "#089981" : "#F23645");
-    setTxt("gdShortPnl", sh.qty > 0 ? `${sp >= 0 ? "+" : ""}$${sp.toFixed(2)} (${Number(sh.upnl_pct || 0).toFixed(2)}%)` : "대기중", sp >= 0 ? "#089981" : "#F23645");
+    setTxt("gdLongLayer", `${lg.layers ?? lg.layer ?? 0}단`);
+    setTxt("gdShortLayer", `${sh.layers ?? sh.layer ?? 0}단`);
+    const lp = Number(lg.unrealized_pnl ?? lg.upnl ?? 0), sp = Number(sh.unrealized_pnl ?? sh.upnl ?? 0);
+    setTxt("gdLongPnl", Number(lg.qty || 0) > 0 ? `${lp >= 0 ? "+" : ""}$${lp.toFixed(2)}` : "대기중", lp >= 0 ? "#089981" : "#F23645");
+    setTxt("gdShortPnl", Number(sh.qty || 0) > 0 ? `${sp >= 0 ? "+" : ""}$${sp.toFixed(2)}` : "대기중", sp >= 0 ? "#089981" : "#F23645");
 
     const desk = bot.ai_desk || {};
     if (desk.cost) {
