@@ -226,6 +226,9 @@ def ask_chart_ai(prompt: str, context: dict[str, Any], reflection_text: str = ""
                 data = resp.json()
                 text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
                 return {"ok": True, "provider": label, "answer": text}
+            except httpx.HTTPStatusError as exc:
+                detail = exc.response.text[:300].replace("\n", " ")
+                logger.warning("Gemini (%s) chart AI HTTP %s: %s", label, exc.response.status_code, detail)
             except Exception as exc:
                 logger.warning("Gemini (%s) chart AI failed, trying next: %s", label, exc)
 
