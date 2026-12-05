@@ -118,6 +118,8 @@
 
       <button id="btnScrollGrokDesk" class="px-2 py-1 rounded font-semibold bg-[#131722] border border-[#2A2E39] hover:border-[#8B5CF6] text-[#A78BFA] transition-colors" title="아래 그록데스크 비주얼 화면으로 이동">⚡ 데스크 ↓</button>
 
+      <button id="btnScrollDailyPnl" class="px-2 py-1 rounded font-semibold bg-[#131722] border border-[#2A2E39] hover:border-[#089981] text-[#34D399] transition-colors" title="일별 수익률 · 체결 내역 · 실시간 상세 로그 보기">📅 수익·로그 ↓</button>
+
       <button id="btnLive" class="px-2.5 py-1 rounded font-semibold bg-[#2962FF] text-white hover:opacity-90 transition-opacity">실시간</button>
 
       <button id="btnSnapshot" class="p-1.5 rounded hover:bg-[#2A2E39] text-[#787B86] hover:text-white" title="차트 PNG 저장">
@@ -667,6 +669,126 @@
         </div>
       </div>
 
+    </div>
+  </section>
+
+  <!-- DAILY PNL & DETAILED LOGS DASHBOARD (Scrollable Below Grok Desk) -->
+  <section id="dailyPnlSection" class="w-full bg-[#0B0F17] border-t-2 border-[#2A2E39] px-4 py-6 lg:px-6 space-y-5">
+    <div class="max-w-[1800px] mx-auto flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#2A2E39]">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-[#089981] to-[#10B981] flex items-center justify-center shadow-lg shadow-[#089981]/20 text-white font-black text-base">₩</div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h2 class="text-base font-bold text-white tracking-tight">일별 수익률 · 상세 체결 · 실시간 봇 로그</h2>
+            <span id="dpUpdatedBadge" class="px-2 py-0.5 rounded bg-[#1E222D] border border-[#2A2E39] text-[10px] font-mono text-[#787B86]">동기화 대기</span>
+          </div>
+          <p class="text-[11px] text-[#787B86] mt-0.5">하루하루 실현 수익($) · 일 수익률(%) · 상세 체결 내역 · 실시간 봇 콘솔 로그를 한눈에 확인합니다</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="btnDpRefresh" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#1E222D] border border-[#2A2E39] hover:border-[#089981] text-[#34D399] transition-colors">↻ 새로고침</button>
+        <button id="btnDpScrollTop" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#1E222D] border border-[#2A2E39] hover:border-[#2962FF] text-[#D1D4DC] transition-colors">↑ 차트 위로</button>
+      </div>
+    </div>
+
+    <!-- 4 KPI Cards -->
+    <div class="max-w-[1800px] mx-auto grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div class="bg-[#131722] border border-[#2A2E39] rounded-xl p-3.5">
+        <div class="text-[11px] text-[#787B86] font-semibold">오늘 실현 수익 (<span id="dpTodayDate">-</span>)</div>
+        <div id="dpTodayPnl" class="text-xl font-black font-mono tabular-nums text-white mt-1">$0.00</div>
+        <div id="dpTodaySub" class="text-[11px] font-mono text-[#787B86] mt-0.5">일 수익률 0.00% · 청산 0회</div>
+      </div>
+      <div class="bg-[#131722] border border-[#2A2E39] rounded-xl p-3.5">
+        <div class="text-[11px] text-[#787B86] font-semibold">누적 실현 수익</div>
+        <div id="dpTotalPnl" class="text-xl font-black font-mono tabular-nums text-white mt-1">$0.00</div>
+        <div id="dpTotalSub" class="text-[11px] font-mono text-[#787B86] mt-0.5">누적 수익률 0.00% · 총 청산 0회</div>
+      </div>
+      <div class="bg-[#131722] border border-[#2A2E39] rounded-xl p-3.5">
+        <div class="text-[11px] text-[#787B86] font-semibold">현재 총 자산 / 미실현 손익</div>
+        <div id="dpEquityVal" class="text-xl font-black font-mono tabular-nums text-[#60A5FA] mt-1">$0.00</div>
+        <div id="dpUpnlSub" class="text-[11px] font-mono text-[#787B86] mt-0.5">미실현 $0.00</div>
+      </div>
+      <div class="bg-[#131722] border border-[#2A2E39] rounded-xl p-3.5">
+        <div class="text-[11px] text-[#787B86] font-semibold">전체 승률 / 누적 수수료</div>
+        <div id="dpWinRate" class="text-xl font-black font-mono tabular-nums text-[#34D399] mt-1">0.0%</div>
+        <div id="dpFeesSub" class="text-[11px] font-mono text-[#787B86] mt-0.5">수수료 $0.00</div>
+      </div>
+    </div>
+
+    <!-- Daily Breakdown + Detailed Tabs Grid -->
+    <div class="max-w-[1800px] mx-auto grid grid-cols-1 xl:grid-cols-12 gap-4">
+      <!-- Left: Daily PnL Table (5 cols) -->
+      <div class="xl:col-span-5 bg-[#131722] border border-[#2A2E39] rounded-xl p-4 flex flex-col">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-xs font-bold text-white">📅 일자별 수익률 · 수익금 (최근 30일)</h3>
+          <span class="text-[10px] text-[#787B86]">최신 날짜 상단</span>
+        </div>
+        <div class="overflow-x-auto max-h-80 overflow-y-auto tv-scroll">
+          <table class="w-full text-[11px] font-mono tabular-nums text-left border-collapse">
+            <thead class="sticky top-0 bg-[#1E222D] text-[#9CA3AF] text-[10px]">
+              <tr>
+                <th class="py-1.5 px-2">날짜</th>
+                <th class="py-1.5 px-2 text-right">실현 수익</th>
+                <th class="py-1.5 px-2 text-right">일 수익률</th>
+                <th class="py-1.5 px-2 text-right">청산(승률)</th>
+                <th class="py-1.5 px-2 text-right">누적 수익</th>
+              </tr>
+            </thead>
+            <tbody id="dpDailyTableBody" class="divide-y divide-[#2A2E39]/60">
+              <tr><td colspan="5" class="py-6 text-center text-[#787B86]">아직 기록된 체결 내역이 없습니다.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Right: 3-Tab Detailed Trades / Bot Logs / AI Desk Ledger (7 cols) -->
+      <div class="xl:col-span-7 bg-[#131722] border border-[#2A2E39] rounded-xl p-4 flex flex-col">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div class="flex items-center gap-1.5">
+            <button data-dp-tab="trades" class="dp-tab-btn px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#2962FF] text-white">📋 상세 체결 내역</button>
+            <button data-dp-tab="botlogs" class="dp-tab-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#1E222D] text-[#9CA3AF] hover:text-white">🖥️ 실시간 봇 로그</button>
+            <button data-dp-tab="ledger" class="dp-tab-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#1E222D] text-[#9CA3AF] hover:text-white">🧠 AI 데스크 원장</button>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <select id="dpSymFilter" class="bg-[#1E222D] border border-[#2A2E39] rounded px-2 py-1 text-[11px] text-[#D1D4DC]">
+              <option value="ALL">전체 종목</option>
+              <option value="BTCUSDT">BTCUSDT</option>
+              <option value="XRPUSDT">XRPUSDT</option>
+            </select>
+            <input id="dpLogFilter" type="text" placeholder="로그 검색 (예: WARNING, BTC, 110017)" class="hidden bg-[#1E222D] border border-[#2A2E39] rounded px-2 py-1 text-[11px] text-[#D1D4DC] w-48 focus:outline-none focus:border-[#2962FF]" />
+          </div>
+        </div>
+
+        <!-- Tab 1: Detailed Trades -->
+        <div id="dpPaneTrades" class="overflow-x-auto max-h-80 overflow-y-auto tv-scroll">
+          <table class="w-full text-[11px] font-mono tabular-nums text-left border-collapse">
+            <thead class="sticky top-0 bg-[#1E222D] text-[#9CA3AF] text-[10px]">
+              <tr>
+                <th class="py-1.5 px-2">시간</th>
+                <th class="py-1.5 px-2">종목</th>
+                <th class="py-1.5 px-2">방향/액션</th>
+                <th class="py-1.5 px-2 text-right">가격</th>
+                <th class="py-1.5 px-2 text-right">수량</th>
+                <th class="py-1.5 px-2 text-right">실현 손익</th>
+                <th class="py-1.5 px-2">사유</th>
+              </tr>
+            </thead>
+            <tbody id="dpTradesTableBody" class="divide-y divide-[#2A2E39]/60">
+              <tr><td colspan="7" class="py-6 text-center text-[#787B86]">체결 내역을 불러오는 중...</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Tab 2: Live Bot Console Logs -->
+        <div id="dpPaneBotlogs" class="hidden max-h-80 overflow-y-auto tv-scroll bg-[#0B0F17] border border-[#2A2E39] rounded-lg p-2.5 font-mono text-[11px] space-y-1">
+          <div class="text-[#787B86]">실시간 봇 로그를 불러오는 중...</div>
+        </div>
+
+        <!-- Tab 3: AI Desk Ledger -->
+        <div id="dpPaneLedger" class="hidden max-h-80 overflow-y-auto tv-scroll bg-[#0B0F17] border border-[#2A2E39] rounded-lg p-2.5 font-mono text-[11px] space-y-1.5">
+          <div class="text-[#787B86]">AI 데스크 원장 기록이 없습니다.</div>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -4950,9 +5072,183 @@ async function sendGrokDeskAi(customPrompt) {
 document.getElementById("btnScrollGrokDesk")?.addEventListener("click", () => {
   document.getElementById("grokDeskSection")?.scrollIntoView({ behavior: "smooth" });
 });
+document.getElementById("btnScrollDailyPnl")?.addEventListener("click", () => {
+  document.getElementById("dailyPnlSection")?.scrollIntoView({ behavior: "smooth" });
+});
 document.getElementById("btnScrollChartTop")?.addEventListener("click", () => {
   window.scrollTo({ top: 0, behavior: "smooth" });
 });
+document.getElementById("btnDpScrollTop")?.addEventListener("click", () => {
+  window.scrollTo({ top: 0, behavior: "smooth" });
+});
+
+// ==================== DAILY PNL & DETAILED LOGS CONTROLLER ====================
+let _dpActiveTab = "trades";
+let _dpCachedTrades = [];
+let _dpCachedLogLines = [];
+let _dpCachedLedger = [];
+
+function _dpFmtSignedUsd(v) {
+  const n = Number(v || 0);
+  return `${n >= 0 ? "+" : "-"}$${Math.abs(n).toFixed(2)}`;
+}
+function _dpFmtSignedPct(v) {
+  const n = Number(v || 0);
+  return `${n >= 0 ? "+" : ""}${n.toFixed(2)}%`;
+}
+function _dpEscape(s) {
+  return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function renderDpTrades() {
+  const tbody = document.getElementById("dpTradesTableBody");
+  if (!tbody) return;
+  const symFilter = document.getElementById("dpSymFilter")?.value || "ALL";
+  const rows = _dpCachedTrades.filter(t => symFilter === "ALL" || t.symbol === symFilter);
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="7" class="py-6 text-center text-[#787B86]">표시할 체결 내역이 없습니다.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = rows.map(t => {
+    const dt = t.timestamp_ms ? new Date(Number(t.timestamp_ms)).toLocaleString("ko-KR", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }) : "-";
+    const sideCol = t.side === "LONG" ? "text-[#089981]" : "text-[#F23645]";
+    const pnl = Number(t.realized_pnl || 0);
+    const pnlStr = Math.abs(pnl) > 1e-9 ? _dpFmtSignedUsd(pnl) : "-";
+    const pnlCol = pnl > 0 ? "text-[#089981] font-bold" : (pnl < 0 ? "text-[#F23645] font-bold" : "text-[#787B86]");
+    const px = Number(t.price || 0);
+    const pxStr = px >= 100 ? px.toFixed(1) : px.toFixed(4);
+    return `<tr class="hover:bg-[#1E222D]/60">
+      <td class="py-1.5 px-2 text-[#9CA3AF] whitespace-nowrap">${_dpEscape(dt)}</td>
+      <td class="py-1.5 px-2 text-white font-semibold">${_dpEscape(t.symbol)}</td>
+      <td class="py-1.5 px-2 whitespace-nowrap"><span class="${sideCol} font-bold">${_dpEscape(t.side)}</span> <span class="text-[#9CA3AF]">${_dpEscape(t.action)} L${Number(t.layer || 1)}</span></td>
+      <td class="py-1.5 px-2 text-right text-[#D1D4DC]">${pxStr}</td>
+      <td class="py-1.5 px-2 text-right text-[#D1D4DC]">${Number(t.qty || 0)}</td>
+      <td class="py-1.5 px-2 text-right ${pnlCol}">${pnlStr}</td>
+      <td class="py-1.5 px-2 text-[#9CA3AF] max-w-[200px] truncate" title="${_dpEscape(t.reason || '')}">${_dpEscape(t.reason || "-")}</td>
+    </tr>`;
+  }).join("");
+}
+
+function renderDpBotLogs() {
+  const pane = document.getElementById("dpPaneBotlogs");
+  if (!pane) return;
+  const kw = (document.getElementById("dpLogFilter")?.value || "").trim().toLowerCase();
+  const lines = _dpCachedLogLines.filter(ln => !kw || ln.toLowerCase().includes(kw)).slice().reverse();
+  if (!lines.length) {
+    pane.innerHTML = '<div class="text-[#787B86]">표시할 봇 로그가 없습니다. (Moneymaker.exe 실행 시 logs/bot.log 에 자동 기록됩니다)</div>';
+    return;
+  }
+  pane.innerHTML = lines.map(ln => {
+    let cls = "text-[#D1D4DC]";
+    if (ln.includes("[ERROR]") || ln.includes("CRITICAL")) cls = "text-[#F23645]";
+    else if (ln.includes("[WARNING]")) cls = "text-[#F59E0B]";
+    else if (ln.includes("Placing Bybit order") || ln.includes("Connected")) cls = "text-[#34D399]";
+    return `<div class="${cls} break-all leading-relaxed border-b border-[#1E222D] pb-0.5">${_dpEscape(ln)}</div>`;
+  }).join("");
+}
+
+function renderDpLedger() {
+  const pane = document.getElementById("dpPaneLedger");
+  if (!pane) return;
+  const rows = _dpCachedLedger.slice().reverse();
+  if (!rows.length) {
+    pane.innerHTML = '<div class="text-[#787B86]">AI 데스크 원장(desk_ledger.jsonl) 기록이 아직 없습니다.</div>';
+    return;
+  }
+  pane.innerHTML = rows.map(r => {
+    const out = String(r.outcome || r.decision || "INFO");
+    const col = out.includes("APPROVE") ? "text-[#089981]" : (out.includes("REJECT") ? "text-[#F23645]" : "text-[#60A5FA]");
+    return `<div class="p-2 rounded bg-[#131722] border border-[#2A2E39]">
+      <div class="flex justify-between"><span class="${col} font-bold">[${_dpEscape(out)}] ${_dpEscape(r.symbol || '')} ${_dpEscape(r.side || '')}</span><span class="text-[#787B86]">${_dpEscape(r.timestamp || r.ts || '')}</span></div>
+      <div class="text-[#D1D4DC] mt-0.5">${_dpEscape(r.reason || r.summary || JSON.stringify(r))}</div>
+    </div>`;
+  }).join("");
+}
+
+async function refreshDailyPnlAndLogs() {
+  try {
+    const [pnlRes, logRes] = await Promise.all([
+      fetch("/api/daily_pnl", { cache: "no-store" }),
+      fetch("/api/logs", { cache: "no-store" }),
+    ]);
+    if (pnlRes.ok) {
+      const data = await pnlRes.json();
+      const s = data.summary || {};
+      const todayEl = document.getElementById("dpTodayPnl");
+      const totEl = document.getElementById("dpTotalPnl");
+      if (todayEl) {
+        todayEl.textContent = _dpFmtSignedUsd(s.today_pnl);
+        todayEl.className = `text-xl font-black font-mono tabular-nums mt-1 ${(s.today_pnl || 0) >= 0 ? "text-[#089981]" : "text-[#F23645]"}`;
+      }
+      if (totEl) {
+        totEl.textContent = _dpFmtSignedUsd(s.total_realized_pnl);
+        totEl.className = `text-xl font-black font-mono tabular-nums mt-1 ${(s.total_realized_pnl || 0) >= 0 ? "text-[#089981]" : "text-[#F23645]"}`;
+      }
+      const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+      setTxt("dpTodayDate", s.today_date || "-");
+      setTxt("dpTodaySub", `일 수익률 ${_dpFmtSignedPct(s.today_return_pct)} · 청산 ${s.today_closes || 0}회 (승률 ${Number(s.today_win_rate_pct || 0).toFixed(1)}%)`);
+      setTxt("dpTotalSub", `누적 수익률 ${_dpFmtSignedPct(s.total_return_pct)} · 총 청산 ${s.total_closes || 0}회`);
+      setTxt("dpEquityVal", `$${Number(s.total_equity || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+      setTxt("dpUpnlSub", `미실현 ${_dpFmtSignedUsd(s.unrealized_pnl)}`);
+      setTxt("dpWinRate", `${Number(s.total_win_rate_pct || 0).toFixed(1)}%`);
+      setTxt("dpFeesSub", `누적 수수료 $${Number(s.total_fees || 0).toFixed(2)}`);
+      setTxt("dpUpdatedBadge", `갱신 ${new Date().toLocaleTimeString("ko-KR", { hour12: false })}`);
+
+      const dailyBody = document.getElementById("dpDailyTableBody");
+      const daily = data.daily || [];
+      if (dailyBody) {
+        if (!daily.length) {
+          dailyBody.innerHTML = '<tr><td colspan="5" class="py-6 text-center text-[#787B86]">아직 기록된 일별 수익 내역이 없습니다.</td></tr>';
+        } else {
+          dailyBody.innerHTML = daily.map(d => {
+            const c = d.realized_pnl >= 0 ? "text-[#089981]" : "text-[#F23645]";
+            const cc = d.cum_pnl >= 0 ? "text-[#34D399]" : "text-[#F23645]";
+            return `<tr class="hover:bg-[#1E222D]/60">
+              <td class="py-1.5 px-2 text-white font-semibold">${_dpEscape(d.date)}</td>
+              <td class="py-1.5 px-2 text-right font-bold ${c}">${_dpFmtSignedUsd(d.realized_pnl)}</td>
+              <td class="py-1.5 px-2 text-right font-bold ${c}">${_dpFmtSignedPct(d.return_pct)}</td>
+              <td class="py-1.5 px-2 text-right text-[#D1D4DC]">${d.closes}회 (${Number(d.win_rate_pct || 0).toFixed(0)}%)</td>
+              <td class="py-1.5 px-2 text-right ${cc}">${_dpFmtSignedUsd(d.cum_pnl)}</td>
+            </tr>`;
+          }).join("");
+        }
+      }
+      _dpCachedTrades = data.recent_trades || [];
+      renderDpTrades();
+    }
+    if (logRes.ok) {
+      const ldata = await logRes.json();
+      _dpCachedLogLines = ldata.log_lines || [];
+      _dpCachedLedger = ldata.desk_ledger || [];
+      renderDpBotLogs();
+      renderDpLedger();
+    }
+  } catch (e) {
+    // Offline file:// preview mode
+  }
+}
+
+document.querySelectorAll(".dp-tab-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    _dpActiveTab = btn.dataset.dpTab || "trades";
+    document.querySelectorAll(".dp-tab-btn").forEach(b => {
+      const active = b.dataset.dpTab === _dpActiveTab;
+      b.className = active
+        ? "dp-tab-btn px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#2962FF] text-white"
+        : "dp-tab-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#1E222D] text-[#9CA3AF] hover:text-white";
+    });
+    document.getElementById("dpPaneTrades")?.classList.toggle("hidden", _dpActiveTab !== "trades");
+    document.getElementById("dpPaneBotlogs")?.classList.toggle("hidden", _dpActiveTab !== "botlogs");
+    document.getElementById("dpPaneLedger")?.classList.toggle("hidden", _dpActiveTab !== "ledger");
+    document.getElementById("dpSymFilter")?.classList.toggle("hidden", _dpActiveTab !== "trades");
+    document.getElementById("dpLogFilter")?.classList.toggle("hidden", _dpActiveTab !== "botlogs");
+  });
+});
+document.getElementById("dpSymFilter")?.addEventListener("change", renderDpTrades);
+document.getElementById("dpLogFilter")?.addEventListener("input", renderDpBotLogs);
+document.getElementById("btnDpRefresh")?.addEventListener("click", refreshDailyPnlAndLogs);
+refreshDailyPnlAndLogs();
+setInterval(refreshDailyPnlAndLogs, 5000);
 document.getElementById("btnGdQuickBrief")?.addEventListener("click", () => {
   sendGrokDeskAi("현재 차트 상태, 멀티 에이전트 합의, 지지·저항 사다리를 바탕으로 지금 시점의 핵심 브리핑을 해줘");
 });

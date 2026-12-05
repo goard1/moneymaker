@@ -350,8 +350,8 @@ def save_chart_drawings(root: Path, drawings: dict[str, Any]) -> None:
     path.write_text(json.dumps(drawings, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def load_recent_logs(root: Path, limit: int = 30) -> dict[str, Any]:
-    """Return recent desk_ledger entries and text log lines for mobile monitoring."""
+def load_recent_logs(root: Path, limit: int = 120) -> dict[str, Any]:
+    """Return recent desk_ledger entries and text log lines for chart & mobile monitoring."""
     logs_dir = root / "logs"
     desk_ledger: list[dict[str, Any]] = []
     ledger_path = logs_dir / "desk_ledger.jsonl"
@@ -377,6 +377,156 @@ def load_recent_logs(root: Path, limit: int = 30) -> dict[str, Any]:
                 continue
 
     return {"ok": True, "desk_ledger": desk_ledger[-limit:], "log_lines": log_lines[-limit:]}
+
+
+def load_daily_pnl(root: Path) -> dict[str, Any]:
+    """Aggregate daily realized PnL, return %, win rate, and recent detailed trades."""
+    from datetime import datetime
+
+    state = load_latest_bot_state(root)
+    all_trades: list[dict[str, Any]] = []
+    seen_keys: set[tuple[Any, ...]] = set()
+
+    def _add_trade(rec: dict[str, Any]) -> None:
+        ts_ms = int(rec.get("timestamp_ms") or 0)
+        key = (
+            ts_ms,
+            str(rec.get("symbol", "")),
+            str(rec.get("side", "")),
+            str(rec.get("action", "")),
+            round(float(rec.get("price") or 0.0), 6),
+            round(float(rec.get("qty") or 0.0), 6),
+        )
+        if key in seen_keys:
+            return
+        seen_keys.add(key)
+        all_trades.append(rec)
+
+    hist_path = root / "live_trades_history.jsonl"
+    if hist_path.exists():
+        try:
+            for ln in hist_path.read_text(encoding="utf-8").splitlines():
+                ln = ln.strip()
+                if not ln:
+                    continue
+                try:
+                    _add_trade(json.loads(ln))
+                except Exception:
+                    continue
+        except Exception:
+            pass
+
+    for state_name in ("live_state.json", "paper_state.json"):
+        sp = root / state_name
+        if not sp.exists():
+            continue
+        try:
+            raw = json.loads(sp.read_text(encoding="utf-8"))
+            for t in raw.get("trades") or []:
+                if isinstance(t, dict):
+                    _add_trade(t)
+        except Exception:
+            continue
+
+    all_trades.sort(key=lambda r: int(r.get("timestamp_ms") or 0))
+
+    closing_actions = {"CLOSE_TP", "TIME_EXIT", "CIRCUIT_BREAKER", "PARTIAL_UNWIND", "CLOSE"}
+    total_equity = float(state.get("total_equity") or 0.0)
+    unrealized_pnl = float(state.get("unrealized_pnl") or 0.0)
+
+    daily_map: dict[str, dict[str, Any]] = {}
+    total_realized = 0.0
+    total_fees = 0.0
+    total_closes = 0
+    total_wins = 0
+
+    for t in all_trades:
+        ts_ms = int(t.get("timestamp_ms") or 0)
+        if ts_ms <= 0:
+            continue
+        dt_str = datetime.fromtimestamp(ts_ms / 1000.0).strftime("%Y-%m-%d")
+        bucket = daily_map.setdefault(
+            dt_str,
+            {
+                "date": dt_str,
+                "realized_pnl": 0.0,
+                "fees": 0.0,
+                "trades": 0,
+                "closes": 0,
+                "wins": 0,
+            },
+        )
+        pnl = float(t.get("realized_pnl") or 0.0)
+        fee = float(t.get("fee") or 0.0)
+        action = str(t.get("action") or "").upper()
+        bucket["trades"] += 1
+        bucket["fees"] += fee
+        total_fees += fee
+        is_close = action in closing_actions or abs(pnl) > 1e-12
+        if is_close:
+            bucket["closes"] += 1
+            bucket["realized_pnl"] += pnl
+            total_closes += 1
+            total_realized += pnl
+            if pnl > 0.0:
+                bucket["wins"] += 1
+                total_wins += 1
+
+    # Estimate base equity prior to realized PnL for percentage calculation
+    base_equity = max(100.0, total_equity - total_realized) if total_equity > 0.0 else 1000.0
+    running_equity = base_equity
+    running_cum_pnl = 0.0
+    daily_rows: list[dict[str, Any]] = []
+    for dt_str in sorted(daily_map.keys()):
+        b = daily_map[dt_str]
+        day_pnl = b["realized_pnl"]
+        ret_pct = (day_pnl / running_equity * 100.0) if running_equity > 0.0 else 0.0
+        running_equity = max(100.0, running_equity + day_pnl)
+        running_cum_pnl += day_pnl
+        wr = (b["wins"] / b["closes"] * 100.0) if b["closes"] > 0 else 0.0
+        daily_rows.append(
+            {
+                "date": dt_str,
+                "realized_pnl": round(day_pnl, 4),
+                "return_pct": round(ret_pct, 2),
+                "fees": round(b["fees"], 4),
+                "trades": b["trades"],
+                "closes": b["closes"],
+                "wins": b["wins"],
+                "win_rate_pct": round(wr, 1),
+                "cum_pnl": round(running_cum_pnl, 4),
+            }
+        )
+
+    today_str = datetime.now().strftime("%Y-%m-%d")
+    today_row = next((r for r in daily_rows if r["date"] == today_str), None)
+    today_pnl = today_row["realized_pnl"] if today_row else 0.0
+    today_ret = today_row["return_pct"] if today_row else 0.0
+    today_closes = today_row["closes"] if today_row else 0
+    today_wr = today_row["win_rate_pct"] if today_row else 0.0
+
+    total_ret_pct = (total_realized / base_equity * 100.0) if base_equity > 0.0 else 0.0
+    total_wr = (total_wins / total_closes * 100.0) if total_closes > 0 else 0.0
+
+    return {
+        "ok": True,
+        "summary": {
+            "today_date": today_str,
+            "today_pnl": round(today_pnl, 4),
+            "today_return_pct": round(today_ret, 2),
+            "today_closes": today_closes,
+            "today_win_rate_pct": round(today_wr, 1),
+            "total_realized_pnl": round(total_realized, 4),
+            "total_return_pct": round(total_ret_pct, 2),
+            "total_fees": round(total_fees, 4),
+            "total_closes": total_closes,
+            "total_win_rate_pct": round(total_wr, 1),
+            "total_equity": round(total_equity, 2),
+            "unrealized_pnl": round(unrealized_pnl, 4),
+        },
+        "daily": list(reversed(daily_rows[-30:])),
+        "recent_trades": list(reversed(all_trades[-80:])),
+    }
 
 
 def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
@@ -541,6 +691,17 @@ def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
 
             if self.path.startswith("/api/state"):
                 payload = json.dumps(load_latest_bot_state(root), separators=(",", ":")).encode("utf-8")
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+                return
+
+            if self.path.startswith("/api/daily_pnl"):
+                payload = json.dumps(load_daily_pnl(root), ensure_ascii=False).encode("utf-8")
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
                 self.send_header("Access-Control-Allow-Origin", "*")

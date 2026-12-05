@@ -96,3 +96,29 @@ def test_apply_compound_env_override(monkeypatch) -> None:
     _apply_compound_env_override(cfg)
     assert cfg.risk.profit_sweep.compound_enabled is False
 
+
+def test_load_daily_pnl_aggregates_by_date(tmp_path: Path) -> None:
+    import json
+    from src.execution.chart_server import load_daily_pnl
+
+    # Two trades on day 1 and one trade on day 2
+    t1 = {"timestamp_ms": 1733356800000, "symbol": "BTCUSDT", "side": "LONG", "action": "CLOSE_TP", "layer": 1, "price": 95000.0, "qty": 0.01, "fee": 0.2, "realized_pnl": 12.5, "reason": "TP"}
+    t2 = {"timestamp_ms": 1733360400000, "symbol": "XRPUSDT", "side": "SHORT", "action": "CLOSE_TP", "layer": 1, "price": 2.0, "qty": 100.0, "fee": 0.1, "realized_pnl": -2.5, "reason": "EXIT"}
+    t3 = {"timestamp_ms": 1733443200000, "symbol": "BTCUSDT", "side": "SHORT", "action": "CLOSE_TP", "layer": 1, "price": 94000.0, "qty": 0.01, "fee": 0.2, "realized_pnl": 20.0, "reason": "TP"}
+    (tmp_path / "live_trades_history.jsonl").write_text(
+        "\n".join(json.dumps(x) for x in (t1, t2, t3)) + "\n", encoding="utf-8"
+    )
+    (tmp_path / "live_state.json").write_text(
+        json.dumps({"total_equity": 1030.0, "unrealized_pnl": 5.0, "trades": [t3]}),
+        encoding="utf-8",
+    )
+
+    res = load_daily_pnl(tmp_path)
+    assert res["ok"] is True
+    assert res["summary"]["total_closes"] == 3
+    assert res["summary"]["total_realized_pnl"] == 30.0
+    assert res["summary"]["total_return_pct"] == 3.0
+    assert len(res["daily"]) == 2
+    assert len(res["recent_trades"]) == 3
+
+

@@ -395,9 +395,20 @@ def _run_launcher() -> int:
     env_path = app_root / ".env"
     load_dotenv(env_path, override=True)
 
+    from logging.handlers import RotatingFileHandler
+
+    log_file = app_root / "logs" / "bot.log"
+    log_file.parent.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+        handlers=[
+            logging.StreamHandler(sys.stdout),
+            RotatingFileHandler(
+                log_file, maxBytes=2_000_000, backupCount=3, encoding="utf-8"
+            ),
+        ],
+        force=True,
     )
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
