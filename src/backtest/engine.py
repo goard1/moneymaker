@@ -398,14 +398,32 @@ class HedgeBacktestEngine:
                 swept_profit = cash - wallet_unit
                 if ps_cfg.compound_enabled:
                     max_wallet = base_wallet_unit * max(1.0, float(ps_cfg.compound_max_mult))
-                    new_wallet = min(
-                        max_wallet,
-                        wallet_unit + swept_profit * max(0.0, float(ps_cfg.compound_reinvest_pct)),
-                    )
-                    reinvested = max(0.0, new_wallet - wallet_unit)
-                    vault_swept_total += max(0.0, swept_profit - reinvested)
-                    wallet_unit = new_wallet
-                    current_sweep_target = wallet_unit * sweep_ratio
+                    if ps_cfg.compound_mode == "step_10pct":
+                        # First sweep all profit to vault, then resize wallet_unit to 10% of total net bankroll
+                        vault_swept_total += swept_profit
+                        net_bankroll = max(
+                            base_wallet_unit,
+                            reserve_base + vault_swept_total - (total_capital_injected - base_wallet_unit),
+                        )
+                        target_wallet = min(
+                            max_wallet,
+                            max(base_wallet_unit, net_bankroll * max(0.01, float(ps_cfg.compound_wallet_pct))),
+                        )
+                        # Fund wallet step-up from vault so total equity stays conserved
+                        delta = target_wallet - wallet_unit
+                        if delta > 0.0 and vault_swept_total >= delta:
+                            vault_swept_total -= delta
+                            wallet_unit = target_wallet
+                        current_sweep_target = wallet_unit * sweep_ratio
+                    else:
+                        new_wallet = min(
+                            max_wallet,
+                            wallet_unit + swept_profit * max(0.0, float(ps_cfg.compound_reinvest_pct)),
+                        )
+                        reinvested = max(0.0, new_wallet - wallet_unit)
+                        vault_swept_total += max(0.0, swept_profit - reinvested)
+                        wallet_unit = new_wallet
+                        current_sweep_target = wallet_unit * sweep_ratio
                 else:
                     vault_swept_total += swept_profit
                 cash = wallet_unit
@@ -414,6 +432,19 @@ class HedgeBacktestEngine:
             elif cash <= wallet_unit * ps_cfg.blowup_floor_pct:
                 blowup_count += 1
                 if ps_cfg.auto_refill_on_blowup:
+                    if ps_cfg.compound_enabled and ps_cfg.compound_reset_on_blowup:
+                        if ps_cfg.compound_mode == "step_10pct":
+                            net_bankroll = max(
+                                base_wallet_unit,
+                                reserve_base + vault_swept_total - (total_capital_injected - base_wallet_unit) - wallet_unit,
+                            )
+                            wallet_unit = max(
+                                base_wallet_unit,
+                                min(wallet_unit, net_bankroll * max(0.01, float(ps_cfg.compound_wallet_pct))),
+                            )
+                        else:
+                            wallet_unit = base_wallet_unit
+                        current_sweep_target = wallet_unit * sweep_ratio
                     total_capital_injected += max(0.0, wallet_unit - cash)
                     cash = wallet_unit
                     cb_anchor_equity = wallet_unit

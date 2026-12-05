@@ -278,8 +278,11 @@ class ProfitSweepConfig(BaseModel):
     auto_refill_on_blowup: bool = True
     blowup_floor_pct: float = 0.15
     compound_enabled: bool = False
+    compound_mode: Literal["reinvest_cap", "step_10pct"] = "reinvest_cap"
+    compound_wallet_pct: float = 0.10
     compound_reinvest_pct: float = 0.25
     compound_max_mult: float = 3.0
+    compound_reset_on_blowup: bool = True
 
 
 class RiskParams(BaseModel):
