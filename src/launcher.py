@@ -463,12 +463,32 @@ def _run_launcher() -> int:
     }
     config_path = cfg_map.get(preset, "config/settings_sweep_active.yaml")
 
+    print()
+    print("[3] 복리 방식 선택 (계좌 분리 유지 · 최소 $1,000 1발 시작 가능):")
+    print("  1. [기본/추천] 방법 3 — 80% 금고 격리 + 20% 재투자 (상한 2배 $2,000, 폭파 시 리셋)")
+    print("  2. [고수익]   방법 1 — 계단식 10% 복리 (총 자본의 10% 자동 증액, 상한 5배, 폭파 시 축소)")
+    print("  3. [보수적]   고정 $1,000 (복리 OFF — $2,000 도달 시 초과 수익 100% 금고 격리)")
+    print("  --------------------------------------------------------")
+    print("  💡 [$1,000 1발 시작 팁] 첫 $2,000 달성 시 원금 $1,000을 먼저 안전 지갑으로 빼두면")
+    print("     이후에는 리스크 0의 수익금으로만 안전하게 굴릴 수 있습니다.")
+    print("  💡 [방법 2 안내 ($10,000+ 이후)] 추후 총 자본이 $10,000 이상 커지면 한 계좌를")
+    print("     더 키우지 말고 $1,000짜리 Bybit 서브계정(2호기·3호기)을 복제해 분산 운용하세요!")
+    comp_pick = input("번호 입력 [Enter=1]: ").strip() or "1"
+    comp_map = {
+        "1": ("method3", "방법 3 (80/20 재투자 · 상한 2배 $2,000)"),
+        "2": ("method1", "방법 1 (계단식 10% 복리 · 상한 5배)"),
+        "3": ("fixed", "고정 $1,000 (복리 OFF)"),
+    }
+    comp_env, comp_label = comp_map.get(comp_pick, comp_map["1"])
+    os.environ["MONEYMAKER_COMPOUND_MODE"] = comp_env
+
     try:
         if mode == "4":
             print()
             print("========================================================")
             print(f"  모드      : 로컬 페이퍼 트레이딩 (무료)")
             print(f"  설정 파일 : {config_path}")
+            print(f"  복리 방식 : {comp_label}")
             print("  중지 방법 : Ctrl + C")
             print("========================================================")
             print()
@@ -515,6 +535,7 @@ def _run_launcher() -> int:
         print("========================================================")
         print(f"  네트워크  : {net_label} ({os.environ['BYBIT_BASE_URL']})")
         print(f"  설정 파일 : {config_path}")
+        print(f"  복리 방식 : {comp_label}")
         print(f"  AI 모드   : {os.getenv('MONEYMAKER_AI_MODE', 'gemini')}")
         print("  중지 방법 : Ctrl + C")
         print("========================================================")

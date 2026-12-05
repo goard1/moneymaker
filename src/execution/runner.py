@@ -83,9 +83,32 @@ def _build_ai_gate(config: AppConfig, force_mock: bool = False) -> AIReviewGate 
         return AIReviewGate(MockAIReviewer(), ai_cfg)
 
 
+def _apply_compound_env_override(config: AppConfig) -> None:
+    """Apply optional MONEYMAKER_COMPOUND_MODE env override (method3 | method1 | fixed)."""
+    mode = os.getenv("MONEYMAKER_COMPOUND_MODE", "").strip().lower()
+    if not mode:
+        return
+    ps = config.risk.profit_sweep
+    if mode == "fixed":
+        ps.compound_enabled = False
+    elif mode == "method1":
+        ps.compound_enabled = True
+        ps.compound_mode = "step_10pct"
+        ps.compound_wallet_pct = 0.10
+        ps.compound_max_mult = 5.0
+        ps.compound_reset_on_blowup = True
+    elif mode == "method3":
+        ps.compound_enabled = True
+        ps.compound_mode = "reinvest_cap"
+        ps.compound_reinvest_pct = 0.20
+        ps.compound_max_mult = 2.0
+        ps.compound_reset_on_blowup = True
+
+
 def run_backtest_command(args: argparse.Namespace) -> BacktestResult:
     """Execute backtest subcommand with synthetic or fetched Bybit data."""
     config = AppConfig.from_yaml(args.config)
+    _apply_compound_env_override(config)
     days = max(0.05, float(args.days))
     num_candles = max(120, int(round(days * 1440)))
     end_ms = utc_now_ms()
@@ -144,6 +167,7 @@ def run_backtest_command(args: argparse.Namespace) -> BacktestResult:
 async def run_paper_command(args: argparse.Namespace) -> None:
     """Run live Bybit WebSocket paper trading loop."""
     config = AppConfig.from_yaml(args.config)
+    _apply_compound_env_override(config)
     ai_gate = None if args.no_ai else _build_ai_gate(config, force_mock=False)
     news_fetcher = NewsFetcher()
     broker = PaperBroker(
@@ -268,6 +292,7 @@ async def run_live_command(args: argparse.Namespace) -> int:
         return 1
 
     config = AppConfig.from_yaml(args.config)
+    _apply_compound_env_override(config)
     testnet = False if args.mainnet else config.exchange.testnet
     ai_gate = _build_ai_gate(config, force_mock=False)
     news_fetcher = NewsFetcher()

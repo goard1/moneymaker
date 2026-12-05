@@ -79,3 +79,20 @@ def test_build_ai_gate_respects_moneymaker_ai_mode(monkeypatch) -> None:
     gate = _build_ai_gate(cfg, force_mock=False)
     assert gate is not None
     assert isinstance(gate.reviewer, MockAIReviewer)
+
+
+def test_apply_compound_env_override(monkeypatch) -> None:
+    from src.execution.runner import _apply_compound_env_override
+
+    cfg = AppConfig.from_yaml("config/settings_sweep_active.yaml")
+    monkeypatch.setenv("MONEYMAKER_COMPOUND_MODE", "method1")
+    _apply_compound_env_override(cfg)
+    assert cfg.risk.profit_sweep.compound_enabled is True
+    assert cfg.risk.profit_sweep.compound_mode == "step_10pct"
+    assert cfg.risk.profit_sweep.compound_max_mult == 5.0
+    assert cfg.risk.profit_sweep.compound_reset_on_blowup is True
+
+    monkeypatch.setenv("MONEYMAKER_COMPOUND_MODE", "fixed")
+    _apply_compound_env_override(cfg)
+    assert cfg.risk.profit_sweep.compound_enabled is False
+

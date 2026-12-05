@@ -81,13 +81,20 @@ risk:
   circuit_breaker_cooldown_hours: 1.0
   profit_sweep:
     enabled: true
-    wallet_unit: 1000.0      # Isolated active trading wallet size
-    sweep_target: 2000.0     # Sweep excess profits to vault whenever flat & equity >= $2,000
+    wallet_unit: 1000.0        # 최소 권장 활성 지갑 ($1,000 1발 시작 가능; BTC/XRP 최소 주문 수량 충족)
+    sweep_target: 2000.0       # $2,000 도달 시 초과 수익 금고(Vault) 격리 (첫 스윕으로 원금 $1,000 회수 권장)
     auto_refill_on_blowup: true
     blowup_floor_pct: 0.15
-    compound_enabled: false  # Keep fixed $1,000 unit for max tail protection (+31.07% 180d vs +2.58% compounded)
-    compound_reinvest_pct: 0.25
-    compound_max_mult: 3.0
+    # 복리 설정 (계좌 분리 유지):
+    # - 방법 3 (기본): compound_mode="reinvest_cap", reinvest_pct=0.20, max_mult=2.0 (80% 금고 격리 + 20% 재투자, 상한 $2,000)
+    # - 방법 1 (고수익): compound_mode="step_10pct", wallet_pct=0.10, max_mult=5.0 (총 자본의 10% 계단식 증액)
+    # - 방법 2 (추후 $10,000+): 한 계좌를 더 키우지 말고 $1,000 Bybit 서브계정 2호기/3호기를 복제해 분산 운용!
+    compound_enabled: true
+    compound_mode: "reinvest_cap"
+    compound_wallet_pct: 0.10
+    compound_reinvest_pct: 0.20
+    compound_max_mult: 2.0
+    compound_reset_on_blowup: true
 
 ai_gate:
   enabled: true
