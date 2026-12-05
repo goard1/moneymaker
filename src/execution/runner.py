@@ -207,7 +207,11 @@ async def sync_preplaced_tp(
         await broker.place_order(tp_intent, reduce_only=True, order_link_id=link_id)
         active_tp_orders[key] = (leg.qty, tp_price, link_id)
     except Exception as exc:
-        logger.warning("Failed to pre-place TP order for %s %s: %s", symbol, leg.side.value, exc)
+        if "110017" in str(exc):
+            active_tp_orders[key] = (leg.qty, tp_price, link_id)
+            logger.info("Pre-placed TP skipped for %s %s (position already covered by resting reduceOnly order)", symbol, leg.side.value)
+        else:
+            logger.warning("Failed to pre-place TP order for %s %s: %s", symbol, leg.side.value, exc)
 
 
 def _extract_wallet_balances(wallet: dict, default_equity: float) -> tuple[float, float]:
@@ -404,23 +408,46 @@ async def run_live_command(args: argparse.Namespace) -> int:
                                 )
                                 if exit_intent is not None:
                                     tp_key = (sym, leg.side.value)
+                                    # If a resting Maker TP order already covers this exact position, let it fill without duplicating (avoids Bybit 110017)
+                                    if (
+                                        exit_intent.action == OrderAction.CLOSE_TP
+                                        and exit_intent.is_maker
+                                        and tp_key in active_tp_orders
+                                        and abs(active_tp_orders[tp_key][0] - exit_intent.qty) <= 1e-9
+                                    ):
+                                        continue
                                     if tp_key in active_tp_orders:
                                         _, _, prev_link_id = active_tp_orders.pop(tp_key)
                                         try:
                                             await broker.cancel_order(sym, order_link_id=prev_link_id)
                                         except Exception as exc:
                                             logger.warning("Failed to cancel TP order %s: %s", prev_link_id, exc)
+                                    exit_link_id = f"exit-{sym}-{leg.side.value}-{now_ms}"
                                     try:
-                                        await broker.place_order(exit_intent)
+                                        await broker.place_order(exit_intent, order_link_id=exit_link_id)
                                     except (BybitBrokerError, Exception) as exc:
-                                        logger.warning(
-                                            "Exit order failed for %s %s (continuing loop): %s",
-                                            sym,
-                                            exit_intent.side.value,
-                                            exc,
-                                        )
+                                        if "110017" in str(exc):
+                                            active_tp_orders[tp_key] = (
+                                                exit_intent.qty,
+                                                exit_intent.limit_price or mark_prices[sym],
+                                                exit_link_id,
+                                            )
+                                            logger.info(
+                                                "Exit order skipped for %s %s (already covered by resting reduceOnly order)",
+                                                sym,
+                                                exit_intent.side.value,
+                                            )
+                                        else:
+                                            logger.warning(
+                                                "Exit order failed for %s %s (continuing loop): %s",
+                                                sym,
+                                                exit_intent.side.value,
+                                                exc,
+                                            )
                                         continue
                                     exit_px = exit_intent.limit_price or mark_prices[sym]
+                                    if exit_intent.is_maker and exit_intent.limit_price is not None:
+                                        active_tp_orders[tp_key] = (exit_intent.qty, exit_px, exit_link_id)
                                     fee_rate = (
                                         config.exchange.maker_fee_rate
                                         if exit_intent.is_maker
