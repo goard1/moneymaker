@@ -415,6 +415,15 @@ class HedgeBacktestEngine:
                             vault_swept_total -= delta
                             wallet_unit = target_wallet
                         current_sweep_target = wallet_unit * sweep_ratio
+                    elif ps_cfg.compound_mode == "ratchet_10pct":
+                        # 90% permanent vault sweep + 10% continuous reinvest (capped at max_wallet if > 1x)
+                        reinvest_rate = max(0.0, float(ps_cfg.compound_reinvest_pct))
+                        raw_new_wallet = wallet_unit + swept_profit * reinvest_rate
+                        new_wallet = min(max_wallet, raw_new_wallet) if ps_cfg.compound_max_mult > 0 else raw_new_wallet
+                        reinvested = max(0.0, new_wallet - wallet_unit)
+                        vault_swept_total += max(0.0, swept_profit - reinvested)
+                        wallet_unit = new_wallet
+                        current_sweep_target = wallet_unit * sweep_ratio
                     else:
                         new_wallet = min(
                             max_wallet,
@@ -441,6 +450,12 @@ class HedgeBacktestEngine:
                             wallet_unit = max(
                                 base_wallet_unit,
                                 min(wallet_unit, net_bankroll * max(0.01, float(ps_cfg.compound_wallet_pct))),
+                            )
+                        elif ps_cfg.compound_mode == "ratchet_10pct":
+                            # Half-excess step-down: 2000 -> 1500 -> 1250 -> 1125, never below base_wallet_unit ($1,000)
+                            wallet_unit = max(
+                                base_wallet_unit,
+                                base_wallet_unit + (wallet_unit - base_wallet_unit) * 0.5,
                             )
                         else:
                             wallet_unit = base_wallet_unit
