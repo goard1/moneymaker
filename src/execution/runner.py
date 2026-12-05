@@ -85,24 +85,24 @@ def _build_ai_gate(config: AppConfig, force_mock: bool = False) -> AIReviewGate 
 
 
 def _apply_compound_env_override(config: AppConfig) -> None:
-    """Apply optional MONEYMAKER_COMPOUND_MODE env override (method3 | method1 | fixed)."""
+    """Apply optional MONEYMAKER_COMPOUND_MODE env override (ratchet | step10 | fixed)."""
     mode = os.getenv("MONEYMAKER_COMPOUND_MODE", "").strip().lower()
     if not mode:
         return
     ps = config.risk.profit_sweep
     if mode == "fixed":
         ps.compound_enabled = False
-    elif mode == "method1":
+    elif mode in ("ratchet", "ratchet_10pct", "method3"):
+        ps.compound_enabled = True
+        ps.compound_mode = "ratchet_10pct"
+        ps.compound_reinvest_pct = 0.10
+        ps.compound_max_mult = 10.0
+        ps.compound_reset_on_blowup = True
+    elif mode in ("step10", "step_10pct", "method1"):
         ps.compound_enabled = True
         ps.compound_mode = "step_10pct"
         ps.compound_wallet_pct = 0.10
         ps.compound_max_mult = 5.0
-        ps.compound_reset_on_blowup = True
-    elif mode == "method3":
-        ps.compound_enabled = True
-        ps.compound_mode = "reinvest_cap"
-        ps.compound_reinvest_pct = 0.20
-        ps.compound_max_mult = 2.0
         ps.compound_reset_on_blowup = True
 
 

@@ -86,14 +86,15 @@ risk:
     auto_refill_on_blowup: true
     blowup_floor_pct: 0.15
     # 복리 설정 (계좌 분리 유지):
-    # - 방법 3 (기본): compound_mode="reinvest_cap", reinvest_pct=0.20, max_mult=2.0 (80% 금고 격리 + 20% 재투자, 상한 $2,000)
-    # - 방법 1 (고수익): compound_mode="step_10pct", wallet_pct=0.10, max_mult=5.0 (총 자본의 10% 계단식 증액)
-    # - 방법 2 (추후 $10,000+): 한 계좌를 더 키우지 말고 $1,000 Bybit 서브계정 2호기/3호기를 복제해 분산 운용!
+    # - 90/10 래칫 복리 (기본/추천): compound_mode="ratchet_10pct", reinvest_pct=0.10, max_mult=10.0
+    #   (초기 $1,000 1발부터 바로 90% 금고 격리 + 10% 계속 재투자 · 폭파 시 초과분 절반 감속 2000->1500->1250->1125, 하한 $1,000)
+    # - 계단식 10% 복리: compound_mode="step_10pct", wallet_pct=0.10, max_mult=10.0 (총 자본 $10,000+ 이후 10% 증액)
+    # - 서브계정 복제 (추후 $10,000+): 한 계좌를 더 키우지 말고 $1,000 Bybit 서브계정 2호기·3호기 분산 운용!
     compound_enabled: true
-    compound_mode: "reinvest_cap"
+    compound_mode: "ratchet_10pct"
     compound_wallet_pct: 0.10
-    compound_reinvest_pct: 0.20
-    compound_max_mult: 2.0
+    compound_reinvest_pct: 0.10
+    compound_max_mult: 10.0
     compound_reset_on_blowup: true
 
 ai_gate:
