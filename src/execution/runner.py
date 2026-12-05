@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import sys
+import time
 from pathlib import Path
 from typing import Sequence
 
@@ -356,6 +357,7 @@ async def run_live_command(args: argparse.Namespace) -> int:
         if cached is not None and (now_ms - cached[0]) < ttl_ms and cached[1]:
             return cached[1]
         data = fetcher.fetch_klines(sym, interval, now_ms - lookback_ms, now_ms)
+        time.sleep(0.15)
         if data:
             kline_cache[key] = (now_ms, data)
             return data
@@ -419,7 +421,7 @@ async def run_live_command(args: argparse.Namespace) -> int:
 
                 if not risk_manager.is_in_cooldown(now_ms):
                     for sym in config.symbols:
-                        c5 = _get_cached_klines(sym, "5m", 12 * 3_600_000, 30_000, now_ms)
+                        c5 = _get_cached_klines(sym, "5m", 12 * 3_600_000, 60_000, now_ms)
                         c1h = _get_cached_klines(sym, "1h", 180 * 3_600_000, 300_000, now_ms)
                         c4h = _get_cached_klines(sym, "4h", 480 * 3_600_000, 900_000, now_ms)
                         if not c5:
