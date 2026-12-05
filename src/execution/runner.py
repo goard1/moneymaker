@@ -58,23 +58,29 @@ _DEFAULT_SYNTHETIC_PRICES: dict[str, float] = {
 
 
 def _build_ai_gate(config: AppConfig, force_mock: bool = False) -> AIReviewGate | None:
-    if not config.ai_gate.enabled:
+    ai_mode = os.getenv("MONEYMAKER_AI_MODE", "").strip().lower()
+    if ai_mode == "off" or not config.ai_gate.enabled:
         return None
-    if force_mock:
+    if force_mock or ai_mode == "local":
         return AIReviewGate(MockAIReviewer(), config.ai_gate)
+    ai_cfg = config.ai_gate
+    env_provider = os.getenv("AI_PROVIDER", "").strip().lower()
+    if env_provider in {"gemini", "openai", "claude"} and env_provider != ai_cfg.provider:
+        ai_cfg = ai_cfg.model_copy(update={"provider": env_provider})
     try:
-        reviewer = create_ai_reviewer(config.ai_gate)
-        # Validate API key presence early for live/paper; fallback to Mock if unset in paper
+        reviewer = create_ai_reviewer(ai_cfg)
+        # Validate API key presence early for live/paper; fallback to Mock if unset/placeholder
         env_var = getattr(reviewer, "env_var_name", "")
-        if env_var and not os.getenv(env_var, "").strip():
+        raw_key = os.getenv(env_var, "").strip() if env_var else ""
+        if env_var and (not raw_key or "your_" in raw_key.lower() or "placeholder" in raw_key.lower()):
             logger.warning(
                 "%s not set; using MockAIReviewer for AI Review Gate", env_var
             )
             reviewer = MockAIReviewer()
-        return AIReviewGate(reviewer, config.ai_gate)
+        return AIReviewGate(reviewer, ai_cfg)
     except Exception as exc:
-        logger.warning("Failed to initialize %s reviewer (%s); using MockAIReviewer", config.ai_gate.provider, exc)
-        return AIReviewGate(MockAIReviewer(), config.ai_gate)
+        logger.warning("Failed to initialize %s reviewer (%s); using MockAIReviewer", ai_cfg.provider, exc)
+        return AIReviewGate(MockAIReviewer(), ai_cfg)
 
 
 def run_backtest_command(args: argparse.Namespace) -> BacktestResult:
