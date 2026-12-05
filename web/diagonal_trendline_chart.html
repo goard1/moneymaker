@@ -686,9 +686,17 @@
         </div>
       </div>
       <div class="flex items-center gap-2">
+        <button id="btnDpResetHistory" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#1E222D] border border-[#F23645]/50 hover:bg-[#F23645]/20 text-[#F23645] transition-colors" title="기존 거래 내역 및 일별 수익 기록 초기화 (이후 체결부터 새로 기록)">🗑️ 거래내역 리셋</button>
         <button id="btnDpRefresh" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#1E222D] border border-[#2A2E39] hover:border-[#089981] text-[#34D399] transition-colors">↻ 새로고침</button>
         <button id="btnDpScrollTop" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#1E222D] border border-[#2A2E39] hover:border-[#2962FF] text-[#D1D4DC] transition-colors">↑ 차트 위로</button>
       </div>
+    </div>
+
+    <!-- Referenced Log & History File Paths -->
+    <div id="dpFilePathsBar" class="max-w-[1800px] mx-auto px-3 py-1.5 rounded-lg bg-[#131722] border border-[#2A2E39] text-[10px] font-mono text-[#787B86] flex flex-wrap gap-x-4 gap-y-1">
+      <span>📁 체결내역: <code id="dpPathTrades" class="text-[#9CA3AF]">live_trades_history.jsonl</code></span>
+      <span>📁 봇로그: <code id="dpPathBotLog" class="text-[#9CA3AF]">logs/bot.log</code></span>
+      <span>📁 AI원장: <code id="dpPathLedger" class="text-[#9CA3AF]">logs/desk_ledger.jsonl</code></span>
     </div>
 
     <!-- 4 KPI Cards -->
@@ -5312,6 +5320,11 @@ async function refreshDailyPnlAndLogs() {
           }).join("");
         }
       }
+      if (data.file_paths) {
+        setTxt("dpPathTrades", data.file_paths.trades_history || "live_trades_history.jsonl");
+        setTxt("dpPathBotLog", data.file_paths.bot_log || "logs/bot.log");
+        setTxt("dpPathLedger", data.file_paths.desk_ledger || "logs/desk_ledger.jsonl");
+      }
     }
     if (logRes.ok) {
       const ldata = await logRes.json();
@@ -5324,6 +5337,28 @@ async function refreshDailyPnlAndLogs() {
     // Offline file:// preview mode
   }
 }
+
+document.getElementById("btnDpResetHistory")?.addEventListener("click", async () => {
+  if (!confirm("기존 거래 내역과 일별 수익 기록을 모두 초기화할까요?\n(현재 보유 포지션은 유지되며, 리셋 시점 이후의 새 거래부터 다시 기록됩니다.)")) {
+    return;
+  }
+  const clearLogs = confirm("실시간 봇 콘솔 로그(logs/bot.log)도 함께 비울까요?\n[확인]=로그까지 같이 비우기 / [취소]=거래 내역만 리셋");
+  try {
+    const res = await fetch("/api/reset_history", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ clear_logs: clearLogs }),
+    });
+    if (res.ok) {
+      await refreshDailyPnlAndLogs();
+      alert("거래 내역이 깔끔하게 초기화되었습니다!");
+    } else {
+      alert("초기화에 실패했습니다. 차트 서버 상태를 확인해 주세요.");
+    }
+  } catch (e) {
+    alert("차트 서버 연결 오류: " + e);
+  }
+});
 
 document.querySelectorAll(".dp-tab-btn").forEach(btn => {
   btn.addEventListener("click", () => {

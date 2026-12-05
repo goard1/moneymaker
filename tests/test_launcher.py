@@ -164,4 +164,25 @@ def test_sync_bybit_closed_pnl_records_deduplicates(tmp_path: Path) -> None:
     assert len(trades) == 2
 
 
+def test_reset_trade_history_blocks_old_bybit_reimport(tmp_path: Path) -> None:
+    import json
+    from src.execution.chart_server import load_daily_pnl, reset_trade_history
+    from src.execution.runner import sync_bybit_closed_pnl_records
+    from src.models import TradeRecord
+
+    hist = tmp_path / "live_trades_history.jsonl"
+    hist.write_text('{"timestamp_ms":1733443200000,"symbol":"BTCUSDT","side":"LONG","action":"CLOSE_TP","layer":1,"price":95000,"qty":0.01,"fee":0.1,"realized_pnl":15.0,"reason":"TP"}\n', encoding="utf-8")
+    (tmp_path / "live_state.json").write_text(json.dumps({"total_equity": 1015.0, "trades": [{"timestamp_ms": 1733443200000, "symbol": "BTCUSDT"}]}), encoding="utf-8")
+
+    res = reset_trade_history(tmp_path, clear_logs=True)
+    assert res["ok"] is True
+    assert load_daily_pnl(tmp_path)["recent_trades"] == []
+
+    # Old Bybit closed-pnl rows prior to reset_at_ms must NOT be re-imported
+    trades: list[TradeRecord] = []
+    old_rows = [{"orderId": "old-1", "symbol": "BTCUSDT", "side": "Sell", "closedSize": "0.01", "avgEntryPrice": "94000", "avgExitPrice": "95000", "closedPnl": "10.0", "updatedTime": "1733443200000"}]
+    assert sync_bybit_closed_pnl_records(old_rows, trades, hist) == 0
+
+
+
 

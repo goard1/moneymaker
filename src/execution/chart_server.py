@@ -557,7 +557,62 @@ def load_daily_pnl(root: Path) -> dict[str, Any]:
         "open_orders": list(state.get("open_orders") or []),
         "daily": list(reversed(daily_rows[-30:])),
         "recent_trades": list(reversed(all_trades[-80:])),
+        "file_paths": {
+            "trades_history": str((root / "live_trades_history.jsonl").resolve()),
+            "live_state": str((root / "live_state.json").resolve()),
+            "paper_state": str((root / "paper_state.json").resolve()),
+            "bot_log": str((root / "logs" / "bot.log").resolve()),
+            "desk_ledger": str((root / "logs" / "desk_ledger.jsonl").resolve()),
+        },
     }
+
+
+def reset_trade_history(root: Path, clear_logs: bool = False) -> dict[str, Any]:
+    """Clear stored trade history & mark reset timestamp so old Bybit fills are not re-imported."""
+    import time
+
+    now_ms = int(time.time() * 1000)
+    cleared: list[str] = []
+
+    hist_path = root / "live_trades_history.jsonl"
+    if hist_path.exists():
+        hist_path.write_text("", encoding="utf-8")
+        cleared.append(hist_path.name)
+
+    for state_name in ("live_state.json", "paper_state.json"):
+        sp = root / state_name
+        if not sp.exists():
+            continue
+        try:
+            raw = json.loads(sp.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                raw["trades"] = []
+                sp.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+                cleared.append(f"{state_name}:trades")
+        except Exception:
+            continue
+
+    logs_dir = root / "logs"
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    reset_marker = logs_dir / "history_reset.json"
+    reset_marker.write_text(
+        json.dumps({"reset_at_ms": now_ms}, indent=2),
+        encoding="utf-8",
+    )
+
+    if clear_logs:
+        for lf in logs_dir.glob("*.log"):
+            try:
+                lf.write_text("", encoding="utf-8")
+                cleared.append(f"logs/{lf.name}")
+            except Exception:
+                continue
+        ledger_path = logs_dir / "desk_ledger.jsonl"
+        if ledger_path.exists():
+            ledger_path.write_text("", encoding="utf-8")
+            cleared.append("logs/desk_ledger.jsonl")
+
+    return {"ok": True, "reset_at_ms": now_ms, "cleared": cleared}
 
 
 def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
@@ -573,6 +628,25 @@ def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
             self.end_headers()
 
         def do_POST(self) -> None:
+            if self.path.startswith("/api/reset_history"):
+                try:
+                    length = int(self.headers.get("Content-Length", "0") or "0")
+                    body_raw = self.rfile.read(length) if length > 0 else b"{}"
+                    body_json = json.loads(body_raw.decode("utf-8") or "{}")
+                except Exception:
+                    body_json = {}
+                clear_logs = bool(body_json.get("clear_logs", False))
+                result = reset_trade_history(root, clear_logs=clear_logs)
+                payload = json.dumps(result, ensure_ascii=False).encode("utf-8")
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+                return
+
             if self.path.startswith("/api/drawings"):
                 try:
                     length = int(self.headers.get("Content-Length", "0") or 0)

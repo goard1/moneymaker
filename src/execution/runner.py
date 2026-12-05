@@ -280,6 +280,14 @@ def sync_bybit_closed_pnl_records(
     history_path: Path,
 ) -> int:
     """Merge Bybit `/v5/position/closed-pnl` rows into `live_trades` and JSONL history."""
+    reset_at_ms = 0
+    reset_marker = history_path.parent / "logs" / "history_reset.json"
+    if reset_marker.exists():
+        try:
+            reset_at_ms = int(json.loads(reset_marker.read_text(encoding="utf-8")).get("reset_at_ms") or 0)
+        except Exception:
+            reset_at_ms = 0
+
     existing_ids: set[str] = set()
     existing_closes: list[tuple[str, str, float, int]] = []
     for t in live_trades:
@@ -306,6 +314,8 @@ def sync_bybit_closed_pnl_records(
         closed_pnl = float(row.get("closedPnl") or 0.0)
         ts_ms = int(row.get("updatedTime") or row.get("createdTime") or 0)
         if not sym or qty <= 0.0 or exit_px <= 0.0 or ts_ms <= 0:
+            continue
+        if reset_at_ms > 0 and ts_ms < reset_at_ms:
             continue
 
         # In Bybit V5 /v5/position/closed-pnl, `side` is the CLOSING order side:
