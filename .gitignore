@@ -10,3 +10,7 @@ reports/
 paper_state.json
 live_state.json
 .DS_Store
+build/
+dist/
+*.spec
+Moneymaker.exe
