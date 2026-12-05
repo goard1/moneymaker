@@ -122,3 +122,46 @@ def test_load_daily_pnl_aggregates_by_date(tmp_path: Path) -> None:
     assert len(res["recent_trades"]) == 3
 
 
+def test_sync_bybit_closed_pnl_records_deduplicates(tmp_path: Path) -> None:
+    from src.execution.runner import sync_bybit_closed_pnl_records
+    from src.models import Side, TradeRecord
+
+    hist = tmp_path / "live_trades_history.jsonl"
+    trades: list[TradeRecord] = []
+    bybit_rows = [
+        {
+            "orderId": "ord-1",
+            "symbol": "BTCUSDT",
+            "side": "Sell",  # closing a LONG
+            "closedSize": "0.004",
+            "avgEntryPrice": "94000",
+            "avgExitPrice": "94800",
+            "closedPnl": "3.12",
+            "updatedTime": "1733443200000",
+        },
+        {
+            "orderId": "ord-2",
+            "symbol": "XRPUSDT",
+            "side": "Buy",  # closing a SHORT
+            "closedSize": "516",
+            "avgEntryPrice": "2.10",
+            "avgExitPrice": "2.05",
+            "closedPnl": "25.40",
+            "updatedTime": "1733446800000",
+        },
+    ]
+
+    added1 = sync_bybit_closed_pnl_records(bybit_rows, trades, hist)
+    assert added1 == 2
+    assert trades[0].side == Side.LONG
+    assert trades[1].side == Side.SHORT
+    assert trades[0].realized_pnl == 3.12
+    assert hist.exists()
+
+    # Re-syncing the exact same Bybit rows after a restart must add 0 duplicates
+    added2 = sync_bybit_closed_pnl_records(bybit_rows, trades, hist)
+    assert added2 == 0
+    assert len(trades) == 2
+
+
+

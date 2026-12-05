@@ -294,3 +294,31 @@ class BybitLiveBroker:
             params["coin"] = coin
         payload = await self._request("GET", "/v5/account/wallet-balance", params=params)
         return dict(payload.get("result") or {})
+
+    async def get_open_orders(
+        self,
+        symbol: str | None = None,
+        settle_coin: str = "USDT",
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        """Query active/resting linear orders via ``/v5/order/realtime``."""
+        params: dict[str, Any] = {"category": "linear", "limit": str(limit)}
+        if symbol is not None:
+            params["symbol"] = symbol
+        else:
+            params["settleCoin"] = settle_coin
+        payload = await self._request("GET", "/v5/order/realtime", params=params)
+        return list(payload.get("result", {}).get("list") or [])
+
+    async def get_closed_pnl(
+        self,
+        symbol: str | None = None,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        """Query recently closed linear PnL records via ``/v5/position/closed-pnl``."""
+        params: dict[str, Any] = {"category": "linear", "limit": str(limit)}
+        if symbol is not None:
+            params["symbol"] = symbol
+        payload = await self._request("GET", "/v5/position/closed-pnl", params=params)
+        return list(payload.get("result", {}).get("list") or [])
+

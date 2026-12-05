@@ -715,6 +715,56 @@
       </div>
     </div>
 
+    <!-- Currently Active Positions & Resting Open Orders (Synced directly from Bybit) -->
+    <div class="max-w-[1800px] mx-auto grid grid-cols-1 xl:grid-cols-12 gap-4">
+      <div class="xl:col-span-7 bg-[#131722] border border-[#2A2E39] rounded-xl p-4">
+        <div class="flex items-center justify-between mb-2.5">
+          <h3 class="text-xs font-bold text-white">⚡ 현재 보유 중인 포지션 (Bybit 실시간 동기화)</h3>
+          <span id="dpOpenPosCount" class="text-[10px] font-mono px-2 py-0.5 rounded bg-[#1E222D] text-[#60A5FA]">0개</span>
+        </div>
+        <div class="overflow-x-auto max-h-44 overflow-y-auto tv-scroll">
+          <table class="w-full text-[11px] font-mono tabular-nums text-left border-collapse">
+            <thead class="sticky top-0 bg-[#1E222D] text-[#9CA3AF] text-[10px]">
+              <tr>
+                <th class="py-1.5 px-2">종목</th>
+                <th class="py-1.5 px-2">방향</th>
+                <th class="py-1.5 px-2 text-right">수량</th>
+                <th class="py-1.5 px-2 text-right">진입가</th>
+                <th class="py-1.5 px-2 text-right">현재가</th>
+                <th class="py-1.5 px-2 text-right">목표 TP</th>
+                <th class="py-1.5 px-2 text-right">미실현 손익</th>
+              </tr>
+            </thead>
+            <tbody id="dpOpenPosBody" class="divide-y divide-[#2A2E39]/60">
+              <tr><td colspan="7" class="py-4 text-center text-[#787B86]">현재 보유 중인 포지션이 없습니다.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="xl:col-span-5 bg-[#131722] border border-[#2A2E39] rounded-xl p-4">
+        <div class="flex items-center justify-between mb-2.5">
+          <h3 class="text-xs font-bold text-white">📌 현재 걸려있는 지정가 주문 (미체결 / TP)</h3>
+          <span id="dpOpenOrdCount" class="text-[10px] font-mono px-2 py-0.5 rounded bg-[#1E222D] text-[#F59E0B]">0건</span>
+        </div>
+        <div class="overflow-x-auto max-h-44 overflow-y-auto tv-scroll">
+          <table class="w-full text-[11px] font-mono tabular-nums text-left border-collapse">
+            <thead class="sticky top-0 bg-[#1E222D] text-[#9CA3AF] text-[10px]">
+              <tr>
+                <th class="py-1.5 px-2">종목</th>
+                <th class="py-1.5 px-2">구분</th>
+                <th class="py-1.5 px-2 text-right">주문가</th>
+                <th class="py-1.5 px-2 text-right">수량</th>
+              </tr>
+            </thead>
+            <tbody id="dpOpenOrdBody" class="divide-y divide-[#2A2E39]/60">
+              <tr><td colspan="4" class="py-4 text-center text-[#787B86]">현재 걸려있는 미체결 주문이 없습니다.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
     <!-- Daily Breakdown + Detailed Tabs Grid -->
     <div class="max-w-[1800px] mx-auto grid grid-cols-1 xl:grid-cols-12 gap-4">
       <!-- Left: Daily PnL Table (5 cols) -->
@@ -5215,6 +5265,53 @@ async function refreshDailyPnlAndLogs() {
       }
       _dpCachedTrades = data.recent_trades || [];
       renderDpTrades();
+
+      const openPos = data.open_positions || [];
+      setTxt("dpOpenPosCount", `${openPos.length}개`);
+      const posBody = document.getElementById("dpOpenPosBody");
+      if (posBody) {
+        if (!openPos.length) {
+          posBody.innerHTML = '<tr><td colspan="7" class="py-4 text-center text-[#787B86]">현재 보유 중인 포지션이 없습니다.</td></tr>';
+        } else {
+          posBody.innerHTML = openPos.map(p => {
+            const sideCol = p.side === "LONG" ? "text-[#089981]" : "text-[#F23645]";
+            const upnlCol = Number(p.unrealized_pnl || 0) >= 0 ? "text-[#089981] font-bold" : "text-[#F23645] font-bold";
+            const fmtPx = v => (v == null || Number(v) <= 0) ? "-" : (Number(v) >= 100 ? Number(v).toFixed(1) : Number(v).toFixed(4));
+            return `<tr class="hover:bg-[#1E222D]/60">
+              <td class="py-1.5 px-2 text-white font-semibold">${_dpEscape(p.symbol)}</td>
+              <td class="py-1.5 px-2 ${sideCol} font-bold">${_dpEscape(p.side)} L${Number(p.layers || 1)}</td>
+              <td class="py-1.5 px-2 text-right text-[#D1D4DC]">${Number(p.qty || 0)}</td>
+              <td class="py-1.5 px-2 text-right text-[#D1D4DC]">${fmtPx(p.avg_price)}</td>
+              <td class="py-1.5 px-2 text-right text-white">${fmtPx(p.mark_price)}</td>
+              <td class="py-1.5 px-2 text-right text-[#F59E0B]">${fmtPx(p.tp_price)}</td>
+              <td class="py-1.5 px-2 text-right ${upnlCol}">${_dpFmtSignedUsd(p.unrealized_pnl)} (${_dpFmtSignedPct(p.pnl_pct)})</td>
+            </tr>`;
+          }).join("");
+        }
+      }
+
+      const openOrds = data.open_orders || [];
+      setTxt("dpOpenOrdCount", `${openOrds.length}건`);
+      const ordBody = document.getElementById("dpOpenOrdBody");
+      if (ordBody) {
+        if (!openOrds.length) {
+          ordBody.innerHTML = '<tr><td colspan="4" class="py-4 text-center text-[#787B86]">현재 걸려있는 미체결 주문이 없습니다.</td></tr>';
+        } else {
+          ordBody.innerHTML = openOrds.map(o => {
+            const isBuy = String(o.side || "").toLowerCase() === "buy";
+            const col = isBuy ? "text-[#089981]" : "text-[#F23645]";
+            const tag = o.reduceOnly ? "TP익절" : "진입";
+            const px = Number(o.price || 0);
+            const pxStr = px >= 100 ? px.toFixed(1) : px.toFixed(4);
+            return `<tr class="hover:bg-[#1E222D]/60">
+              <td class="py-1.5 px-2 text-white font-semibold">${_dpEscape(o.symbol)}</td>
+              <td class="py-1.5 px-2"><span class="${col} font-bold">${_dpEscape(o.side)}</span> <span class="px-1 py-0.5 rounded bg-[#1E222D] text-[#F59E0B] text-[10px]">${tag}</span></td>
+              <td class="py-1.5 px-2 text-right text-[#D1D4DC]">${pxStr}</td>
+              <td class="py-1.5 px-2 text-right text-[#D1D4DC]">${Number(o.qty || 0)}</td>
+            </tr>`;
+          }).join("");
+        }
+      }
     }
     if (logRes.ok) {
       const ldata = await logRes.json();

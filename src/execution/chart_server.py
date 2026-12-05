@@ -112,6 +112,7 @@ def load_latest_bot_state(root: Path) -> dict[str, Any]:
         "blowup_count": int(raw.get("blowup_count", 0) or 0),
         "mark_prices": mark_prices,
         "positions": positions_out,
+        "open_orders": list(raw.get("open_orders") or []),
         "trades": list(raw.get("trades") or [])[-40:],
         "ai_desk": ai_desk,
     }
@@ -508,6 +509,34 @@ def load_daily_pnl(root: Path) -> dict[str, Any]:
     total_ret_pct = (total_realized / base_equity * 100.0) if base_equity > 0.0 else 0.0
     total_wr = (total_wins / total_closes * 100.0) if total_closes > 0 else 0.0
 
+    open_positions: list[dict[str, Any]] = []
+    mark_prices_map = state.get("mark_prices") or {}
+    for sym, pos_dict in (state.get("positions") or {}).items():
+        mpx = float(mark_prices_map.get(sym) or 0.0)
+        for leg_key, side_label in (("long_leg", "LONG"), ("short_leg", "SHORT")):
+            leg = pos_dict.get(leg_key) or {}
+            qty = float(leg.get("qty") or 0.0)
+            avg = float(leg.get("avg_price") or 0.0)
+            if qty <= 0.0:
+                continue
+            upnl = float(leg.get("unrealized_pnl") or 0.0)
+            notional = qty * avg
+            pnl_pct = ((mpx - avg) / avg * 100.0) if (avg > 0 and mpx > 0 and side_label == "LONG") else (((avg - mpx) / avg * 100.0) if (avg > 0 and mpx > 0) else 0.0)
+            open_positions.append(
+                {
+                    "symbol": sym,
+                    "side": side_label,
+                    "layers": int(leg.get("layers") or 1),
+                    "qty": qty,
+                    "avg_price": avg,
+                    "mark_price": mpx,
+                    "tp_price": leg.get("tp_price"),
+                    "notional": round(notional, 2),
+                    "unrealized_pnl": round(upnl, 4),
+                    "pnl_pct": round(pnl_pct, 2),
+                }
+            )
+
     return {
         "ok": True,
         "summary": {
@@ -524,6 +553,8 @@ def load_daily_pnl(root: Path) -> dict[str, Any]:
             "total_equity": round(total_equity, 2),
             "unrealized_pnl": round(unrealized_pnl, 4),
         },
+        "open_positions": open_positions,
+        "open_orders": list(state.get("open_orders") or []),
         "daily": list(reversed(daily_rows[-30:])),
         "recent_trades": list(reversed(all_trades[-80:])),
     }

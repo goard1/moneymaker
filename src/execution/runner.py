@@ -274,6 +274,84 @@ def _extract_wallet_balances(wallet: dict, default_equity: float) -> tuple[float
     return total_equity, available_balance
 
 
+def sync_bybit_closed_pnl_records(
+    raw_closed_rows: list[dict],
+    live_trades: list[TradeRecord],
+    history_path: Path,
+) -> int:
+    """Merge Bybit `/v5/position/closed-pnl` rows into `live_trades` and JSONL history."""
+    existing_ids: set[str] = set()
+    existing_closes: list[tuple[str, str, float, int]] = []
+    for t in live_trades:
+        if t.reason and "bybit_closed_pnl:" in t.reason:
+            oid = t.reason.split("bybit_closed_pnl:", 1)[1].split()[0].strip()
+            if oid:
+                existing_ids.add(oid)
+        if t.action in (OrderAction.CLOSE_TP, OrderAction.TIME_EXIT, OrderAction.CIRCUIT_BREAKER):
+            existing_closes.append((t.symbol, t.side.value, round(float(t.qty), 6), int(t.timestamp_ms)))
+
+    # Sort oldest first so JSONL history stays chronological
+    ordered = sorted(
+        raw_closed_rows,
+        key=lambda r: int(r.get("updatedTime") or r.get("createdTime") or 0),
+    )
+    added = 0
+    for row in ordered:
+        oid = str(row.get("orderId") or "").strip()
+        if oid and oid in existing_ids:
+            continue
+        sym = str(row.get("symbol") or "").strip()
+        qty = float(row.get("closedSize") or row.get("qty") or 0.0)
+        exit_px = float(row.get("avgExitPrice") or row.get("orderPrice") or 0.0)
+        closed_pnl = float(row.get("closedPnl") or 0.0)
+        ts_ms = int(row.get("updatedTime") or row.get("createdTime") or 0)
+        if not sym or qty <= 0.0 or exit_px <= 0.0 or ts_ms <= 0:
+            continue
+
+        # In Bybit V5 /v5/position/closed-pnl, `side` is the CLOSING order side:
+        # "Sell" closes a LONG position; "Buy" closes a SHORT position.
+        raw_side = str(row.get("side") or "").strip().lower()
+        pos_side = Side.LONG if raw_side == "sell" else Side.SHORT
+
+        # Avoid duplicating a close that the bot already logged locally within +/-120s
+        dup_local = any(
+            (s == sym and sd == pos_side.value and abs(q - round(qty, 6)) < 1e-6 and abs(t_ms - ts_ms) <= 120_000)
+            for s, sd, q, t_ms in existing_closes
+        )
+        if dup_local:
+            if oid:
+                existing_ids.add(oid)
+            continue
+
+        # Estimate fee if not directly provided (Bybit closedPnl is already net of fees)
+        est_fee = float(row.get("openFee") or 0.0) + float(row.get("closeFee") or 0.0)
+        entry_px = float(row.get("avgEntryPrice") or 0.0)
+        reason = (
+            f"bybit_closed_pnl:{oid} (entry {entry_px:.4f} -> exit {exit_px:.4f})"
+            if oid
+            else f"bybit_closed_pnl (entry {entry_px:.4f} -> exit {exit_px:.4f})"
+        )
+        rec = TradeRecord(
+            timestamp_ms=ts_ms,
+            symbol=sym,
+            side=pos_side,
+            action=OrderAction.CLOSE_TP,
+            layer=1,
+            price=exit_px,
+            qty=qty,
+            fee=est_fee,
+            realized_pnl=closed_pnl,
+            reason=reason,
+        )
+        live_trades.append(rec)
+        append_live_trade(rec, history_path)
+        if oid:
+            existing_ids.add(oid)
+        existing_closes.append((sym, pos_side.value, round(qty, 6), ts_ms))
+        added += 1
+    return added
+
+
 async def run_live_command(args: argparse.Namespace) -> int:
     """Run live Bybit V5 trading loop (requires explicit --confirm-live)."""
     if not args.confirm_live:
@@ -316,6 +394,7 @@ async def run_live_command(args: argparse.Namespace) -> int:
         pos_map_cur: dict[str, SymbolPositions],
         prices_cur: dict[str, float],
         ts_ms: int,
+        open_orders_cur: list[dict] | None = None,
     ) -> None:
         u_pnl = 0.0
         for s, p in pos_map_cur.items():
@@ -333,6 +412,7 @@ async def run_live_command(args: argparse.Namespace) -> int:
             "blowup_count": 0,
             "mark_prices": prices_cur,
             "positions": {s: p.model_dump(mode="json") for s, p in pos_map_cur.items()},
+            "open_orders": list(open_orders_cur or []),
             "trades": [t.model_dump(mode="json") for t in live_trades[-100:]],
             "tp_config": {
                 "tp_light_mode": config.strategy.tp_light_mode,
@@ -385,6 +465,23 @@ async def run_live_command(args: argparse.Namespace) -> int:
         fetcher_testnet = False if (base_url and "api-demo" in base_url.lower()) else testnet
         fetcher = BybitDataFetcher(testnet=fetcher_testnet, graceful_fallback=True)
         active_tp_orders: dict[tuple[str, str], tuple[float, float, str]] = {}
+        last_closed_pnl_sync_ms = 0
+        prev_pos_sizes: dict[tuple[str, str], float] = {}
+
+        async def _sync_closed_pnl_from_bybit(now_ms_val: int, force: bool = False) -> None:
+            nonlocal last_closed_pnl_sync_ms
+            if not force and (now_ms_val - last_closed_pnl_sync_ms) < 45_000:
+                return
+            last_closed_pnl_sync_ms = now_ms_val
+            try:
+                rows = await broker.get_closed_pnl(limit=50)
+            except Exception as exc:
+                logger.warning("Failed to sync Bybit closed PnL: %s", exc)
+                return
+            added = sync_bybit_closed_pnl_records(rows, live_trades, history_path)
+            if added:
+                logger.info("Synced %d closed trade(s) from Bybit closed-pnl history", added)
+
         try:
             while True:
                 now_ms = utc_now_ms()
@@ -393,6 +490,7 @@ async def run_live_command(args: argparse.Namespace) -> int:
                     sym: SymbolPositions.empty(sym) for sym in config.symbols
                 }
                 mark_prices: dict[str, float] = {}
+                cur_pos_sizes: dict[tuple[str, str], float] = {}
                 for row in raw_positions:
                     sym = str(row.get("symbol", ""))
                     if sym not in pos_map:
@@ -411,13 +509,68 @@ async def run_live_command(args: argparse.Namespace) -> int:
                         leg.qty = size
                         leg.avg_price = avg_px
                         leg.layers = max(1, leg.layers)
+                        cur_pos_sizes[(sym, leg.side.value)] = size
+
+                # Detect if any open position closed or shrank since last poll (e.g., pre-placed Maker TP filled!)
+                position_closed = any(
+                    prev_qty > cur_pos_sizes.get(k, 0.0) + 1e-9
+                    for k, prev_qty in prev_pos_sizes.items()
+                )
+                prev_pos_sizes = cur_pos_sizes
+
+                # Fetch currently resting open orders from Bybit & adopt existing reduceOnly TP orders
+                normalized_open_orders: list[dict] = []
+                try:
+                    raw_open_orders = await broker.get_open_orders(limit=50)
+                    for o in raw_open_orders:
+                        o_sym = str(o.get("symbol", ""))
+                        o_qty = float(o.get("qty", 0) or 0)
+                        o_px = float(o.get("price", 0) or 0)
+                        o_side = str(o.get("side", ""))
+                        o_pos_idx = int(o.get("positionIdx", 0) or 0)
+                        o_reduce = bool(o.get("reduceOnly", False))
+                        o_link = str(o.get("orderLinkId") or o.get("orderId") or "")
+                        normalized_open_orders.append(
+                            {
+                                "symbol": o_sym,
+                                "side": o_side,
+                                "positionIdx": o_pos_idx,
+                                "orderType": str(o.get("orderType", "")),
+                                "price": o_px,
+                                "qty": o_qty,
+                                "reduceOnly": o_reduce,
+                                "orderLinkId": o_link,
+                                "createdTime": int(o.get("createdTime") or 0),
+                            }
+                        )
+                        if o_reduce and o_sym in pos_map and o_qty > 0 and o_px > 0:
+                            leg_side_str = (
+                                "LONG"
+                                if (o_pos_idx == 1 or (o_pos_idx == 0 and o_side.lower() == "sell"))
+                                else "SHORT"
+                            )
+                            tp_key = (o_sym, leg_side_str)
+                            if tp_key not in active_tp_orders:
+                                active_tp_orders[tp_key] = (o_qty, o_px, o_link)
+                except Exception as exc:
+                    logger.warning("Failed to fetch Bybit open orders: %s", exc)
+
+                await _sync_closed_pnl_from_bybit(
+                    now_ms, force=(last_closed_pnl_sync_ms == 0 or position_closed)
+                )
 
                 wallet = await broker.get_wallet_balance()
                 total_equity, available_balance = _extract_wallet_balances(
                     wallet, config.risk.initial_capital
                 )
 
-                _save_live_state(total_equity, pos_map, mark_prices, now_ms)
+                _save_live_state(
+                    total_equity,
+                    pos_map,
+                    mark_prices,
+                    now_ms,
+                    open_orders_cur=normalized_open_orders,
+                )
 
                 if not risk_manager.is_in_cooldown(now_ms):
                     for sym in config.symbols:
