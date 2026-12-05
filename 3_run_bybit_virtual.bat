@@ -50,11 +50,13 @@ echo.
 echo [2] 프리셋 선택:
 echo   1. Profit Sweep 공격형 - BTC 50%% + XRP 50%% [권장, 기본값]
 echo   2. Sweet Spot 안정형 - 5분봉 저배율
+echo   3. Profit Sweep 적극 진입형 - RSI 46/54 · ATR 0.0 (고회전)
 set "PRESET_CHOICE=1"
 set /p "PRESET_CHOICE=번호 입력 [Enter=1]: "
 
 set "CONFIG_PATH=config/settings_sweep_aggressive.yaml"
 if "%PRESET_CHOICE%"=="2" set "CONFIG_PATH=config/settings_5m_active.yaml"
+if "%PRESET_CHOICE%"=="3" set "CONFIG_PATH=config/settings_sweep_active.yaml"
 
 echo.
 echo ========================================================

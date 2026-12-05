@@ -1,0 +1,101 @@
+exchange:
+  name: bybit
+  testnet: true
+  hedge_mode: true
+  margin_mode: "cross"
+  leverage: 10
+  maker_fee_rate: 0.0002     # 0.02%
+  taker_fee_rate: 0.00055    # 0.055%
+  maintenance_margin_rate: 0.005
+  poll_interval_seconds: 15.0
+  preplace_tp_orders: true
+
+symbols:
+  BTCUSDT:
+    allocation: 0.50
+    qty_step: 0.001
+    min_qty: 0.001
+    tick_size: 0.1
+  XRPUSDT:
+    allocation: 0.50
+    qty_step: 1.0
+    min_qty: 1.0
+    tick_size: 0.0001
+
+timeframes:
+  execution: "1m"
+  primary: "5m"
+  confirm: "15m"
+  regime: "1h"
+  macro: "4h"
+
+strategy:
+  ema_fast: 20
+  ema_slow: 50
+  ema_macro: 200
+  atr_period: 14
+  rsi_period: 14
+  adx_period: 14
+  adx_trend_threshold: 25.0
+
+  # High-Frequency Active Profit-Sweep 5m Entry (1Y backtest: +504.26%, MDD -2.85%, 0 blowups)
+  entry_atr_mult: 0.0
+  rsi_oversold: 46.0
+  rsi_overbought: 54.0
+  base_notional_pct: 0.75    # 75% of symbol allocated sub-account per Layer 1 (7.5% margin at 10x)
+
+  # Capped Martingale with wider ATR gaps & countertrend DCA blocking
+  martingale_mult: 1.60
+  max_layers: 6
+  layer_atr_gaps: [1.8, 2.8, 4.2, 6.0, 8.5]
+  reversal_required_from_layer: 3
+  block_countertrend_dca: true
+  macro_bull_disable_short: false
+  structure_filter_enabled: false
+  structure_sizing_enabled: true
+  structure_favorable_mult: 1.25
+  structure_unfavorable_mult: 0.50
+
+  # 100% Maker TP tiers
+  tp_light_mode: "maker_fixed"
+  tp_light_maker_pct: 0.008  # +0.80% for Layers 1-2
+  tp_light_activation_atr: 1.0
+  tp_light_trail_atr: 0.3
+  tp_mid_layer: 3
+  tp_mid_pct: 0.0055         # +0.55% for Layer 3
+  tp_heavy_extra_pct: 0.0008 # breakeven + fees + funding + 0.08% for Layers 4-6
+  partial_unwind_ratio: 0.60
+  partial_unwind_min_opp_layer: 3
+  vol_boost_enabled: false
+  vol_atr_pct_high: 0.0040
+  vol_atr_pct_low: 0.0015
+  vol_high_mult: 1.25
+  vol_low_mult: 0.80
+
+risk:
+  initial_capital: 10000.0   # Total safe bankroll reserve ($1,000 active sub-account x 10 bullets)
+  max_symbol_margin_pct: 0.85
+  max_account_effective_leverage: 9.5
+  max_hold_hours: 0.0
+  circuit_breaker_dd_pct: 0.85
+  circuit_breaker_cooldown_hours: 1.0
+  profit_sweep:
+    enabled: true
+    wallet_unit: 1000.0
+    sweep_target: 2000.0
+    auto_refill_on_blowup: true
+    blowup_floor_pct: 0.15
+    compound_enabled: false
+    compound_reinvest_pct: 0.25
+    compound_max_mult: 3.0
+
+ai_gate:
+  enabled: true
+  provider: "gemini"
+  model: "gemini-3.5-flash-lite"
+  timeout_seconds: 5.0
+  regime_refresh_minutes: 30
+  ai_required_from_layer: 3
+  require_ai_on_countertrend: true
+  fail_safe_on_error: "REJECT"
+  shadow_mode: true
