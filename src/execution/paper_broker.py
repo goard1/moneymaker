@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Any
 
@@ -1028,7 +1029,9 @@ class PaperBroker:
             "positions": {sym: pos.model_dump(mode="json") for sym, pos in self.positions.items()},
             "trades": [t.model_dump(mode="json") for t in self.trades],
         }
-        target.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        tmp_target = target.with_suffix(target.suffix + ".tmp")
+        tmp_target.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        os.replace(tmp_target, target)
         return target
 
     def load_state(self, path: str | Path) -> None:

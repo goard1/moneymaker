@@ -458,7 +458,9 @@ async def run_live_command(args: argparse.Namespace) -> int:
             "ai_desk": ai_gate.desk.snapshot() if ai_gate is not None else None,
         }
         state_path.parent.mkdir(parents=True, exist_ok=True)
-        state_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        tmp_path = state_path.with_suffix(state_path.suffix + ".tmp")
+        tmp_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        os.replace(tmp_path, state_path)
 
     kline_cache: dict[tuple[str, str], tuple[int, list[Candle]]] = {}
 
@@ -627,6 +629,9 @@ async def run_live_command(args: argparse.Namespace) -> int:
                         leg.first_entry_time_ms = meta.get("first_entry_time_ms") or now_ms
                         leg.trailing_active = bool(meta.get("trailing_active", False))
                         leg.trailing_extreme_price = meta.get("trailing_extreme_price")
+                        # Sync cumulative funding/realised fee drag from Bybit V5 curRealisedPnl for L4+ breakeven TP
+                        cur_realised = float(row.get("curRealisedPnl") or 0.0)
+                        leg.accumulated_funding = cur_realised if cur_realised < 0.0 else 0.0
                         live_leg_meta[leg_key] = {
                             "layers": leg.layers,
                             "last_entry_price": leg.last_entry_price,
@@ -648,12 +653,15 @@ async def run_live_command(args: argparse.Namespace) -> int:
                 )
                 prev_pos_sizes = cur_pos_sizes
 
-                # 2. Fetch resting open orders, adopt TP orders, guard & auto-cancel stale entry orders
+                # 2. Fetch resting open orders, reconcile bot TP orders, guard & auto-cancel stale entry orders
                 normalized_open_orders: list[dict] = []
                 resting_entry_keys: set[tuple[str, str]] = set()
                 resting_entry_notional: float = 0.0
+                exchange_bot_tps: dict[tuple[str, str], tuple[float, float, str]] = {}
+                open_orders_ok = False
                 try:
                     raw_open_orders = await broker.get_open_orders(limit=50)
+                    open_orders_ok = True
                     for o in raw_open_orders:
                         o_sym = str(o.get("symbol", ""))
                         o_qty = float(o.get("qty", 0) or 0)
@@ -704,17 +712,27 @@ async def run_live_command(args: argparse.Namespace) -> int:
                                 "createdTime": o_created,
                             }
                         )
-                        if o_reduce and o_sym in pos_map and o_qty > 0 and o_px > 0:
+                        # Only recognize bot-managed TP orders (tp-/exit- prefix) so manual user orders aren't misclassified
+                        if (
+                            o_reduce
+                            and o_sym in pos_map
+                            and o_qty > 0
+                            and o_px > 0
+                            and o_link.startswith(("tp-", "exit-"))
+                        ):
                             leg_side_str = (
                                 "LONG"
                                 if (o_pos_idx == 1 or (o_pos_idx == 0 and o_side.lower() == "sell"))
                                 else "SHORT"
                             )
-                            tp_key = (o_sym, leg_side_str)
-                            if tp_key not in active_tp_orders:
-                                active_tp_orders[tp_key] = (o_qty, o_px, o_link)
+                            exchange_bot_tps[(o_sym, leg_side_str)] = (o_qty, o_px, o_link)
                 except Exception as exc:
                     logger.warning("Failed to fetch Bybit open orders: %s", exc)
+
+                if open_orders_ok:
+                    # Drop any stale TP entries (e.g., manually cancelled on Bybit) so sync_preplaced_tp re-places them
+                    active_tp_orders.clear()
+                    active_tp_orders.update(exchange_bot_tps)
 
                 # Drop pending markers that no longer have a resting order on exchange (cancelled/expired)
                 for pkey in list(pending_entry_orders.keys()):
