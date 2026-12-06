@@ -477,6 +477,22 @@ async def run_live_command(args: argparse.Namespace) -> int:
         active_tp_orders: dict[tuple[str, str], tuple[float, float, str]] = {}
         last_closed_pnl_sync_ms = 0
         prev_pos_sizes: dict[tuple[str, str], float] = {}
+        live_leg_meta: dict[tuple[str, str], tuple[int, float]] = {}
+
+        # Hydrate persisted layers & last_entry_price from live_state.json on restart
+        if state_path.exists():
+            try:
+                prev_state = json.loads(state_path.read_text(encoding="utf-8"))
+                for s_name, p_dict in (prev_state.get("positions") or {}).items():
+                    for lk, sd_name in (("long_leg", "LONG"), ("short_leg", "SHORT")):
+                        ld = p_dict.get(lk) or {}
+                        if float(ld.get("qty") or 0.0) > 0.0:
+                            l_cnt = max(1, int(ld.get("layers") or 1))
+                            l_px = float(ld.get("last_entry_price") or ld.get("avg_price") or 0.0)
+                            if l_px > 0.0:
+                                live_leg_meta[(s_name, sd_name)] = (l_cnt, l_px)
+            except Exception:
+                pass
 
         async def _sync_closed_pnl_from_bybit(now_ms_val: int, force: bool = False) -> None:
             nonlocal last_closed_pnl_sync_ms
@@ -527,10 +543,18 @@ async def run_live_command(args: argparse.Namespace) -> int:
                             pos_idx == 0 and str(row.get("side", "")).lower() == "buy"
                         )
                         leg = pos_map[sym].long_leg if is_long else pos_map[sym].short_leg
+                        leg_key = (sym, leg.side.value)
+                        prev_layers, prev_last_px = live_leg_meta.get(leg_key, (1, avg_px))
                         leg.qty = size
                         leg.avg_price = avg_px
-                        leg.layers = max(1, leg.layers)
-                        cur_pos_sizes[(sym, leg.side.value)] = size
+                        leg.layers = max(1, prev_layers)
+                        leg.last_entry_price = prev_last_px if prev_last_px > 0.0 else avg_px
+                        live_leg_meta[leg_key] = (leg.layers, leg.last_entry_price)
+                        cur_pos_sizes[leg_key] = size
+
+                # Clear meta for positions that are now flat
+                for stale_key in [k for k in live_leg_meta if k not in cur_pos_sizes]:
+                    live_leg_meta.pop(stale_key, None)
 
                 # Detect if any open position closed or shrank since last poll (e.g., pre-placed Maker TP filled!)
                 position_closed = any(
@@ -792,6 +816,8 @@ async def run_live_command(args: argparse.Namespace) -> int:
                                 ) / new_qty
                                 leg.qty = new_qty
                                 leg.layers = intent.target_layer
+                                leg.last_entry_price = entry_px
+                                live_leg_meta[(sym, leg.side.value)] = (leg.layers, entry_px)
                                 await sync_preplaced_tp(
                                     broker,
                                     strategy,

@@ -195,7 +195,8 @@ class AdaptiveHedgeMartingaleStrategy:
                 return None
             if side == Side.SHORT and structure.resistance_broken:
                 return None
-        if leg.last_entry_price <= 0.0:
+        ref_entry_price = leg.last_entry_price if leg.last_entry_price > 0.0 else leg.avg_price
+        if ref_entry_price <= 0.0:
             return None
 
         target_layer = leg.layers + 1
@@ -204,9 +205,9 @@ class AdaptiveHedgeMartingaleStrategy:
         required_gap = gaps[gap_idx] * snap_5m.atr
 
         if side == Side.LONG:
-            gap_reached = close <= leg.last_entry_price - required_gap
+            gap_reached = close <= ref_entry_price - required_gap
         else:
-            gap_reached = close >= leg.last_entry_price + required_gap
+            gap_reached = close >= ref_entry_price + required_gap
 
         if not gap_reached:
             return None
