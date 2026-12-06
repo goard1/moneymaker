@@ -10,7 +10,7 @@ import os
 import sys
 import time
 from pathlib import Path
-from typing import Sequence
+from typing import Any, Sequence
 
 from dotenv import load_dotenv
 
@@ -382,13 +382,36 @@ async def run_live_command(args: argparse.Namespace) -> int:
 
     config = AppConfig.from_yaml(args.config)
     _apply_compound_env_override(config)
-    testnet = False if args.mainnet else config.exchange.testnet
+    base_url = os.getenv("BYBIT_BASE_URL", "").strip() or None
+    url_is_mainnet = bool(
+        base_url
+        and "api.bybit.com" in base_url.lower()
+        and "api-demo" not in base_url.lower()
+        and "api-testnet" not in base_url.lower()
+    )
+    if url_is_mainnet and not args.mainnet:
+        print(
+            "ERROR: BYBIT_BASE_URL points to Bybit MAINNET (api.bybit.com) without --mainnet flag. "
+            "Refusing to place real-money orders accidentally.",
+            file=sys.stderr,
+        )
+        return 2
+
+    env_testnet_raw = os.getenv("BYBIT_TESTNET", "").strip().lower()
+    if args.mainnet or url_is_mainnet:
+        testnet = False
+    elif env_testnet_raw in ("true", "1", "yes"):
+        testnet = True
+    elif env_testnet_raw in ("false", "0", "no"):
+        testnet = False
+    else:
+        testnet = config.exchange.testnet
+
     ai_gate = _build_ai_gate(config, force_mock=False)
     news_fetcher = NewsFetcher()
     strategy = AdaptiveHedgeMartingaleStrategy(config)
     risk_manager = RiskManager(config)
 
-    base_url = os.getenv("BYBIT_BASE_URL", "").strip() or None
     state_path = Path(getattr(args, "state", "live_state.json") or "live_state.json")
     live_mode_label = (
         "live_mainnet"
@@ -477,9 +500,22 @@ async def run_live_command(args: argparse.Namespace) -> int:
         active_tp_orders: dict[tuple[str, str], tuple[float, float, str]] = {}
         last_closed_pnl_sync_ms = 0
         prev_pos_sizes: dict[tuple[str, str], float] = {}
-        live_leg_meta: dict[tuple[str, str], tuple[int, float]] = {}
+        # Persisted per-leg metadata across polls & restarts:
+        # key=(sym, side) -> {layers, last_entry_price, first_entry_time_ms, trailing_active, trailing_extreme_price}
+        live_leg_meta: dict[tuple[str, str], dict[str, Any]] = {}
+        # Pending non-reduceOnly limit entry orders awaiting actual exchange fill:
+        # key=(sym, side) -> {target_layer, price, placed_ms, prev_qty}
+        pending_entry_orders: dict[tuple[str, str], dict[str, Any]] = {}
+        # Track last closed 5m candle timestamp evaluated per (sym, side) for backtest parity
+        last_eval_bar_ts: dict[tuple[str, str], int] = {}
 
-        # Hydrate persisted layers & last_entry_price from live_state.json on restart
+        ps_cfg = config.risk.profit_sweep
+        active_wallet_unit = float(ps_cfg.wallet_unit) if ps_cfg.enabled else init_eq
+        peak_equity = max(init_eq, 1.0)
+        sweep_alerted = False
+        stale_entry_ms = 180_000  # Auto-cancel unfilled limit entry orders after 3 minutes
+
+        # Hydrate persisted layers, trailing state & first_entry_time_ms from live_state.json on restart
         if state_path.exists():
             try:
                 prev_state = json.loads(state_path.read_text(encoding="utf-8"))
@@ -490,27 +526,36 @@ async def run_live_command(args: argparse.Namespace) -> int:
                             l_cnt = max(1, int(ld.get("layers") or 1))
                             l_px = float(ld.get("last_entry_price") or ld.get("avg_price") or 0.0)
                             if l_px > 0.0:
-                                live_leg_meta[(s_name, sd_name)] = (l_cnt, l_px)
+                                live_leg_meta[(s_name, sd_name)] = {
+                                    "layers": l_cnt,
+                                    "last_entry_price": l_px,
+                                    "first_entry_time_ms": ld.get("first_entry_time_ms"),
+                                    "trailing_active": bool(ld.get("trailing_active", False)),
+                                    "trailing_extreme_price": ld.get("trailing_extreme_price"),
+                                }
             except Exception:
                 pass
 
-        async def _sync_closed_pnl_from_bybit(now_ms_val: int, force: bool = False) -> None:
+        async def _sync_closed_pnl_from_bybit(now_ms_val: int, force: bool = False) -> list[TradeRecord]:
             nonlocal last_closed_pnl_sync_ms
             if not force and (now_ms_val - last_closed_pnl_sync_ms) < 45_000:
-                return
+                return []
             last_closed_pnl_sync_ms = now_ms_val
             try:
                 rows = await broker.get_closed_pnl(limit=50)
             except Exception as exc:
                 logger.warning("Failed to sync Bybit closed PnL: %s", exc)
-                return
+                return []
             added = sync_bybit_closed_pnl_records(rows, live_trades, history_path)
             if added:
                 logger.info("Synced %d closed trade(s) from Bybit closed-pnl history", added)
+                return list(live_trades[-added:])
+            return []
 
         try:
             while True:
                 now_ms = utc_now_ms()
+                poll_sleep = max(1.0, float(config.exchange.poll_interval_seconds))
                 # Respect UI Reset Trade History marker immediately in RAM
                 reset_marker = history_path.parent / "logs" / "history_reset.json"
                 if reset_marker.exists():
@@ -522,7 +567,16 @@ async def run_live_command(args: argparse.Namespace) -> int:
                             live_trades[:] = [t for t in live_trades if int(t.timestamp_ms) >= reset_ts]
                     except Exception:
                         pass
-                raw_positions = await broker.get_positions()
+
+                # 1. Fetch positions & wallet safely (never crash loop on transient network glitch)
+                try:
+                    raw_positions = await broker.get_positions()
+                    wallet = await broker.get_wallet_balance()
+                except Exception as exc:
+                    logger.warning("Transient Bybit API error fetching positions/wallet (retrying in %.0fs): %s", poll_sleep, exc)
+                    await asyncio.sleep(poll_sleep)
+                    continue
+
                 pos_map: dict[str, SymbolPositions] = {
                     sym: SymbolPositions.empty(sym) for sym in config.symbols
                 }
@@ -544,27 +598,60 @@ async def run_live_command(args: argparse.Namespace) -> int:
                         )
                         leg = pos_map[sym].long_leg if is_long else pos_map[sym].short_leg
                         leg_key = (sym, leg.side.value)
-                        prev_layers, prev_last_px = live_leg_meta.get(leg_key, (1, avg_px))
+                        meta = live_leg_meta.get(leg_key) or {}
+                        prev_qty_seen = prev_pos_sizes.get(leg_key, 0.0)
+                        pend = pending_entry_orders.get(leg_key)
+
+                        # Confirm actual exchange fill when position size grows!
+                        if pend is not None and size > prev_qty_seen + 1e-9:
+                            meta["layers"] = max(1, int(pend["target_layer"]))
+                            meta["last_entry_price"] = float(pend["price"])
+                            if not meta.get("first_entry_time_ms"):
+                                meta["first_entry_time_ms"] = now_ms
+                            meta["trailing_active"] = False
+                            meta["trailing_extreme_price"] = None
+                            pending_entry_orders.pop(leg_key, None)
+                            logger.info(
+                                "Confirmed Bybit fill: %s %s L%d qty=%.6f avg=%.4f",
+                                sym,
+                                leg.side.value,
+                                meta["layers"],
+                                size,
+                                avg_px,
+                            )
+
                         leg.qty = size
                         leg.avg_price = avg_px
-                        leg.layers = max(1, prev_layers)
-                        leg.last_entry_price = prev_last_px if prev_last_px > 0.0 else avg_px
-                        live_leg_meta[leg_key] = (leg.layers, leg.last_entry_price)
+                        leg.layers = max(1, int(meta.get("layers") or 1))
+                        leg.last_entry_price = float(meta.get("last_entry_price") or avg_px)
+                        leg.first_entry_time_ms = meta.get("first_entry_time_ms") or now_ms
+                        leg.trailing_active = bool(meta.get("trailing_active", False))
+                        leg.trailing_extreme_price = meta.get("trailing_extreme_price")
+                        live_leg_meta[leg_key] = {
+                            "layers": leg.layers,
+                            "last_entry_price": leg.last_entry_price,
+                            "first_entry_time_ms": leg.first_entry_time_ms,
+                            "trailing_active": leg.trailing_active,
+                            "trailing_extreme_price": leg.trailing_extreme_price,
+                        }
                         cur_pos_sizes[leg_key] = size
 
                 # Clear meta for positions that are now flat
                 for stale_key in [k for k in live_leg_meta if k not in cur_pos_sizes]:
                     live_leg_meta.pop(stale_key, None)
+                    active_tp_orders.pop(stale_key, None)
 
-                # Detect if any open position closed or shrank since last poll (e.g., pre-placed Maker TP filled!)
+                # Detect if any open position closed or shrank since last poll
                 position_closed = any(
                     prev_qty > cur_pos_sizes.get(k, 0.0) + 1e-9
                     for k, prev_qty in prev_pos_sizes.items()
                 )
                 prev_pos_sizes = cur_pos_sizes
 
-                # Fetch currently resting open orders from Bybit & adopt existing reduceOnly TP orders
+                # 2. Fetch resting open orders, adopt TP orders, guard & auto-cancel stale entry orders
                 normalized_open_orders: list[dict] = []
+                resting_entry_keys: set[tuple[str, str]] = set()
+                resting_entry_notional: float = 0.0
                 try:
                     raw_open_orders = await broker.get_open_orders(limit=50)
                     for o in raw_open_orders:
@@ -574,7 +661,36 @@ async def run_live_command(args: argparse.Namespace) -> int:
                         o_side = str(o.get("side", ""))
                         o_pos_idx = int(o.get("positionIdx", 0) or 0)
                         o_reduce = bool(o.get("reduceOnly", False))
-                        o_link = str(o.get("orderLinkId") or o.get("orderId") or "")
+                        o_id = str(o.get("orderId") or "")
+                        o_link = str(o.get("orderLinkId") or o_id)
+                        o_created = int(o.get("createdTime") or 0)
+
+                        if not o_reduce and o_sym in pos_map and o_qty > 0:
+                            entry_side_str = (
+                                "LONG"
+                                if (o_pos_idx == 1 or (o_pos_idx == 0 and o_side.lower() == "buy"))
+                                else "SHORT"
+                            )
+                            ekey = (o_sym, entry_side_str)
+                            # Auto-cancel stale unfilled limit entry orders (>3 min) to prevent late double fills
+                            if o_created > 0 and (now_ms - o_created) >= stale_entry_ms and o_id:
+                                try:
+                                    await broker.cancel_order(o_sym, order_id=o_id)
+                                    pending_entry_orders.pop(ekey, None)
+                                    logger.info(
+                                        "Cancelled stale unfilled entry order %s (%s %s qty=%s age=%.0fs)",
+                                        o_id,
+                                        o_sym,
+                                        entry_side_str,
+                                        o_qty,
+                                        (now_ms - o_created) / 1000.0,
+                                    )
+                                    continue
+                                except Exception as exc:
+                                    logger.warning("Failed to cancel stale entry order %s: %s", o_id, exc)
+                            resting_entry_keys.add(ekey)
+                            resting_entry_notional += o_qty * (o_px if o_px > 0 else mark_prices.get(o_sym, 0.0))
+
                         normalized_open_orders.append(
                             {
                                 "symbol": o_sym,
@@ -585,7 +701,7 @@ async def run_live_command(args: argparse.Namespace) -> int:
                                 "qty": o_qty,
                                 "reduceOnly": o_reduce,
                                 "orderLinkId": o_link,
-                                "createdTime": int(o.get("createdTime") or 0),
+                                "createdTime": o_created,
                             }
                         )
                         if o_reduce and o_sym in pos_map and o_qty > 0 and o_px > 0:
@@ -600,14 +716,102 @@ async def run_live_command(args: argparse.Namespace) -> int:
                 except Exception as exc:
                     logger.warning("Failed to fetch Bybit open orders: %s", exc)
 
-                await _sync_closed_pnl_from_bybit(
+                # Drop pending markers that no longer have a resting order on exchange (cancelled/expired)
+                for pkey in list(pending_entry_orders.keys()):
+                    if pkey not in resting_entry_keys and (now_ms - int(pending_entry_orders[pkey].get("placed_ms", 0))) > 30_000:
+                        pending_entry_orders.pop(pkey, None)
+
+                # 3. Sync closed PnL from Bybit & run Hedge Partial Unwind on profitable closes
+                newly_closed = await _sync_closed_pnl_from_bybit(
                     now_ms, force=(last_closed_pnl_sync_ms == 0 or position_closed)
                 )
+                for closed_rec in newly_closed:
+                    if closed_rec.realized_pnl > 0.0 and closed_rec.symbol in pos_map:
+                        opp_leg = (
+                            pos_map[closed_rec.symbol].short_leg
+                            if closed_rec.side == Side.LONG
+                            else pos_map[closed_rec.symbol].long_leg
+                        )
+                        mpx = mark_prices.get(closed_rec.symbol, 0.0)
+                        unwind_intent = risk_manager.compute_partial_unwind(
+                            closed_rec.realized_pnl, opp_leg, mpx, closed_rec.symbol
+                        )
+                        if unwind_intent is not None:
+                            try:
+                                await broker.place_order(unwind_intent, reduce_only=True)
+                                logger.info(
+                                    "Executed live partial unwind: %s %s qty=%.6f (from +$%.2f profit)",
+                                    unwind_intent.symbol,
+                                    unwind_intent.side.value,
+                                    unwind_intent.qty,
+                                    closed_rec.realized_pnl,
+                                )
+                            except Exception as exc:
+                                logger.warning("Live partial unwind failed: %s", exc)
 
-                wallet = await broker.get_wallet_balance()
                 total_equity, available_balance = _extract_wallet_balances(
                     wallet, config.risk.initial_capital
                 )
+                peak_equity = max(peak_equity, total_equity)
+
+                # Profit-Sweep wallet cap: never bet more than active_wallet_unit even if account holds extra funds
+                if ps_cfg.enabled:
+                    sizing_equity = min(total_equity, active_wallet_unit)
+                    if total_equity >= float(ps_cfg.sweep_target) and not sweep_alerted:
+                        sweep_alerted = True
+                        logger.info(
+                            "[PROFIT-SWEEP ALERT] Equity $%.2f reached sweep_target $%.2f! "
+                            "Transfer excess profits to Funding/Spot vault to lock gains.",
+                            total_equity,
+                            ps_cfg.sweep_target,
+                        )
+                    elif total_equity < float(ps_cfg.sweep_target) * 0.9:
+                        sweep_alerted = False
+                else:
+                    sizing_equity = total_equity
+
+                # 4. Real-money Circuit Breaker check (closes all positions & enters cooldown on severe DD)
+                u_pnl_total = sum(
+                    (p.long_leg.unrealized_pnl(mark_prices.get(s, 0.0)) + p.short_leg.unrealized_pnl(mark_prices.get(s, 0.0)))
+                    for s, p in pos_map.items()
+                    if mark_prices.get(s, 0.0) > 0.0
+                )
+                if risk_manager.check_circuit_breaker(total_equity, peak_equity, u_pnl_total, now_ms):
+                    has_any_open = any(p.long_leg.is_open or p.short_leg.is_open for p in pos_map.values())
+                    if has_any_open:
+                        logger.critical(
+                            "CIRCUIT BREAKER TRIGGERED! equity=%.2f peak=%.2f uPnL=%.2f -> closing all positions!",
+                            total_equity,
+                            peak_equity,
+                            u_pnl_total,
+                        )
+                        for o in normalized_open_orders:
+                            o_sym = str(o.get("symbol", ""))
+                            o_link = str(o.get("orderLinkId", ""))
+                            if o_sym and o_link:
+                                try:
+                                    await broker.cancel_order(o_sym, order_link_id=o_link)
+                                except Exception:
+                                    pass
+                        for s_cb, p_cb in pos_map.items():
+                            for leg_cb in (p_cb.long_leg, p_cb.short_leg):
+                                if not leg_cb.is_open:
+                                    continue
+                                cb_intent = OrderIntent(
+                                    symbol=s_cb,
+                                    side=leg_cb.side,
+                                    action=OrderAction.CIRCUIT_BREAKER,
+                                    qty=leg_cb.qty,
+                                    limit_price=None,
+                                    is_maker=False,
+                                    target_layer=leg_cb.layers,
+                                    reason="Live circuit breaker emergency flatten",
+                                )
+                                try:
+                                    await broker.place_order(cb_intent, reduce_only=True)
+                                except Exception as exc:
+                                    logger.error("Circuit breaker close failed for %s %s: %s", s_cb, leg_cb.side.value, exc)
+                        peak_equity = max(total_equity, 1.0)
 
                 _save_live_state(
                     total_equity,
@@ -625,21 +829,54 @@ async def run_live_command(args: argparse.Namespace) -> int:
                         if not c5:
                             continue
                         mark_prices.setdefault(sym, c5[-1].close)
-                        snap_5m = compute_snapshot(c5, config.strategy)
+
+                        # Use CLOSED 5m candles for signal evaluation (matches backtest 100%)
+                        closed_c5 = (
+                            c5[:-1]
+                            if len(c5) >= 3 and (c5[-1].timestamp + 300_000 > now_ms)
+                            else c5
+                        )
+                        snap_5m = compute_snapshot(closed_c5, config.strategy)
                         if snap_5m is None:
                             continue
-                        prev_snap = compute_snapshot(c5[:-1], config.strategy) if len(c5) >= 2 else None
+                        prev_snap = compute_snapshot(closed_c5[:-1], config.strategy) if len(closed_c5) >= 2 else None
+                        closed_bar_ts = closed_c5[-1].timestamp
                         regime_1h = classify_regime_1h(c1h, config.strategy)
                         macro_bull_4h = is_macro_bull_4h(c4h, config.strategy)
                         structure = analyze_market_structure(c1h, c4h, config.strategy)
+
                         for leg in (pos_map[sym].long_leg, pos_map[sym].short_leg):
+                            leg_key = (sym, leg.side.value)
                             if leg.is_open:
+                                # Time-exit safety check (if max_hold_hours > 0)
+                                if risk_manager.check_time_exit(leg, now_ms):
+                                    te_intent = OrderIntent(
+                                        symbol=sym,
+                                        side=leg.side,
+                                        action=OrderAction.TIME_EXIT,
+                                        qty=leg.qty,
+                                        limit_price=None,
+                                        is_maker=False,
+                                        target_layer=leg.layers,
+                                        reason=f"Live time exit exceeded {config.risk.max_hold_hours}h",
+                                    )
+                                    try:
+                                        await broker.place_order(te_intent, reduce_only=True)
+                                        logger.info("Executed time exit for %s %s qty=%.6f", sym, leg.side.value, leg.qty)
+                                    except Exception as exc:
+                                        logger.warning("Time exit failed for %s %s: %s", sym, leg.side.value, exc)
+                                    continue
+
                                 exit_intent = strategy.evaluate_exit(
                                     sym, leg, c5[-1], snap_5m, config.exchange
                                 )
+                                # Persist updated trailing stop state across polls
+                                if leg_key in live_leg_meta:
+                                    live_leg_meta[leg_key]["trailing_active"] = leg.trailing_active
+                                    live_leg_meta[leg_key]["trailing_extreme_price"] = leg.trailing_extreme_price
+
                                 if exit_intent is not None:
                                     tp_key = (sym, leg.side.value)
-                                    # If a resting Maker TP order already covers this exact position, let it fill without duplicating (avoids Bybit 110017)
                                     if (
                                         exit_intent.action == OrderAction.CLOSE_TP
                                         and exit_intent.is_maker
@@ -679,40 +916,6 @@ async def run_live_command(args: argparse.Namespace) -> int:
                                     exit_px = exit_intent.limit_price or mark_prices[sym]
                                     if exit_intent.is_maker and exit_intent.limit_price is not None:
                                         active_tp_orders[tp_key] = (exit_intent.qty, exit_px, exit_link_id)
-                                    fee_rate = (
-                                        config.exchange.maker_fee_rate
-                                        if exit_intent.is_maker
-                                        else config.exchange.taker_fee_rate
-                                    )
-                                    est_fee = exit_intent.qty * exit_px * fee_rate
-                                    est_pnl = (
-                                        (exit_px - leg.avg_price) * exit_intent.qty
-                                        if exit_intent.side.value == "LONG"
-                                        else (leg.avg_price - exit_px) * exit_intent.qty
-                                    ) - est_fee
-                                    exit_rec = TradeRecord(
-                                        timestamp_ms=now_ms,
-                                        symbol=sym,
-                                        side=exit_intent.side,
-                                        action=exit_intent.action,
-                                        layer=exit_intent.target_layer,
-                                        price=exit_px,
-                                        qty=exit_intent.qty,
-                                        fee=est_fee,
-                                        realized_pnl=est_pnl,
-                                        reason=exit_intent.reason,
-                                    )
-                                    live_trades.append(exit_rec)
-                                    append_live_trade(exit_rec, history_path)
-                                    await notifier.notify_trade(
-                                        exit_rec,
-                                        total_equity,
-                                        sweep_target=(
-                                            config.risk.profit_sweep.sweep_target
-                                            if config.risk.profit_sweep.enabled
-                                            else None
-                                        ),
-                                    )
                                     continue
                                 await sync_preplaced_tp(
                                     broker,
@@ -734,21 +937,31 @@ async def run_live_command(args: argparse.Namespace) -> int:
                                     now_ms,
                                 )
 
+                            # Prevent duplicate entry stacking while a limit entry order is already resting/pending
+                            if leg_key in resting_entry_keys or leg_key in pending_entry_orders:
+                                continue
+
+                            # Evaluate entry/DCA once per newly closed 5m candle (matches backtest engine)
+                            if last_eval_bar_ts.get(leg_key) == closed_bar_ts:
+                                continue
+
                             intent = strategy.evaluate_entry_and_dca(
                                 sym,
                                 leg,
                                 regime_1h,
-                                c5,
+                                closed_c5,
                                 snap_5m,
                                 prev_snap,
-                                total_equity * config.symbols[sym].allocation,
+                                sizing_equity * config.symbols[sym].allocation,
                                 macro_bull_4h=macro_bull_4h,
                                 structure=structure,
                             )
+                            last_eval_bar_ts[leg_key] = closed_bar_ts
                             if intent is None:
                                 continue
+
                             ok, risk_reason = risk_manager.check_entry_limits(
-                                sym, intent, pos_map, mark_prices, total_equity
+                                sym, intent, pos_map, mark_prices, sizing_equity
                             )
                             if not ok:
                                 logger.info(
@@ -786,7 +999,10 @@ async def run_live_command(args: argparse.Namespace) -> int:
                                     continue
                                 intent = gated
                             entry_px = intent.limit_price or mark_prices[sym]
-                            est_margin = (intent.qty * entry_px) / max(config.exchange.leverage, 1)
+                            est_margin = (
+                                (intent.qty * entry_px + resting_entry_notional)
+                                / max(config.exchange.leverage, 1)
+                            )
                             if est_margin > available_balance * 0.95:
                                 logger.warning(
                                     "Skipping %s %s L%d order: est_margin=%.2f > availableBalance=%.2f (avoids Bybit 110007)",
@@ -808,50 +1024,32 @@ async def run_live_command(args: argparse.Namespace) -> int:
                                     exc,
                                 )
                                 continue
-                            available_balance = max(0.0, available_balance - est_margin)
-                            new_qty = leg.qty + intent.qty
-                            if new_qty > 0.0:
-                                leg.avg_price = (
-                                    (leg.avg_price * leg.qty) + (entry_px * intent.qty)
-                                ) / new_qty
-                                leg.qty = new_qty
-                                leg.layers = intent.target_layer
-                                leg.last_entry_price = entry_px
-                                live_leg_meta[(sym, leg.side.value)] = (leg.layers, entry_px)
-                                await sync_preplaced_tp(
-                                    broker,
-                                    strategy,
-                                    config.exchange,
-                                    sym,
-                                    leg,
-                                    active_tp_orders,
-                                    now_ms,
-                                )
-                            entry_fee_rate = (
-                                config.exchange.maker_fee_rate
-                                if intent.is_maker
-                                else config.exchange.taker_fee_rate
+                            # Do NOT falsely increment leg.qty/avg_price/layers before Bybit confirms fill!
+                            # Track as pending until exchange position size grows on next poll.
+                            pending_entry_orders[leg_key] = {
+                                "target_layer": intent.target_layer,
+                                "price": entry_px,
+                                "placed_ms": now_ms,
+                                "prev_qty": leg.qty,
+                            }
+                            resting_entry_keys.add(leg_key)
+                            resting_entry_notional += intent.qty * entry_px
+                            available_balance = max(
+                                0.0,
+                                available_balance - (intent.qty * entry_px) / max(config.exchange.leverage, 1),
                             )
-                            entry_rec = TradeRecord(
-                                timestamp_ms=now_ms,
-                                symbol=sym,
-                                side=intent.side,
-                                action=intent.action,
-                                layer=intent.target_layer,
-                                price=entry_px,
-                                qty=intent.qty,
-                                fee=intent.qty * entry_px * entry_fee_rate,
-                                reason=intent.reason,
-                            )
-                            live_trades.append(entry_rec)
-                            append_live_trade(entry_rec, history_path)
-                            await notifier.notify_trade(entry_rec, total_equity)
 
-                _save_live_state(total_equity, pos_map, mark_prices, now_ms)
+                _save_live_state(
+                    total_equity,
+                    pos_map,
+                    mark_prices,
+                    now_ms,
+                    open_orders_cur=normalized_open_orders,
+                )
 
                 if args.duration is not None and (asyncio.get_running_loop().time() - start_time) >= args.duration:
                     break
-                await asyncio.sleep(max(1.0, float(config.exchange.poll_interval_seconds)))
+                await asyncio.sleep(poll_sleep)
         finally:
             fetcher.close()
             news_fetcher.close()

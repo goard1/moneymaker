@@ -184,5 +184,25 @@ def test_reset_trade_history_blocks_old_bybit_reimport(tmp_path: Path) -> None:
     assert sync_bybit_closed_pnl_records(old_rows, trades, hist) == 0
 
 
+def test_run_live_refuses_mainnet_url_without_flag(monkeypatch) -> None:
+    import asyncio
+    from argparse import Namespace
+    from src.execution.runner import run_live_command
+
+    monkeypatch.setenv("BYBIT_API_KEY", "dummy_key_12345")
+    monkeypatch.setenv("BYBIT_API_SECRET", "dummy_secret_12345")
+    monkeypatch.setenv("BYBIT_BASE_URL", "https://api.bybit.com")
+    args = Namespace(
+        config="config/settings_sweep_aggressive.yaml",
+        confirm_live=True,
+        mainnet=False,
+        duration=1.0,
+        state="live_state.json",
+    )
+    rc = asyncio.run(run_live_command(args))
+    assert rc == 2
+
+
+
 
 

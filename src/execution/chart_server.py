@@ -643,14 +643,38 @@ def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
         def log_message(self, format: str, *args: Any) -> None:
             return
 
+        def _is_trusted_origin(self) -> bool:
+            origin = (self.headers.get("Origin") or "").strip().lower()
+            if not origin:
+                return True
+            host = (self.headers.get("Host") or "").strip().lower()
+            if host and (origin == f"http://{host}" or origin == f"https://{host}"):
+                return True
+            return any(
+                origin.startswith(pfx)
+                for pfx in (
+                    "http://127.0.0.1",
+                    "http://localhost",
+                    "http://192.168.",
+                    "http://10.",
+                    "http://172.",
+                    "http://100.",  # Tailscale CGNAT
+                )
+            )
+
         def do_OPTIONS(self) -> None:
+            origin = (self.headers.get("Origin") or "").strip()
             self.send_response(HTTPStatus.NO_CONTENT)
-            self.send_header("Access-Control-Allow-Origin", "*")
+            if origin and self._is_trusted_origin():
+                self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "Content-Type")
             self.end_headers()
 
         def do_POST(self) -> None:
+            if not self._is_trusted_origin():
+                self.send_error(HTTPStatus.FORBIDDEN, "Cross-origin POST blocked")
+                return
             if self.path.startswith("/api/reset_history"):
                 try:
                     length = int(self.headers.get("Content-Length", "0") or "0")
@@ -663,7 +687,6 @@ def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
                 payload = json.dumps(result, ensure_ascii=False).encode("utf-8")
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
-                self.send_header("Access-Control-Allow-Origin", "*")
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("Content-Length", str(len(payload)))
                 self.end_headers()
