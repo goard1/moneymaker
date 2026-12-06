@@ -461,18 +461,18 @@ def _run_launcher() -> int:
     run_ai_setup_wizard(env_path)
 
     print()
-    print("[2] 전략 프리셋 선택:")
-    print("  1. Profit Sweep 공격형      - RSI 38/62 · ATR 0.60 [급락 방어 균형형]")
+    print("[2] 전략 프리셋 선택 (L3+ AI 게이트 실제 차단 ON):")
+    print("  1. Profit Sweep 공격형      - RSI 38/62 · ATR 0.60 [실시장 검증 1위, 권장]")
     print("  2. Sweet Spot 안정형        - 5분봉 저배율")
-    print("  3. Profit Sweep 적극 진입형 - RSI 46/54 · ATR 0.00 [고회전 수익 극대화, 권장]")
-    preset = input("번호 입력 [Enter=3]: ").strip() or "3"
+    print("  3. Profit Sweep 적극 진입형 - RSI 46/54 · ATR 0.00 [횡보장 전용 고회전]")
+    preset = input("번호 입력 [Enter=1]: ").strip() or "1"
 
     cfg_map = {
         "1": "config/settings_sweep_aggressive.yaml",
         "2": "config/settings_5m_active.yaml",
         "3": "config/settings_sweep_active.yaml",
     }
-    config_path = cfg_map.get(preset, "config/settings_sweep_active.yaml")
+    config_path = cfg_map.get(preset, "config/settings_sweep_aggressive.yaml")
 
     print()
     print("========================================================")
