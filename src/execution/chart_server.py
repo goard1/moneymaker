@@ -99,6 +99,19 @@ def load_latest_bot_state(root: Path) -> dict[str, Any]:
             except Exception:
                 ai_desk = None
 
+    reset_at_ms = 0
+    reset_marker = root / "logs" / "history_reset.json"
+    if reset_marker.exists():
+        try:
+            reset_at_ms = int(json.loads(reset_marker.read_text(encoding="utf-8")).get("reset_at_ms") or 0)
+        except Exception:
+            reset_at_ms = 0
+
+    filtered_trades = [
+        t for t in (raw.get("trades") or [])
+        if not (reset_at_ms > 0 and isinstance(t, dict) and int(t.get("timestamp_ms") or 0) < reset_at_ms)
+    ]
+
     return {
         "connected": True,
         "source_file": latest_path.name,
@@ -113,7 +126,7 @@ def load_latest_bot_state(root: Path) -> dict[str, Any]:
         "mark_prices": mark_prices,
         "positions": positions_out,
         "open_orders": list(raw.get("open_orders") or []),
-        "trades": list(raw.get("trades") or [])[-40:],
+        "trades": filtered_trades[-40:],
         "ai_desk": ai_desk,
     }
 
@@ -388,8 +401,18 @@ def load_daily_pnl(root: Path) -> dict[str, Any]:
     all_trades: list[dict[str, Any]] = []
     seen_keys: set[tuple[Any, ...]] = set()
 
+    reset_at_ms = 0
+    reset_marker = root / "logs" / "history_reset.json"
+    if reset_marker.exists():
+        try:
+            reset_at_ms = int(json.loads(reset_marker.read_text(encoding="utf-8")).get("reset_at_ms") or 0)
+        except Exception:
+            reset_at_ms = 0
+
     def _add_trade(rec: dict[str, Any]) -> None:
         ts_ms = int(rec.get("timestamp_ms") or 0)
+        if reset_at_ms > 0 and ts_ms < reset_at_ms:
+            return
         key = (
             ts_ms,
             str(rec.get("symbol", "")),

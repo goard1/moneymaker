@@ -495,6 +495,17 @@ async def run_live_command(args: argparse.Namespace) -> int:
         try:
             while True:
                 now_ms = utc_now_ms()
+                # Respect UI Reset Trade History marker immediately in RAM
+                reset_marker = history_path.parent / "logs" / "history_reset.json"
+                if reset_marker.exists():
+                    try:
+                        reset_ts = int(
+                            json.loads(reset_marker.read_text(encoding="utf-8")).get("reset_at_ms") or 0
+                        )
+                        if reset_ts > 0 and any(int(t.timestamp_ms) < reset_ts for t in live_trades):
+                            live_trades[:] = [t for t in live_trades if int(t.timestamp_ms) >= reset_ts]
+                    except Exception:
+                        pass
                 raw_positions = await broker.get_positions()
                 pos_map: dict[str, SymbolPositions] = {
                     sym: SymbolPositions.empty(sym) for sym in config.symbols
