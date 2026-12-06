@@ -14,3 +14,9 @@ build/
 dist/
 *.spec
 Moneymaker.exe
+android_app/.gradle/
+android_app/local.properties
+android_app/app/build/
+android_app/app/src/main/python/src/
+android_app/app/src/main/python/bundled_assets/
+

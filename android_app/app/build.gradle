@@ -1,0 +1,88 @@
+plugins {
+    id 'com.android.application'
+    id 'com.chaquo.python'
+}
+
+android {
+    namespace 'com.moneymaker.bot'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.moneymaker.bot"
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName "2.7.0"
+
+        ndk {
+            abiFilters "arm64-v8a"
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+        debug {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+chaquopy {
+    defaultConfig {
+        version "3.12"
+        buildPython "/usr/bin/python3"
+        pip {
+            install "numpy"
+            install "httpx"
+            install "websockets"
+            install "pydantic"
+            install "pyyaml"
+            install "python-dotenv"
+            install "certifi"
+        }
+    }
+}
+
+tasks.register('syncMoneymakerSources') {
+    doLast {
+        def repoRoot = rootProject.projectDir.parentFile
+        def pyDst = file("src/main/python")
+        def srcDst = new File(pyDst, "src")
+        def assetsDst = new File(pyDst, "bundled_assets")
+
+        delete srcDst
+        delete assetsDst
+
+        copy {
+            from new File(repoRoot, "src")
+            into srcDst
+            exclude "**/__pycache__/**", "**/*.pyc"
+        }
+        copy {
+            from new File(repoRoot, "config")
+            into new File(assetsDst, "config")
+        }
+        copy {
+            from new File(repoRoot, "web")
+            into new File(assetsDst, "web")
+        }
+        copy {
+            from new File(repoRoot, ".env.example")
+            into assetsDst
+        }
+    }
+}
+
+preBuild.dependsOn(syncMoneymakerSources)
+
+dependencies {
+    implementation platform('org.jetbrains.kotlin:kotlin-bom:1.8.22')
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+}
