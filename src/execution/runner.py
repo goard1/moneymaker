@@ -18,6 +18,7 @@ from src.ai.providers import MockAIReviewer, create_ai_reviewer
 from src.backtest.engine import HedgeBacktestEngine
 from src.backtest.live_report import append_live_trade, load_live_trades
 from src.backtest.report import format_backtest_report, save_backtest_report
+from src.core.fills import apply_gate_result, limit_or
 from src.core.indicators import classify_regime_1h, compute_snapshot, is_macro_bull_4h
 from src.core.risk import RiskManager
 from src.core.strategy import AdaptiveHedgeMartingaleStrategy
@@ -1189,8 +1190,14 @@ async def run_live_command(args: argparse.Namespace) -> int:
                                         ai_dec.reason if ai_dec else "rejected",
                                     )
                                     continue
-                                intent = gated
-                            entry_px = intent.limit_price or mark_prices[sym]
+                                # Re-round when the gate resized the order, exactly as the
+                                # backtest and paper paths do; an unrounded qty is rejected
+                                # by Bybit (10001 qty step).
+                                final_intent = apply_gate_result(strategy, sym, intent, gated)
+                                if final_intent is None:
+                                    continue
+                                intent = final_intent
+                            entry_px = limit_or(intent.limit_price, mark_prices[sym])
                             est_margin = (
                                 (intent.qty * entry_px + resting_entry_notional)
                                 / max(config.exchange.leverage, 1)

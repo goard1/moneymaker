@@ -416,6 +416,8 @@ class TestPaperBroker:
             cfg.strategy.layer_atr_gaps = [0.2, 0.2, 0.5, 1.0, 2.0]
             cfg.ai_gate.require_ai_on_countertrend = True
             cfg.ai_gate.shadow_mode = True
+            # This test is about the AI gate, so entries fill at once (no resting orders).
+            cfg.backtest.fill_model = "optimistic"
 
             shadow_path = tmp_path / "shadow.jsonl"
             shadow_logger = ShadowLogger(log_path=shadow_path, eval_horizon_ms=60_000)
@@ -1011,14 +1013,22 @@ class TestAdditionalEdgeCases:
         assert broker.cash == pytest.approx(1000.0)
         broker.cash = 1120.0
         broker._check_profit_sweep_when_flat()
+        # The paper broker now shares the engine's SweepWallet, so it compounds the
+        # same way: part of the $120 profit is reinvested into the wallet.
+        ps = cfg.risk.profit_sweep
+        assert ps.compound_enabled is True
+        reinvested = broker.wallet_unit - 1000.0
+        assert reinvested > 0.0
         assert broker.sweep_count == 1
-        assert broker.vault_swept_total == pytest.approx(120.0)
-        assert broker.cash == pytest.approx(1000.0)
+        assert broker.vault_swept_total + reinvested == pytest.approx(120.0)
+        assert broker.cash == pytest.approx(broker.wallet_unit)
         broker.save_state(state_file)
 
         restored = PaperBroker(cfg, state_path=state_file)
         assert restored.sweep_count == 1
-        assert restored.vault_swept_total == pytest.approx(120.0)
+        assert restored.vault_swept_total == pytest.approx(broker.vault_swept_total)
+        assert restored.wallet_unit == pytest.approx(broker.wallet_unit)
+        assert restored.wallet.current_sweep_target == pytest.approx(broker.wallet.current_sweep_target)
 
 
     def test_profit_sweep_compound_reinvests_and_scales_target(self) -> None:

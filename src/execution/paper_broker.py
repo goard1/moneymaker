@@ -12,13 +12,24 @@ from typing import Any
 import websockets
 
 from src.ai.gate import AIReviewGate
+from src.core.fills import PendingEntryBook, apply_gate_result, limit_or, maker_tp_fills
 from src.core.indicators import classify_regime_1h, compute_snapshot, is_macro_bull_4h
+from src.core.ledger import (
+    SweepWallet,
+    apply_close,
+    apply_funding,
+    apply_open,
+    fee_rate,
+    isolated_liquidation_fill,
+    position_state_summary,
+)
 from src.core.risk import RiskManager
 from src.core.strategy import AdaptiveHedgeMartingaleStrategy
 from src.core.structure import analyze_market_structure
 from src.data.bybit_fetcher import BybitDataFetcher
 from src.data.news_fetcher import NewsFetcher
 from src.data.synthetic import resample_candles
+from src.execution.live_context import summarize_timeframe
 from src.models import (
     AppConfig,
     Candle,
@@ -38,19 +49,6 @@ logger = logging.getLogger(__name__)
 
 BYBIT_PUBLIC_LINEAR_WS = "wss://stream.bybit.com/v5/public/linear"
 EIGHT_HOURS_MS = 8 * 3_600_000
-
-
-def _reset_leg(leg: PositionLeg) -> None:
-    leg.layers = 0
-    leg.qty = 0.0
-    leg.avg_price = 0.0
-    leg.last_entry_price = 0.0
-    leg.last_entry_qty = 0.0
-    leg.first_entry_time_ms = None
-    leg.accumulated_funding = 0.0
-    leg.accumulated_fees = 0.0
-    leg.trailing_active = False
-    leg.trailing_extreme_price = None
 
 
 class PaperBroker:
@@ -73,15 +71,16 @@ class PaperBroker:
 
         ps_cfg = config.risk.profit_sweep
         self.profit_sweep_enabled: bool = bool(ps_cfg.enabled)
-        self.wallet_unit: float = (
-            float(ps_cfg.wallet_unit) if self.profit_sweep_enabled else float(config.risk.initial_capital)
-        )
-        self.cash: float = self.wallet_unit
+        # Same sweep/refill/compounding bookkeeping as the backtest engine.
+        self.wallet = SweepWallet.from_config(ps_cfg, float(config.risk.initial_capital))
+        self.cash: float = self.wallet.starting_cash
         self.peak_equity: float = self.cash
-        self.vault_swept_total: float = 0.0
-        self.sweep_count: int = 0
-        self.blowup_count: int = 0
-        self.total_capital_injected: float = self.wallet_unit if self.profit_sweep_enabled else 0.0
+        self._cb_anchor_equity: float = self.cash
+        # Same fill model as the backtest engine: with "conservative" a maker entry
+        # rests until price trades through it, and a maker TP needs a trade-through.
+        self.conservative_fills: bool = config.backtest.fill_model == "conservative"
+        self.pending_entries = PendingEntryBook(config.backtest.entry_fill_timeout_minutes)
+        self.tp_touch_no_fill: int = 0
         self.positions: dict[str, SymbolPositions] = {
             sym: SymbolPositions.empty(sym) for sym in config.symbols
         }
@@ -116,6 +115,26 @@ class PaperBroker:
         """Signal any running WebSocket loop to stop cleanly."""
         self._stop_event.set()
 
+    @property
+    def wallet_unit(self) -> float:
+        return self.wallet.wallet_unit
+
+    @property
+    def vault_swept_total(self) -> float:
+        return self.wallet.vault_swept_total
+
+    @property
+    def sweep_count(self) -> int:
+        return self.wallet.sweep_count
+
+    @property
+    def blowup_count(self) -> int:
+        return self.wallet.blowup_count
+
+    @property
+    def total_capital_injected(self) -> float:
+        return self.wallet.total_capital_injected
+
     def unrealized_pnl_total(self) -> float:
         total = 0.0
         for sym, pos in self.positions.items():
@@ -139,32 +158,25 @@ class PaperBroker:
         if not self.profit_sweep_enabled or self._any_leg_open():
             return
         ps_cfg = self.config.risk.profit_sweep
-        if self.cash >= ps_cfg.sweep_target:
-            swept = self.cash - self.wallet_unit
-            self.vault_swept_total += swept
-            self.cash = self.wallet_unit
-            self.sweep_count += 1
-            self._cb_anchor_equity = self.wallet_unit
+        before = self.cash
+        self.cash, event = self.wallet.on_flat(self.cash, ps_cfg)
+        if event == "sweep":
+            self._cb_anchor_equity = self.wallet.wallet_unit
             logger.info(
-                "[PROFIT SWEEP #%d] Swept $%.2f to Safe Vault (Vault Total: $%.2f, Wallet reset to $%.2f)",
-                self.sweep_count,
-                swept,
-                self.vault_swept_total,
-                self.wallet_unit,
+                "[PROFIT SWEEP #%d] Wallet $%.2f -> $%.2f (Vault Total: $%.2f)",
+                self.wallet.sweep_count,
+                before,
+                self.cash,
+                self.wallet.vault_swept_total,
             )
-        elif self.cash <= self.wallet_unit * ps_cfg.blowup_floor_pct:
-            self.blowup_count += 1
-            if ps_cfg.auto_refill_on_blowup:
-                refill = max(0.0, self.wallet_unit - max(self.cash, 0.0))
-                self.total_capital_injected += refill
-                self.cash = self.wallet_unit
-                self._cb_anchor_equity = self.wallet_unit
-                logger.warning(
-                    "[BLOWUP REFILL #%d] Sub-account refilled by $%.2f (Total Injected: $%.2f)",
-                    self.blowup_count,
-                    refill,
-                    self.total_capital_injected,
-                )
+        elif event == "blowup" and ps_cfg.auto_refill_on_blowup:
+            self._cb_anchor_equity = self.wallet.wallet_unit
+            logger.warning(
+                "[BLOWUP REFILL #%d] Sub-account refilled to $%.2f (Total Injected: $%.2f)",
+                self.wallet.blowup_count,
+                self.cash,
+                self.wallet.total_capital_injected,
+            )
 
     def update_funding_rate(self, symbol: str, rate: float) -> None:
         self.funding_rates[symbol] = float(rate)
@@ -215,12 +227,8 @@ class PaperBroker:
 
         net_pnl = 0.0
         for leg in (pos.long_leg, pos.short_leg):
-            if not leg.is_open:
-                continue
-            notional = leg.notional(px)
-            pnl = -notional * rate if leg.side == Side.LONG else notional * rate
+            pnl = apply_funding(leg, px, rate)
             self.cash += pnl
-            leg.accumulated_funding += pnl
             self.total_funding_paid -= pnl
             net_pnl += pnl
 
@@ -245,31 +253,11 @@ class PaperBroker:
         exec_price: float,
         ts: int,
     ) -> TradeRecord | None:
-        fee_rate = (
-            self.config.exchange.maker_fee_rate
-            if intent.is_maker
-            else self.config.exchange.taker_fee_rate
-        )
-        notional = intent.qty * exec_price
-        fee = notional * fee_rate
+        fee = intent.qty * exec_price * fee_rate(self.config.exchange, intent.is_maker)
         self.cash -= fee
         self.total_fees_paid += fee
-
-        prev_qty = leg.qty
-        new_qty = prev_qty + intent.qty
-        if new_qty <= 0.0:
+        if not apply_open(leg, intent.qty, exec_price, fee, ts):
             return None
-
-        leg.avg_price = (leg.avg_price * prev_qty + exec_price * intent.qty) / new_qty
-        leg.qty = new_qty
-        leg.layers += 1
-        leg.last_entry_price = exec_price
-        leg.last_entry_qty = intent.qty
-        leg.accumulated_fees += fee
-        if leg.first_entry_time_ms is None:
-            leg.first_entry_time_ms = ts
-        leg.trailing_active = False
-        leg.trailing_extreme_price = None
 
         record = TradeRecord(
             timestamp_ms=ts,
@@ -298,51 +286,26 @@ class PaperBroker:
         ts: int,
         reason: str,
     ) -> tuple[float, TradeRecord | None]:
-        if not leg.is_open or close_qty <= 0.0:
+        fill = apply_close(leg, close_qty, exec_price, fee_rate(self.config.exchange, is_maker))
+        if fill is None:
             return 0.0, None
-
-        actual_qty = min(close_qty, leg.qty)
-        layer_before = leg.layers
-        if leg.side == Side.LONG:
-            realized_pnl = (exec_price - leg.avg_price) * actual_qty
-        else:
-            realized_pnl = (leg.avg_price - exec_price) * actual_qty
-
-        fee_rate = (
-            self.config.exchange.maker_fee_rate
-            if is_maker
-            else self.config.exchange.taker_fee_rate
-        )
-        fee = actual_qty * exec_price * fee_rate
-        self.cash += realized_pnl - fee
-        self.total_fees_paid += fee
-
-        frac = actual_qty / leg.qty if leg.qty > 0.0 else 1.0
-        closed_funding = leg.accumulated_funding * frac
-
+        self.cash += fill.realized_pnl - fill.fee
+        self.total_fees_paid += fill.fee
         record = TradeRecord(
             timestamp_ms=ts,
             symbol=symbol,
             side=leg.side,
             action=action,
-            layer=layer_before,
+            layer=fill.layer_before,
             price=exec_price,
-            qty=actual_qty,
-            fee=fee,
-            realized_pnl=realized_pnl,
-            funding_pnl=closed_funding,
+            qty=fill.qty,
+            fee=fill.fee,
+            realized_pnl=fill.realized_pnl,
+            funding_pnl=fill.closed_funding,
             reason=reason,
         )
         self.trades.append(record)
-
-        if actual_qty >= leg.qty - 1e-12:
-            _reset_leg(leg)
-        else:
-            leg.qty -= actual_qty
-            leg.accumulated_funding *= max(0.0, 1.0 - frac)
-            leg.accumulated_fees *= max(0.0, 1.0 - frac)
-
-        return realized_pnl, record
+        return fill.realized_pnl, record
 
     def _compute_oi_change_pct(self, symbol: str, now_ms: int, lookback_ms: int) -> float | None:
         hist = self._open_interest_history.get(symbol, [])
@@ -402,24 +365,9 @@ class PaperBroker:
             ("1h", self.candles_1h[symbol]),
             ("4h", self.candles_4h[symbol]),
         ):
-            snap = compute_snapshot(candles, params)
-            if snap is not None and candles:
-                last_c = candles[-1]
-                vol_ratio = (
-                    last_c.volume / snap.volume_sma
-                    if snap.volume_sma is not None and snap.volume_sma > 0.0
-                    else 1.0
-                )
-                timeframe_summary[tf_name] = {
-                    "close": last_c.close,
-                    "ema_fast": snap.ema_fast,
-                    "ema_slow": snap.ema_slow,
-                    "ema_macro": snap.ema_macro,
-                    "atr": snap.atr,
-                    "rsi": snap.rsi,
-                    "adx": snap.adx,
-                    "volume_ratio": round(vol_ratio, 3),
-                }
+            entry = summarize_timeframe(candles, params)
+            if entry is not None:
+                timeframe_summary[tf_name] = entry
 
         structure = self._get_structure(symbol)
         if structure is not None:
@@ -429,33 +377,9 @@ class PaperBroker:
         if px <= 0.0 and self.candles_5m[symbol]:
             px = self.candles_5m[symbol][-1].close
 
-        pos = self.positions[symbol]
-        equity = max(self.total_equity(), 1e-9)
-        long_notional = pos.long_leg.notional(px) if px > 0 else 0.0
-        short_notional = pos.short_leg.notional(px) if px > 0 else 0.0
-        sym_margin = (long_notional + short_notional) / max(self.config.exchange.leverage, 1)
-
-        def _u_pct(leg: PositionLeg) -> float:
-            if not leg.is_open or leg.avg_price <= 0.0 or px <= 0.0:
-                return 0.0
-            return round((leg.unrealized_pnl(px) / (leg.avg_price * leg.qty)) * 100.0, 4)
-
-        hedge_ratio = 0.0
-        if max(long_notional, short_notional) > 0.0:
-            hedge_ratio = round(min(long_notional, short_notional) / max(long_notional, short_notional), 4)
-
-        position_state = {
-            "long_layers": pos.long_leg.layers,
-            "long_qty": pos.long_leg.qty,
-            "long_avg_price": pos.long_leg.avg_price,
-            "long_unrealized_pnl_pct": _u_pct(pos.long_leg),
-            "short_layers": pos.short_leg.layers,
-            "short_qty": pos.short_leg.qty,
-            "short_avg_price": pos.short_leg.avg_price,
-            "short_unrealized_pnl_pct": _u_pct(pos.short_leg),
-            "hedge_ratio": hedge_ratio,
-            "account_margin_usage_pct": round((sym_margin / equity) * 100.0, 4),
-        }
+        position_state = position_state_summary(
+            self.positions[symbol], px, self.total_equity(), self.config.exchange.leverage
+        )
 
         c5 = self.candles_5m[symbol]
         snap5 = compute_snapshot(c5, params)
@@ -512,11 +436,12 @@ class PaperBroker:
         u_pnl = self.unrealized_pnl_total()
         equity = self.cash + u_pnl
         self.peak_equity = max(self.peak_equity, equity)
-        cb_anchor = getattr(self, "_cb_anchor_equity", self.peak_equity)
+        cb_anchor = self._cb_anchor_equity
 
         if self.risk_manager.check_circuit_breaker(equity, cb_anchor, u_pnl, ts):
             if not was_in_cooldown:
                 self.circuit_breakers += 1
+            self.pending_entries.clear()
             for sym, pos in self.positions.items():
                 px = self.mark_prices.get(sym, 0.0)
                 if px <= 0.0:
@@ -615,55 +540,34 @@ class PaperBroker:
                         if rec is not None:
                             executed.append(rec)
                 if self.profit_sweep_enabled:
-                    self.blowup_count += 1
-                    if self.config.risk.profit_sweep.auto_refill_on_blowup:
-                        self.cash = max(self.cash, 0.0)
-                        refill = max(0.0, self.wallet_unit - self.cash)
-                        self.total_capital_injected += refill
-                        self.cash = self.wallet_unit
-                        self._cb_anchor_equity = self.wallet_unit
+                    ps_cfg = self.config.risk.profit_sweep
+                    self.cash = self.wallet.on_liquidation(self.cash, ps_cfg)
+                    if ps_cfg.auto_refill_on_blowup:
+                        self._cb_anchor_equity = self.wallet.wallet_unit
                         logger.warning(
-                            "[BLOWUP REFILL #%d] Liquidated; refilled $%.2f (Total Injected: $%.2f)",
-                            self.blowup_count,
-                            refill,
-                            self.total_capital_injected,
+                            "[BLOWUP REFILL #%d] Liquidated; wallet refilled (Total Injected: $%.2f)",
+                            self.wallet.blowup_count,
+                            self.wallet.total_capital_injected,
                         )
         else:
             for leg in (pos.long_leg, pos.short_leg):
-                if not leg.is_open or leg.avg_price <= 0.0:
+                hit = isolated_liquidation_fill(leg, candle_1m, lev, mmr)
+                if hit is None:
                     continue
-                if leg.side == Side.LONG:
-                    liq_price = leg.avg_price * (1.0 - 1.0 / lev) / max(1.0 - mmr, 1e-6)
-                    if candle_1m.low <= liq_price:
-                        self.liquidations += 1
-                        _, rec = self._execute_close(
-                            symbol,
-                            leg,
-                            leg.qty,
-                            max(liq_price, 1e-6),
-                            OrderAction.CIRCUIT_BREAKER,
-                            False,
-                            ts,
-                            f"Paper MMR Liquidation LONG L{leg.layers}",
-                        )
-                        if rec is not None:
-                            executed.append(rec)
-                else:
-                    liq_price = leg.avg_price * (1.0 + 1.0 / lev) / (1.0 + mmr)
-                    if candle_1m.high >= liq_price:
-                        self.liquidations += 1
-                        _, rec = self._execute_close(
-                            symbol,
-                            leg,
-                            leg.qty,
-                            liq_price,
-                            OrderAction.CIRCUIT_BREAKER,
-                            False,
-                            ts,
-                            f"Paper MMR Liquidation SHORT L{leg.layers}",
-                        )
-                        if rec is not None:
-                            executed.append(rec)
+                exec_px, liq_price = hit
+                self.liquidations += 1
+                _, rec = self._execute_close(
+                    symbol,
+                    leg,
+                    leg.qty,
+                    exec_px,
+                    OrderAction.CIRCUIT_BREAKER,
+                    False,
+                    ts,
+                    f"Paper MMR Liquidation {leg.side.value} L{leg.layers}: liq={liq_price:.4f}",
+                )
+                if rec is not None:
+                    executed.append(rec)
 
         executed.extend(self._check_account_risk(ts))
 
@@ -681,12 +585,17 @@ class PaperBroker:
                 )
                 if exit_intent is None:
                     continue
+                if (
+                    self.conservative_fills
+                    and exit_intent.is_maker
+                    and exit_intent.limit_price is not None
+                    and exit_intent.limit_price > 0.0
+                    and not maker_tp_fills(leg.side, exit_intent.limit_price, candle_1m, True)
+                ):
+                    self.tp_touch_no_fill += 1
+                    continue
 
-                exec_px = (
-                    exit_intent.limit_price
-                    if exit_intent.limit_price is not None and exit_intent.limit_price > 0.0
-                    else candle_1m.close
-                )
+                exec_px = limit_or(exit_intent.limit_price, candle_1m.close)
                 realized, close_rec = self._execute_close(
                     symbol,
                     leg,
@@ -706,12 +615,7 @@ class PaperBroker:
                         realized, opp_leg, exec_px, symbol
                     )
                     if unwind_intent is not None:
-                        unwind_px = (
-                            unwind_intent.limit_price
-                            if unwind_intent.limit_price is not None
-                            and unwind_intent.limit_price > 0.0
-                            else exec_px
-                        )
+                        unwind_px = limit_or(unwind_intent.limit_price, exec_px)
                         _, unwind_rec = self._execute_close(
                             symbol,
                             opp_leg,
@@ -725,6 +629,16 @@ class PaperBroker:
                         if unwind_rec is not None:
                             executed.append(unwind_rec)
                             self.partial_unwind_count += 1
+
+        # Resting maker entries placed on an earlier 5m close
+        for leg in (pos.long_leg, pos.short_leg):
+            order = self.pending_entries.check(symbol, leg.side, leg.layers, candle_1m, ts)
+            if order is not None:
+                rec = self._execute_open(
+                    symbol, leg, order.intent, float(order.intent.limit_price or 0.0), ts
+                )
+                if rec is not None:
+                    executed.append(rec)
 
         self._check_profit_sweep_when_flat()
         self.peak_equity = max(self.peak_equity, self.total_equity())
@@ -805,6 +719,8 @@ class PaperBroker:
         macro_bull_4h = is_macro_bull_4h(self.candles_4h[symbol], self.config.strategy)
         structure = self._get_structure(symbol)
         for leg in (pos.long_leg, pos.short_leg):
+            if (symbol, leg.side) in self.pending_entries:
+                continue
             equity_now = self.total_equity()
             allocated_eq = equity_now * self.config.symbols[symbol].allocation
 
@@ -848,19 +764,16 @@ class PaperBroker:
                         decision.reason if decision else "rejected",
                     )
                     continue
-                if gated_intent.qty != intent.qty:
-                    rounded_qty = self.strategy.round_qty(symbol, gated_intent.qty)
-                    if rounded_qty <= 0.0:
-                        continue
-                    intent = gated_intent.model_copy(update={"qty": rounded_qty})
-                else:
-                    intent = gated_intent
+                final = apply_gate_result(self.strategy, symbol, intent, gated_intent)
+                if final is None:
+                    continue
+                intent = final
 
-            fill_px = (
-                intent.limit_price
-                if intent.limit_price is not None and intent.limit_price > 0.0
-                else last_5m.close
-            )
+            fill_px = limit_or(intent.limit_price, last_5m.close)
+            self.pending_entries.placed += 1
+            if self.conservative_fills and intent.is_maker:
+                self.pending_entries.place(symbol, leg.side, intent, fill_px, ts, leg.layers)
+                continue
             rec = self._execute_open(symbol, leg, intent, fill_px, ts)
             if rec is not None:
                 executed.append(rec)
@@ -1015,6 +928,9 @@ class PaperBroker:
             "sweep_count": self.sweep_count,
             "blowup_count": self.blowup_count,
             "total_capital_injected": self.total_capital_injected,
+            "wallet_unit": self.wallet.wallet_unit,
+            "current_sweep_target": self.wallet.to_dict()["current_sweep_target"],
+            "cb_anchor_equity": self._cb_anchor_equity,
             "mark_prices": self.mark_prices,
             "liquidations": self.liquidations,
             "circuit_breakers": self.circuit_breakers,
@@ -1034,10 +950,8 @@ class PaperBroker:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
         self.cash = float(raw.get("cash", self.cash))
         self.peak_equity = float(raw.get("peak_equity", self.cash))
-        self.vault_swept_total = float(raw.get("vault_swept_total", self.vault_swept_total))
-        self.sweep_count = int(raw.get("sweep_count", self.sweep_count))
-        self.blowup_count = int(raw.get("blowup_count", self.blowup_count))
-        self.total_capital_injected = float(raw.get("total_capital_injected", self.total_capital_injected))
+        self.wallet.restore(raw)
+        self._cb_anchor_equity = float(raw.get("cb_anchor_equity", self.cash))
         self.mark_prices = {k: float(v) for k, v in raw.get("mark_prices", {}).items()}
         self.liquidations = int(raw.get("liquidations", 0))
         self.circuit_breakers = int(raw.get("circuit_breakers", 0))

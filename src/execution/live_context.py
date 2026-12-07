@@ -11,12 +11,12 @@ from __future__ import annotations
 from typing import Any
 
 from src.core.indicators import compute_snapshot
+from src.core.ledger import position_state_summary
 from src.models import (
     Candle,
     MarketContext,
     MarketRegime,
     OrderIntent,
-    PositionLeg,
     StrategyParams,
     StructureSnapshot,
     SymbolPositions,
@@ -79,32 +79,7 @@ def build_live_market_context(
         summary["structure"] = structure.as_dict()
 
     px = mark_price
-    equity = max(total_equity, 1e-9)
-    long_notional = positions.long_leg.notional(px) if px > 0 else 0.0
-    short_notional = positions.short_leg.notional(px) if px > 0 else 0.0
-    sym_margin = (long_notional + short_notional) / max(leverage, 1)
-
-    def _u_pct(leg: PositionLeg) -> float:
-        if not leg.is_open or leg.avg_price <= 0.0 or px <= 0.0:
-            return 0.0
-        return round((leg.unrealized_pnl(px) / (leg.avg_price * leg.qty)) * 100.0, 4)
-
-    hedge_ratio = 0.0
-    if max(long_notional, short_notional) > 0.0:
-        hedge_ratio = round(min(long_notional, short_notional) / max(long_notional, short_notional), 4)
-
-    position_state = {
-        "long_layers": positions.long_leg.layers,
-        "long_qty": positions.long_leg.qty,
-        "long_avg_price": positions.long_leg.avg_price,
-        "long_unrealized_pnl_pct": _u_pct(positions.long_leg),
-        "short_layers": positions.short_leg.layers,
-        "short_qty": positions.short_leg.qty,
-        "short_avg_price": positions.short_leg.avg_price,
-        "short_unrealized_pnl_pct": _u_pct(positions.short_leg),
-        "hedge_ratio": hedge_ratio,
-        "account_margin_usage_pct": round((sym_margin / equity) * 100.0, 4),
-    }
+    position_state = position_state_summary(positions, px, total_equity, leverage)
 
     c5 = candles_by_tf.get("5m") or []
     vol_spike = False

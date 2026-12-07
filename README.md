@@ -92,7 +92,9 @@ python -m src.launcher
 ### Project layout
 
 ```
-src/core/        indicators, market structure, strategy, risk
+src/core/        indicators, market structure, strategy, risk,
+                 ledger (position/funding/sweep accounting) and fills,
+                 shared by the backtest engine and the paper broker
 src/ai/          AI review gate and providers (Gemini, OpenAI, Claude, local)
 src/execution/   Bybit and paper brokers, runner, chart server, Telegram
 src/backtest/    backtest engine, optimizer, reports
@@ -197,7 +199,9 @@ python -m src.launcher
 ### 폴더 구조
 
 ```
-src/core/        지표, 시장 구조, 전략, 리스크
+src/core/        지표, 시장 구조, 전략, 리스크,
+                 장부(포지션·펀딩·스윕 계산)와 체결 규칙 —
+                 백테스트 엔진과 페이퍼 브로커가 같은 코드를 공유
 src/ai/          AI 검토 게이트와 제공자(Gemini, OpenAI, Claude, 로컬)
 src/execution/   Bybit·페이퍼 브로커, 실행기, 차트 서버, 텔레그램
 src/backtest/    백테스트 엔진, 최적화, 리포트
