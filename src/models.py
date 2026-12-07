@@ -198,6 +198,10 @@ class BacktestResult(BaseModel):
     vault_swept_total: float = 0.0
     blowup_count: int = 0
     total_capital_injected: float = 0.0
+    fill_model: str = "optimistic"
+    entry_orders_placed: int = 0
+    entry_orders_expired: int = 0
+    tp_touch_no_fill: int = 0
 
 
 class SymbolConfig(BaseModel):
@@ -319,6 +323,22 @@ class AIGateConfig(BaseModel):
     krw_per_usd: float = 1400.0
 
 
+class BacktestParams(BaseModel):
+    """Fill realism for the backtest engine.
+
+    ``conservative`` (default) mirrors the live runner: a maker entry rests at the
+    signal bar's close and only fills if a LATER bar trades strictly through it
+    within ``entry_fill_timeout_minutes`` (otherwise it is cancelled, like the live
+    3-minute stale-order guard), and a maker take-profit only fills when price
+    trades strictly through the TP (a bare touch is not a fill).
+    ``optimistic`` reproduces the legacy behaviour (every maker order fills at its
+    price on touch / immediately) for comparison with older reports.
+    """
+
+    fill_model: Literal["conservative", "optimistic"] = "conservative"
+    entry_fill_timeout_minutes: int = 3
+
+
 class AppConfig(BaseModel):
     exchange: ExchangeConfig = Field(default_factory=ExchangeConfig)
     symbols: dict[str, SymbolConfig] = Field(default_factory=dict)
@@ -326,6 +346,7 @@ class AppConfig(BaseModel):
     strategy: StrategyParams = Field(default_factory=StrategyParams)
     risk: RiskParams = Field(default_factory=RiskParams)
     ai_gate: AIGateConfig = Field(default_factory=AIGateConfig)
+    backtest: BacktestParams = Field(default_factory=BacktestParams)
 
     @classmethod
     def from_yaml(cls, path: str | Path = "config/settings.yaml") -> "AppConfig":

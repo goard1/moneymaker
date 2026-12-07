@@ -76,14 +76,35 @@ class _PrecomputedTF:
     adx: np.ndarray
 
 
+def _detect_base_interval_ms(candles: list[Candle]) -> int:
+    """Most common spacing between consecutive input bars (1m data -> 60_000)."""
+    if len(candles) < 2:
+        return ONE_MINUTE_MS
+    diffs: dict[int, int] = {}
+    for a, b in zip(candles, candles[1:]):
+        d = b.timestamp - a.timestamp
+        if d > 0:
+            diffs[d] = diffs.get(d, 0) + 1
+    if not diffs:
+        return ONE_MINUTE_MS
+    return max(diffs.items(), key=lambda kv: (kv[1], -kv[0]))[0]
+
+
 def _precompute_tf(
     candles: list[Candle],
     tf_minutes: int,
     params: StrategyParams,
+    base_ms: int = ONE_MINUTE_MS,
 ) -> _PrecomputedTF:
-    """Precompute strictly causal indicators and snapshots for every bar index."""
+    """Precompute strictly causal indicators and snapshots for every bar index.
+
+    ``base_ms`` is the spacing of the simulation clock (the input bars). A bar of
+    this timeframe is "closed" on the clock tick of its LAST input bar, so 5m input
+    data closes 5m bars on their own tick instead of one bar late.
+    """
     tf_ms = tf_minutes * ONE_MINUTE_MS
-    close_times = [c.timestamp + tf_ms - ONE_MINUTE_MS for c in candles]
+    step = min(max(base_ms, ONE_MINUTE_MS), tf_ms)
+    close_times = [c.timestamp + tf_ms - step for c in candles]
 
     if not candles:
         empty = np.empty(0, dtype=np.float64)
@@ -308,15 +329,27 @@ class HedgeBacktestEngine:
             for c in ordered_1m:
                 all_timestamps_set.add(c.timestamp)
 
+            base_ms = _detect_base_interval_ms(ordered_1m)
+            if base_ms > FIVE_MINUTES_MS:
+                raise ValueError(
+                    f"{symbol}: input bars are {base_ms // ONE_MINUTE_MS}m; the engine needs 1m or 5m data"
+                )
+            if base_ms != ONE_MINUTE_MS:
+                logger.warning(
+                    "%s: input bars are %dm, not 1m. Intrabar TP/liquidation precision is reduced.",
+                    symbol,
+                    base_ms // ONE_MINUTE_MS,
+                )
+
             c5 = resample_candles(ordered_1m, 5, drop_incomplete=False)
             c15 = resample_candles(ordered_1m, 15, drop_incomplete=False)
             c1h = resample_candles(ordered_1m, 60, drop_incomplete=False)
             c4h = resample_candles(ordered_1m, 240, drop_incomplete=False)
 
-            tf_5m[symbol] = _precompute_tf(c5, 5, self.config.strategy)
-            tf_15m[symbol] = _precompute_tf(c15, 15, self.config.strategy)
-            tf_1h[symbol] = _precompute_tf(c1h, 60, self.config.strategy)
-            tf_4h[symbol] = _precompute_tf(c4h, 240, self.config.strategy)
+            tf_5m[symbol] = _precompute_tf(c5, 5, self.config.strategy, base_ms)
+            tf_15m[symbol] = _precompute_tf(c15, 15, self.config.strategy, base_ms)
+            tf_1h[symbol] = _precompute_tf(c1h, 60, self.config.strategy, base_ms)
+            tf_4h[symbol] = _precompute_tf(c4h, 240, self.config.strategy, base_ms)
 
             raw_funding = (funding_by_symbol or {}).get(symbol, [])
             parsed_funding = sorted(
@@ -376,6 +409,14 @@ class HedgeBacktestEngine:
         total_fees_paid = 0.0
         total_funding_paid = 0.0
         partial_unwind_count = 0
+
+        conservative = self.config.backtest.fill_model == "conservative"
+        entry_timeout_ms = max(1, int(self.config.backtest.entry_fill_timeout_minutes)) * ONE_MINUTE_MS
+        # Resting maker entry orders: (sym, side) -> dict(intent, placed_ts, prev_layers)
+        pending_entries: dict[tuple[str, Side], dict[str, Any]] = {}
+        entry_orders_placed = 0
+        entry_orders_expired = 0
+        tp_touch_no_fill = 0
 
         def total_unrealized_pnl() -> float:
             total = 0.0
@@ -807,6 +848,7 @@ class HedgeBacktestEngine:
             if self.risk_manager.check_circuit_breaker(total_equity, cb_anchor_equity, u_pnl, ts):
                 if not was_in_cooldown:
                     circuit_breakers += 1
+                pending_entries.clear()
                 for sym in symbols:
                     pos = positions[sym]
                     px = mark_prices[sym]
@@ -864,6 +906,19 @@ class HedgeBacktestEngine:
                     )
                     if exit_intent is None:
                         continue
+                    if (
+                        conservative
+                        and exit_intent.is_maker
+                        and exit_intent.limit_price is not None
+                        and exit_intent.limit_price > 0.0
+                    ):
+                        # A resting maker TP fills only if price trades THROUGH it;
+                        # a bare touch leaves it unfilled (queue priority).
+                        tp_px = exit_intent.limit_price
+                        through = c1m.high > tp_px if leg.side == Side.LONG else c1m.low < tp_px
+                        if not through:
+                            tp_touch_no_fill += 1
+                            continue
 
                     exec_px = (
                         exit_intent.limit_price
@@ -904,6 +959,32 @@ class HedgeBacktestEngine:
                             )
                             partial_unwind_count += 1
 
+            # 5b. Resting maker entry orders (conservative fill model)
+            if pending_entries:
+                for key in list(pending_entries.keys()):
+                    sym, side = key
+                    order = pending_entries[key]
+                    pos = positions[sym]
+                    leg = pos.long_leg if side == Side.LONG else pos.short_leg
+                    if leg.layers != order["prev_layers"]:
+                        pending_entries.pop(key, None)
+                        entry_orders_expired += 1
+                        continue
+                    if ts <= order["placed_ts"]:
+                        continue
+                    c1m = candles_1m_map[sym].get(ts)
+                    intent_p: OrderIntent = order["intent"]
+                    limit_px = float(intent_p.limit_price or 0.0)
+                    filled = False
+                    if c1m is not None and limit_px > 0.0:
+                        filled = c1m.low < limit_px if side == Side.LONG else c1m.high > limit_px
+                    if filled:
+                        pending_entries.pop(key, None)
+                        execute_open(sym, leg, intent_p, limit_px, ts)
+                    elif ts - order["placed_ts"] >= entry_timeout_ms:
+                        pending_entries.pop(key, None)
+                        entry_orders_expired += 1
+
             check_profit_sweep_when_flat()
 
             # 6. Closed 5m bar boundaries -> Entry & DCA evaluation
@@ -936,6 +1017,8 @@ class HedgeBacktestEngine:
                         tf_4h[sym], idx_4h[sym], self.config.strategy
                     )
                     for leg in (pos.long_leg, pos.short_leg):
+                        if (sym, leg.side) in pending_entries:
+                            continue
                         u_pnl_now = total_unrealized_pnl()
                         equity_now = cash + u_pnl_now
                         allocated_eq = equity_now * self.config.symbols[sym].allocation
@@ -980,7 +1063,15 @@ class HedgeBacktestEngine:
                             if intent.limit_price is not None and intent.limit_price > 0.0
                             else mark_prices[sym]
                         )
-                        execute_open(sym, leg, intent, fill_px, ts)
+                        entry_orders_placed += 1
+                        if conservative and intent.is_maker:
+                            pending_entries[(sym, leg.side)] = {
+                                "intent": intent.model_copy(update={"limit_price": fill_px}),
+                                "placed_ts": ts,
+                                "prev_layers": leg.layers,
+                            }
+                        else:
+                            execute_open(sym, leg, intent, fill_px, ts)
 
             # 7. Equity curve & drawdown update
             check_profit_sweep_when_flat()
@@ -1003,10 +1094,13 @@ class HedgeBacktestEngine:
             else 0.0
         )
 
+        # Partial unwinds realize losses on the opposite leg: they count as closes
+        # (losing ones), otherwise the win rate hides every hedge-unwind loss.
         closing_actions = {
             OrderAction.CLOSE_TP,
             OrderAction.TIME_EXIT,
             OrderAction.CIRCUIT_BREAKER,
+            OrderAction.PARTIAL_UNWIND,
         }
         closing_trade_list = [t for t in trades if t.action in closing_actions]
         winning_closes = sum(1 for t in closing_trade_list if t.realized_pnl > 0.0)
@@ -1037,4 +1131,8 @@ class HedgeBacktestEngine:
             vault_swept_total=vault_swept_total,
             blowup_count=blowup_count,
             total_capital_injected=total_capital_injected,
+            fill_model=self.config.backtest.fill_model,
+            entry_orders_placed=entry_orders_placed,
+            entry_orders_expired=entry_orders_expired,
+            tp_touch_no_fill=tp_touch_no_fill,
         )

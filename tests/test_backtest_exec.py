@@ -229,6 +229,7 @@ class TestHedgeBacktestEngine:
             cb_dd_pct=0.95,  # disable CB so isolated leg MMR liquidation fires first
         )
         cfg.exchange.margin_mode = "isolated"
+        cfg.backtest.fill_model = "optimistic"  # scenario tests liquidation math, not fills
         cfg.strategy.entry_atr_mult = 0.2
         cfg.strategy.rsi_oversold = 48.0
 
@@ -940,6 +941,7 @@ class TestAdditionalEdgeCases:
         cfg = AppConfig.from_yaml("config/settings_sweep_aggressive.yaml")
         cfg.symbols = {"XRPUSDT": cfg.symbols["XRPUSDT"]}
         cfg.symbols["XRPUSDT"].allocation = 1.0
+        cfg.backtest.fill_model = "optimistic"  # scenario tests sweep accounting, not fills
         cfg.strategy.entry_atr_mult = 0.2
         cfg.strategy.rsi_oversold = 48.0
         cfg.strategy.base_notional_pct = 1.5
@@ -1023,6 +1025,7 @@ class TestAdditionalEdgeCases:
         cfg = AppConfig.from_yaml("config/settings_sweep_aggressive.yaml")
         cfg.symbols = {"XRPUSDT": cfg.symbols["XRPUSDT"]}
         cfg.symbols["XRPUSDT"].allocation = 1.0
+        cfg.backtest.fill_model = "optimistic"  # scenario tests sweep accounting, not fills
         cfg.strategy.entry_atr_mult = 0.2
         cfg.strategy.rsi_oversold = 48.0
         cfg.strategy.base_notional_pct = 1.5
