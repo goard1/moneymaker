@@ -106,4 +106,4 @@ ai_gate:
   ai_required_from_layer: 3
   require_ai_on_countertrend: true
   fail_safe_on_error: "REJECT"
-  shadow_mode: false          # L3+ AI 게이트 실제 차단 활성화 (2026 실장세 MDD -18.3% -> -12.3% 개선)
+  shadow_mode: false          # REJECT 기록(섀도 로그)만 끔. AI REJECT는 이 값과 관계없이 항상 진입을 막음

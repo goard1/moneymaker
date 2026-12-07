@@ -28,19 +28,19 @@ It combines two parts:
 - **Hedge partial unwind:** when the opposite side reaches layer 3 or deeper, 60% of realized profit is used to shrink it.
 - **Rule-based risk controls (no AI involved):**
   - per-symbol margin cap and account leverage cap
-  - 72-hour maximum holding time
+  - optional maximum holding time (`max_hold_hours`, 72h in `settings.yaml`; **disabled (`0`) in the recommended `settings_5m_active.yaml`**). When it fires, the leg is closed at market.
   - account circuit breaker at −20% unrealized loss, which closes everything and pauses trading for 6 hours
 
-The AI gate fails safe: on a timeout, API error or unreadable answer, the high-risk entry is skipped.
+The AI gate fails safe: on a timeout, API error, unreadable answer or an exhausted API budget, the high-risk entry is skipped (`fail_safe_on_error`, `budget_exhausted_action`). An AI `REJECT` always blocks the entry; `shadow_mode` only controls whether rejected entries are logged for later what-if analysis.
 
 Full details are in [STRATEGY_SPEC.md](STRATEGY_SPEC.md) (Korean).
 
 ### Features
 
-- Paper trading, **Bybit Demo**, **Bybit Testnet** and **Bybit Mainnet**. Mainnet asks for an extra safety confirmation.
+- Paper trading, **Bybit Demo**, **Bybit Testnet** and **Bybit Mainnet**. Mainnet needs the explicit `--mainnet` flag: the runner refuses to start whenever the settings would end on mainnet without it.
 - Backtest engine with 1-minute fill simulation, fees, funding and liquidation, plus an Optuna parameter optimizer.
 - Local chart dashboard in the browser: trendlines, key levels, daily PnL and trade log viewer.
-- Mobile monitor page and Telegram notifications.
+- Mobile monitor page and Telegram notifications. The chart server is read-only for other devices on your network; to allow actions (reset, AI ask, optimize) from another device, set `MONEYMAKER_CHART_TOKEN` and open the page with `?token=...`. Set `MONEYMAKER_CHART_HOST=127.0.0.1` to keep it local-only.
 - AI cost report and live PnL report.
 - One-click Windows scripts and a single-file `Moneymaker.exe` build.
 - Android: a standalone APK with a 24/7 foreground service, plus a Termux/SSH watchdog script.
@@ -53,6 +53,12 @@ These are one-year backtests (2025-12-01 → 2026-12-01) on real OKX USDT-perpet
 | :--- | :---: | :---: | :---: |
 | Sweet Spot (recommended, `settings_5m_active.yaml`) | +12.88% | 23.37% | 99.61% |
 | Aggressive (`5m-C`) | +16.03% | 23.18% | 99.47% |
+
+> **Read these numbers with care.** They were produced before the fill-model fix: every maker entry and take-profit was assumed to fill on touch, the win rate left out hedge-unwind losses, ETH/SOL ran on 5m data with a one-bar fill delay, the "AI" was the offline mock reviewer, and parameters were chosen on the same year they are scored on (in-sample). The backtester now defaults to `backtest.fill_model: conservative`. Re-check any preset with the walk-forward tool before trusting it:
+>
+> ```bash
+> python -m src.backtest.walk_forward --config config/settings_5m_active.yaml --fetch --days 365 --train-days 90 --test-days 30
+> ```
 
 A drawdown above 20% and a very high win rate are typical of martingale systems: many small wins, occasional deep losses. See [RESEARCH_RESULTS.md](RESEARCH_RESULTS.md) for the full comparison with other strategies, and [docs/Moneymaker_Strategy_Report.pdf](docs/Moneymaker_Strategy_Report.pdf) for the report.
 
@@ -127,19 +133,19 @@ Moneymaker는 **Bybit V5 USDT 무기한 선물**(BTCUSDT, ETHUSDT, SOLUSDT)을 �
 - **헷지 부분 상계:** 반대쪽 포지션이 3단 이상이면, 실현 수익의 60%로 반대쪽 수량을 줄입니다.
 - **룰 기반 리스크 방어(AI 개입 없음):**
   - 종목별 증거금 상한과 계좌 전체 레버리지 상한
-  - 최대 보유 72시간
+  - 선택형 최대 보유 시간(`max_hold_hours`, `settings.yaml`은 72시간, **권장 프리셋 `settings_5m_active.yaml`은 `0`으로 꺼져 있음**). 발동하면 해당 포지션을 시장가로 정리합니다.
   - 계좌 미실현 손실 −20%에서 서킷브레이커 발동. 전 포지션을 정리하고 6시간 동안 매매를 멈춥니다.
 
-AI 응답이 시간 초과되거나, API 오류가 나거나, 응답을 해석할 수 없으면 고위험 진입은 자동으로 건너뜁니다.
+AI 응답이 시간 초과되거나, API 오류가 나거나, 응답을 해석할 수 없거나, API 예산이 바닥나면 고위험 진입은 자동으로 건너뜁니다(`fail_safe_on_error`, `budget_exhausted_action`). AI의 `REJECT`는 항상 진입을 막습니다. `shadow_mode`는 거부된 진입을 나중에 검증하려고 기록할지만 정하는 설정입니다.
 
 자세한 규칙은 [STRATEGY_SPEC.md](STRATEGY_SPEC.md)에 있습니다.
 
 ### 주요 기능
 
-- 로컬 페이퍼 트레이딩, **Bybit 데모**, **Bybit 테스트넷**, **Bybit 메인넷(실거래)** 지원. 메인넷은 추가 안전 확인을 거칩니다.
+- 로컬 페이퍼 트레이딩, **Bybit 데모**, **Bybit 테스트넷**, **Bybit 메인넷(실거래)** 지원. 메인넷은 `--mainnet` 플래그가 반드시 필요합니다. 설정이 어떤 경로로든 메인넷으로 이어지는데 플래그가 없으면 실행을 거부합니다.
 - 1분봉 체결, 수수료, 펀딩비, 청산을 반영하는 백테스트 엔진과 Optuna 파라미터 최적화.
 - 브라우저 차트 대시보드: 추세선, 핵심 가격대, 일별 손익, 거래 로그 뷰어.
-- 모바일 모니터 페이지와 텔레그램 알림.
+- 모바일 모니터 페이지와 텔레그램 알림. 같은 네트워크의 다른 기기에서는 차트 서버를 읽기만 할 수 있습니다. 다른 기기에서 기록 초기화, AI 질문, 최적화를 쓰려면 `MONEYMAKER_CHART_TOKEN`을 설정하고 페이지를 `?token=...`으로 여세요. `MONEYMAKER_CHART_HOST=127.0.0.1`로 두면 이 PC에서만 열립니다.
 - AI 사용 비용 리포트와 실거래 손익 리포트.
 - 윈도우 원클릭 실행 스크립트와 단일 실행파일 `Moneymaker.exe` 빌드.
 - 안드로이드: 24시간 포그라운드 서비스로 도는 단독 실행 APK와 Termux/SSH용 감시 스크립트.
@@ -152,6 +158,12 @@ AI 응답이 시간 초과되거나, API 오류가 나거나, 응답을 해석�
 | :--- | :---: | :---: | :---: |
 | 스윗 스팟(권장, `settings_5m_active.yaml`) | +12.88% | 23.37% | 99.61% |
 | 공격형(`5m-C`) | +16.03% | 23.18% | 99.47% |
+
+> **이 수치는 주의해서 보세요.** 체결 모델을 고치기 전에 나온 결과입니다. 지정가 진입과 익절이 가격에 닿기만 하면 체결된다고 가정했고, 승률에는 헷지 상계 손실이 빠져 있었고, ETH/SOL은 5분봉 데이터로 한 봉 늦게 체결됐고, "AI"는 오프라인 Mock 리뷰어였고, 파라미터를 평가 기간과 같은 1년 데이터로 골랐습니다(표본 내 검증). 지금 백테스터는 기본값이 `backtest.fill_model: conservative`입니다. 프리셋을 믿기 전에 워크포워드 도구로 다시 확인하세요.
+>
+> ```bash
+> python -m src.backtest.walk_forward --config config/settings_5m_active.yaml --fetch --days 365 --train-days 90 --test-days 30
+> ```
 
 최대 낙폭이 20%를 넘고 승률이 매우 높은 것은 마틴게일 전략의 전형적인 모습입니다. 작은 수익이 자주 나고, 가끔 큰 손실이 납니다. 다른 전략과의 전체 비교는 [RESEARCH_RESULTS.md](RESEARCH_RESULTS.md), 상세 리포트는 [docs/Moneymaker_Strategy_Report.pdf](docs/Moneymaker_Strategy_Report.pdf)에 있습니다.
 

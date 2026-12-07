@@ -108,6 +108,8 @@ def run_backtest_command(args: argparse.Namespace) -> BacktestResult:
     """Execute backtest subcommand with synthetic or fetched Bybit data."""
     config = AppConfig.from_yaml(args.config)
     _apply_compound_env_override(config)
+    if getattr(args, "fill_model", None):
+        config.backtest.fill_model = args.fill_model
     days = max(0.05, float(args.days))
     num_candles = max(120, int(round(days * 1440)))
     end_ms = utc_now_ms()
@@ -1267,6 +1269,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Synthetic market regime (default: mixed)",
     )
     bt.add_argument("--use-ai-gate", action="store_true", help="Enable AIReviewGate during backtest")
+    bt.add_argument(
+        "--fill-model",
+        choices=["conservative", "optimistic"],
+        default=None,
+        help="Override backtest.fill_model (default from YAML: conservative)",
+    )
     bt.add_argument("--config", type=str, default="config/settings.yaml", help="Path to settings YAML")
     bt.add_argument("--output", type=str, default=None, help="Output path for JSON/text report")
 

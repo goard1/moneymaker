@@ -73,7 +73,7 @@ risk:
   initial_capital: 10000.0
   max_symbol_margin_pct: 0.40
   max_account_effective_leverage: 8.0
-  max_hold_hours: 0.0        # Disabled (rely on CB + Partial Unwind + AI Gate)
+  max_hold_hours: 0.0        # Disabled (rely on CB + Partial Unwind + AI Gate). README의 72h 보유 제한은 이 프리셋에선 꺼져 있음
   circuit_breaker_dd_pct: 0.20
   circuit_breaker_cooldown_hours: 6.0
 
@@ -86,4 +86,10 @@ ai_gate:
   ai_required_from_layer: 3
   require_ai_on_countertrend: true
   fail_safe_on_error: "REJECT"
-  shadow_mode: true
+  shadow_mode: true          # 로그만 제어. AI REJECT는 항상 진입을 막음
+
+backtest:
+  # conservative: maker entries fill only if a later bar trades through within 3 min (live parity),
+  # maker TPs need a trade-through. optimistic = legacy touch-fills (only for comparing old reports).
+  fill_model: "conservative"
+  entry_fill_timeout_minutes: 3
