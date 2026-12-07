@@ -361,3 +361,100 @@ def test_update_live_sweep_state_handles_3k_deposit_sweep_withdrawal_and_blowup(
     assert sw.blowup_count == 1
 
 
+def test_bybit_internal_and_universal_transfer_endpoints() -> None:
+    calls: list[tuple[str, dict]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append((request.url.path, json.loads(request.content)))
+        return httpx.Response(200, json={"retCode": 0, "result": {"transferId": "ok", "status": "SUCCESS"}})
+
+    async def run() -> None:
+        async with _broker(handler) as b:
+            await b.create_internal_transfer(900.0, coin="USDT", from_account_type="UNIFIED", to_account_type="FUND")
+            await b.create_universal_transfer(
+                900.0, from_member_id=111111, to_member_id=222222, coin="USDT",
+                from_account_type="UNIFIED", to_account_type="FUND",
+            )
+
+    asyncio.run(run())
+    assert calls[0][0] == "/v5/asset/transfer/inter-transfer"
+    assert calls[0][1]["coin"] == "USDT"
+    assert calls[0][1]["amount"] == "900"
+    assert calls[0][1]["fromAccountType"] == "UNIFIED"
+    assert calls[0][1]["toAccountType"] == "FUND"
+    assert calls[0][1]["transferId"]
+
+    assert calls[1][0] == "/v5/asset/transfer/universal-transfer"
+    assert calls[1][1]["fromMemberId"] == 111111
+    assert calls[1][1]["toMemberId"] == 222222
+    assert calls[1][1]["amount"] == "900"
+    assert calls[1][1]["toAccountType"] == "FUND"
+
+
+def test_execute_auto_sweep_transfer_modes_and_safety_clamps(monkeypatch) -> None:
+    from src.execution.runner import execute_auto_sweep_transfer
+
+    seen: list[tuple[str, dict]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.url.path, json.loads(request.content)))
+        return httpx.Response(200, json={"retCode": 0, "result": {"transferId": "t1", "status": "SUCCESS"}})
+
+    cfg = _cfg()
+
+    async def run_all() -> None:
+        async with _broker(handler) as sub_b:
+            # 1. Default OFF -> no transfer
+            monkeypatch.delenv("BYBIT_AUTO_SWEEP_TRANSFER", raising=False)
+            amt, msg = await execute_auto_sweep_transfer(
+                broker=sub_b, config=cfg, vault_delta=900.0,
+                total_equity=2000.0, available_balance=2000.0, next_wallet_unit=1100.0,
+                testnet=False, base_url="https://api.bybit.com",
+            )
+            assert amt == 0.0 and msg == "disabled" and not seen
+
+            # 2. Demo trading URL -> skipped even when enabled
+            monkeypatch.setenv("BYBIT_AUTO_SWEEP_TRANSFER", "internal")
+            amt, msg = await execute_auto_sweep_transfer(
+                broker=sub_b, config=cfg, vault_delta=900.0,
+                total_equity=2000.0, available_balance=2000.0, next_wallet_unit=1100.0,
+                testnet=True, base_url="https://api-demo.bybit.com",
+            )
+            assert amt == 0.0 and "Demo" in msg and not seen
+
+            # 3. Internal mode -> transfers exact clamped $900 leaving $1,100 intact
+            amt, msg = await execute_auto_sweep_transfer(
+                broker=sub_b, config=cfg, vault_delta=950.0,
+                total_equity=2000.0, available_balance=2000.0, next_wallet_unit=1100.0,
+                testnet=False, base_url="https://api.bybit.com",
+            )
+            assert amt == pytest.approx(900.0)
+            assert "internal UNIFIED->FUND" in msg
+            assert seen[-1][0] == "/v5/asset/transfer/inter-transfer"
+            assert seen[-1][1]["amount"] == "900"
+
+            # 4. Universal mode (Sub -> Main FUND) using master broker
+            monkeypatch.setenv("BYBIT_AUTO_SWEEP_TRANSFER", "universal")
+            monkeypatch.setenv("BYBIT_MASTER_API_KEY", "master_k")
+            monkeypatch.setenv("BYBIT_MASTER_API_SECRET", "master_s")
+            monkeypatch.setenv("BYBIT_SUB_UID", "555001")
+            monkeypatch.setenv("BYBIT_MAIN_UID", "100001")
+            monkeypatch.setenv("BYBIT_SWEEP_TO_ACCOUNT", "FUND")
+
+            amt, msg = await execute_auto_sweep_transfer(
+                broker=sub_b, config=cfg, vault_delta=990.0,
+                total_equity=2200.0, available_balance=2200.0, next_wallet_unit=1210.0,
+                testnet=False, base_url="https://api.bybit.com",
+                master_broker_factory=lambda k, s: _broker(handler),
+            )
+            assert amt == pytest.approx(990.0)
+            assert "Sub(555001) UNIFIED->Main(100001) FUND" in msg
+            assert seen[-1][0] == "/v5/asset/transfer/universal-transfer"
+            assert seen[-1][1]["fromMemberId"] == 555001
+            assert seen[-1][1]["toMemberId"] == 100001
+            assert seen[-1][1]["amount"] == "990"
+
+    asyncio.run(run_all())
+
+
+

@@ -214,10 +214,23 @@ def _print_env_status(env_path: Path) -> None:
     else:
         ai_status = "미설정 (무료 Gemini 또는 무료 로컬 AI 선택 가능)"
 
+    xfer_mode = (os.getenv("BYBIT_AUTO_SWEEP_TRANSFER") or "").strip().lower()
+    if xfer_mode in ("universal", "sub_to_main", "main", "true", "1", "yes"):
+        sub_uid = (os.getenv("BYBIT_SUB_UID") or "").strip()
+        main_uid = (os.getenv("BYBIT_MAIN_UID") or "").strip()
+        to_acct = (os.getenv("BYBIT_SWEEP_TO_ACCOUNT") or "FUND").strip().upper()
+        xfer_status = f"ON (서브 {sub_uid or '?'} -> 메인 {main_uid or '?'} {to_acct} 자동 이체)"
+    elif xfer_mode in ("internal", "inter", "same_uid"):
+        to_acct = (os.getenv("BYBIT_SWEEP_TO_ACCOUNT") or "FUND").strip().upper()
+        xfer_status = f"ON (같은 계좌 내 UNIFIED -> {to_acct} 자동 격리)"
+    else:
+        xfer_status = "OFF (목표 도달 시 수동 이체 안내)"
+
     print("--------------------------------------------------------")
     print(f"  현재 설정 파일 : {env_path}")
     print(f"  Bybit API 키   : {bybit_status}")
     print(f"  AI 보조 엔진   : {ai_status}")
+    print(f"  자동 금고 이체 : {xfer_status}")
     print("--------------------------------------------------------")
 
 

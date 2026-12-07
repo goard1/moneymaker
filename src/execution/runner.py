@@ -533,6 +533,108 @@ def update_live_sweep_state(
     return cycle_anchor_equity, None, 0.0
 
 
+async def execute_auto_sweep_transfer(
+    *,
+    broker: BybitLiveBroker,
+    config: AppConfig,
+    vault_delta: float,
+    total_equity: float,
+    available_balance: float,
+    next_wallet_unit: float,
+    testnet: bool,
+    base_url: str | None,
+    master_broker_factory: Any | None = None,
+) -> tuple[float, str]:
+    """Execute optional automated Bybit V5 Profit-Sweep transfer when a sweep completes.
+
+    Controlled by ``BYBIT_AUTO_SWEEP_TRANSFER``:
+    - ``false`` / empty (default): disabled (manual transfer only)
+    - ``internal``: transfer within same UID from ``UNIFIED`` -> ``BYBIT_SWEEP_TO_ACCOUNT`` (default ``FUND``)
+    - ``universal``: transfer from Sub-account ``UNIFIED`` -> Main-account ``BYBIT_SWEEP_TO_ACCOUNT``
+      using ``BYBIT_MASTER_API_KEY`` / ``BYBIT_MASTER_API_SECRET`` + ``BYBIT_SUB_UID`` / ``BYBIT_MAIN_UID``
+
+    Always clamps the transfer amount so ``next_wallet_unit`` remains intact in ``UNIFIED``.
+    Returns ``(transferred_usdt, detail_message)``.
+    """
+    mode = os.getenv("BYBIT_AUTO_SWEEP_TRANSFER", "").strip().lower()
+    if mode in ("", "false", "0", "no", "off"):
+        return 0.0, "disabled"
+
+    if base_url and "api-demo" in base_url.lower():
+        return 0.0, "skipped on Bybit Demo Trading (api-demo does not support real asset transfers)"
+
+    # Clamp transfer so active next_wallet_unit and a small $1 fee buffer stay untouched in UNIFIED
+    max_excess = max(0.0, total_equity - next_wallet_unit)
+    max_avail = max(0.0, available_balance - 1.0)
+    raw_amt = min(float(vault_delta), max_excess, max_avail)
+    transfer_amt = float(int(raw_amt * 100.0)) / 100.0  # floor to 2 decimals
+    if transfer_amt < 1.0:
+        return 0.0, f"skipped (safe transferable amount ${transfer_amt:.2f} < $1.00)"
+
+    to_acct = (os.getenv("BYBIT_SWEEP_TO_ACCOUNT", "").strip() or "FUND").upper()
+
+    if mode in ("internal", "inter", "same_uid"):
+        try:
+            resp = await broker.create_internal_transfer(
+                amount=transfer_amt,
+                coin="USDT",
+                from_account_type="UNIFIED",
+                to_account_type=to_acct,
+            )
+            status = str((resp.get("result") or {}).get("status") or "OK")
+            return transfer_amt, f"internal UNIFIED->{to_acct} ${transfer_amt:.2f} ({status})"
+        except Exception as exc:
+            return 0.0, f"internal transfer failed: {exc}"
+
+    if mode in ("universal", "sub_to_main", "main", "true", "1", "yes"):
+        m_key = os.getenv("BYBIT_MASTER_API_KEY", "").strip()
+        m_sec = os.getenv("BYBIT_MASTER_API_SECRET", "").strip()
+        sub_uid_raw = os.getenv("BYBIT_SUB_UID", "").strip()
+        main_uid_raw = os.getenv("BYBIT_MAIN_UID", "").strip()
+        if not (m_key and m_sec and sub_uid_raw and main_uid_raw):
+            return (
+                0.0,
+                "universal transfer skipped: set BYBIT_MASTER_API_KEY, BYBIT_MASTER_API_SECRET, "
+                "BYBIT_SUB_UID, and BYBIT_MAIN_UID in .env",
+            )
+        try:
+            sub_uid = int(sub_uid_raw)
+            main_uid = int(main_uid_raw)
+        except ValueError:
+            return 0.0, "universal transfer skipped: BYBIT_SUB_UID and BYBIT_MAIN_UID must be numeric UIDs"
+
+        try:
+            if master_broker_factory is not None:
+                master_broker = master_broker_factory(m_key, m_sec)
+            else:
+                master_broker = BybitLiveBroker(
+                    config=config,
+                    api_key=m_key,
+                    api_secret=m_sec,
+                    testnet=testnet,
+                    base_url=base_url,
+                )
+            async with master_broker as mb:
+                resp = await mb.create_universal_transfer(
+                    amount=transfer_amt,
+                    from_member_id=sub_uid,
+                    to_member_id=main_uid,
+                    coin="USDT",
+                    from_account_type="UNIFIED",
+                    to_account_type=to_acct,
+                )
+            status = str((resp.get("result") or {}).get("status") or "OK")
+            return (
+                transfer_amt,
+                f"universal Sub({sub_uid}) UNIFIED->Main({main_uid}) {to_acct} ${transfer_amt:.2f} ({status})",
+            )
+        except Exception as exc:
+            return 0.0, f"universal transfer failed: {exc}"
+
+    return 0.0, f"unknown BYBIT_AUTO_SWEEP_TRANSFER mode: {mode}"
+
+
+
 
 async def run_live_command(args: argparse.Namespace) -> int:
     """Run live Bybit V5 trading loop (requires explicit --confirm-live)."""
@@ -1018,6 +1120,7 @@ async def run_live_command(args: argparse.Namespace) -> int:
                     for p in pos_map.values()
                 )
                 if ps_cfg.enabled:
+                    prev_anchor = cycle_anchor_equity
                     cycle_anchor_equity, sw_event, sw_vault_delta = update_live_sweep_state(
                         live_sweep,
                         ps_cfg,
@@ -1027,15 +1130,41 @@ async def run_live_command(args: argparse.Namespace) -> int:
                     )
                     active_wallet_unit = live_sweep.wallet_unit
                     if sw_event == "sweep":
-                        logger.info(
-                            "[PROFIT-SWEEP #%d] Equity $%.2f reached target! "
-                            "Transfer ~$%.2f to Funding/Spot vault -> next active wallet_unit=$%.2f (vault total=$%.2f)",
-                            live_sweep.sweep_count,
-                            total_equity,
-                            sw_vault_delta,
-                            live_sweep.wallet_unit,
-                            live_sweep.vault_swept_total,
+                        transferred_amt, xfer_msg = await execute_auto_sweep_transfer(
+                            broker=broker,
+                            config=config,
+                            vault_delta=sw_vault_delta,
+                            total_equity=total_equity,
+                            available_balance=available_balance,
+                            next_wallet_unit=live_sweep.wallet_unit,
+                            testnet=testnet,
+                            base_url=base_url,
                         )
+                        if transferred_amt > 0.0:
+                            # Account balance immediately drops by transferred_amt; adjust both
+                            # cycle anchor and CB peak_equity so the transfer is never misread as a loss.
+                            total_equity = max(0.0, total_equity - transferred_amt)
+                            available_balance = max(0.0, available_balance - transferred_amt)
+                            cycle_anchor_equity = max(0.0, cycle_anchor_equity - transferred_amt)
+                            peak_equity = max(total_equity, peak_equity - transferred_amt, 1.0)
+                            logger.info(
+                                "[PROFIT-SWEEP #%d AUTO-TRANSFER OK] %s | next wallet_unit=$%.2f (vault total=$%.2f)",
+                                live_sweep.sweep_count,
+                                xfer_msg,
+                                live_sweep.wallet_unit,
+                                live_sweep.vault_swept_total,
+                            )
+                        else:
+                            logger.info(
+                                "[PROFIT-SWEEP #%d] Equity $%.2f reached target! "
+                                "Transfer ~$%.2f to Funding/Main vault (%s) -> next active wallet_unit=$%.2f (vault total=$%.2f)",
+                                live_sweep.sweep_count,
+                                total_equity,
+                                sw_vault_delta,
+                                xfer_msg,
+                                live_sweep.wallet_unit,
+                                live_sweep.vault_swept_total,
+                            )
                     elif sw_event == "blowup":
                         logger.warning(
                             "[PROFIT-SWEEP BLOWUP #%d] Equity dropped to $%.2f -> "
@@ -1045,6 +1174,11 @@ async def run_live_command(args: argparse.Namespace) -> int:
                             live_sweep.wallet_unit,
                             live_sweep.vault_swept_total,
                         )
+                    elif cycle_anchor_equity < prev_anchor and all_legs_flat:
+                        # User manually withdrew swept profits to Funding/Main while flat:
+                        # lower peak_equity so the withdrawal is not counted as drawdown.
+                        withdrawn = prev_anchor - cycle_anchor_equity
+                        peak_equity = max(total_equity, peak_equity - withdrawn, 1.0)
                     sizing_equity = min(total_equity, active_wallet_unit)
                 else:
                     sizing_equity = total_equity

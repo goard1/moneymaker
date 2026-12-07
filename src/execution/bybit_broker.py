@@ -393,3 +393,86 @@ class BybitLiveBroker:
         payload = await self._request("GET", "/v5/position/closed-pnl", params=params)
         return list(payload.get("result", {}).get("list") or [])
 
+    async def create_internal_transfer(
+        self,
+        amount: float,
+        coin: str = "USDT",
+        from_account_type: str = "UNIFIED",
+        to_account_type: str = "FUND",
+        transfer_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Transfer funds between account types under the SAME UID (e.g. UNIFIED -> FUND).
+
+        Uses ``POST /v5/asset/transfer/inter-transfer``. Requires the API key to have
+        Bybit's ``Account Transfer`` permission. Does not auto-retry to avoid duplicate
+        transfers on ambiguous timeouts.
+        """
+        amt = round(float(amount), 4)
+        if amt <= 0.0:
+            raise ValueError(f"Transfer amount must be positive, got {amount}")
+        tid = transfer_id or str(uuid.uuid4())
+        body = {
+            "transferId": tid,
+            "coin": str(coin).upper(),
+            "amount": _format_num(amt),
+            "fromAccountType": str(from_account_type).upper(),
+            "toAccountType": str(to_account_type).upper(),
+        }
+        logger.info(
+            "Bybit internal transfer: %s %s %s -> %s (transferId=%s)",
+            body["amount"],
+            body["coin"],
+            body["fromAccountType"],
+            body["toAccountType"],
+            tid,
+        )
+        return await self._request(
+            "POST", "/v5/asset/transfer/inter-transfer", body=body, retry_safe=False
+        )
+
+    async def create_universal_transfer(
+        self,
+        amount: float,
+        from_member_id: int,
+        to_member_id: int,
+        coin: str = "USDT",
+        from_account_type: str = "UNIFIED",
+        to_account_type: str = "FUND",
+        transfer_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Transfer funds between Main and Sub accounts (e.g. Sub UNIFIED -> Main FUND).
+
+        Uses ``POST /v5/asset/transfer/universal-transfer``. Bybit requires this call
+        to be signed with the **Master (Main) UID** API key that has ``Subaccount Transfer``
+        / ``Account Transfer`` permission.
+        """
+        amt = round(float(amount), 4)
+        if amt <= 0.0:
+            raise ValueError(f"Transfer amount must be positive, got {amount}")
+        if int(from_member_id) == int(to_member_id):
+            raise ValueError("from_member_id and to_member_id must differ for universal transfer")
+        tid = transfer_id or str(uuid.uuid4())
+        body = {
+            "transferId": tid,
+            "coin": str(coin).upper(),
+            "amount": _format_num(amt),
+            "fromMemberId": int(from_member_id),
+            "toMemberId": int(to_member_id),
+            "fromAccountType": str(from_account_type).upper(),
+            "toAccountType": str(to_account_type).upper(),
+        }
+        logger.info(
+            "Bybit universal transfer: %s %s UID %d(%s) -> UID %d(%s) (transferId=%s)",
+            body["amount"],
+            body["coin"],
+            body["fromMemberId"],
+            body["fromAccountType"],
+            body["toMemberId"],
+            body["toAccountType"],
+            tid,
+        )
+        return await self._request(
+            "POST", "/v5/asset/transfer/universal-transfer", body=body, retry_safe=False
+        )
+
+
