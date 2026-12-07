@@ -634,6 +634,52 @@ async def execute_auto_sweep_transfer(
     return 0.0, f"unknown BYBIT_AUTO_SWEEP_TRANSFER mode: {mode}"
 
 
+def adjust_live_entry_price(
+    intent: OrderIntent,
+    mark_price: float,
+    round_price_fn: Any,
+    offset_pct: float = 0.0003,
+    max_chase_pct: float = 0.006,
+) -> OrderIntent:
+    """Adjust a live OPEN_LAYER limit price around current ``mark_price`` for fast fills.
+
+    The strategy computes ``intent.limit_price`` from the last CLOSED 5m candle's close.
+    In live trading, 5–15 seconds can pass before the order reaches Bybit, during which
+    price often pulls away from a wick extreme and leaves a passive limit unfilled.
+
+    - LONG : if ``mark_price`` is at/below signal or within ``max_chase_pct`` above signal,
+      place a marketable limit at ``mark_price * (1 + offset_pct)`` for immediate fill.
+    - SHORT: if ``mark_price`` is at/above signal or within ``max_chase_pct`` below signal,
+      place a marketable limit at ``mark_price * (1 - offset_pct)`` for immediate fill.
+    - If price already ran further than ``max_chase_pct`` away from the signal, keep the
+      original ``intent.limit_price`` as a passive limit (auto-cancelled in 3 min) rather
+      than chasing a poor fill.
+    """
+    if intent.action != OrderAction.OPEN_LAYER or mark_price <= 0.0:
+        return intent
+
+    signal_px = limit_or(intent.limit_price, mark_price)
+    if signal_px <= 0.0:
+        return intent
+
+    if intent.side == Side.LONG:
+        chase = (mark_price - signal_px) / signal_px
+        if chase > max_chase_pct:
+            return intent
+        raw_px = mark_price * (1.0 + max(0.0, offset_pct))
+    else:
+        chase = (signal_px - mark_price) / signal_px
+        if chase > max_chase_pct:
+            return intent
+        raw_px = mark_price * (1.0 - max(0.0, offset_pct))
+
+    adj_px = float(round_price_fn(intent.symbol, raw_px))
+    if adj_px <= 0.0:
+        return intent
+    return intent.model_copy(update={"limit_price": adj_px})
+
+
+
 
 
 async def run_live_command(args: argparse.Namespace) -> int:
@@ -1256,7 +1302,7 @@ async def run_live_command(args: argparse.Namespace) -> int:
 
                 if not risk_manager.is_in_cooldown(now_ms):
                     for sym in config.symbols:
-                        c5 = await _get_cached_klines(sym, "5m", 12 * 3_600_000, 60_000, now_ms)
+                        c5 = await _get_cached_klines(sym, "5m", 12 * 3_600_000, 15_000, now_ms)
                         c1h_raw = await _get_cached_klines(sym, "1h", 180 * 3_600_000, 300_000, now_ms)
                         c4h_raw = await _get_cached_klines(sym, "4h", 480 * 3_600_000, 900_000, now_ms)
                         if not c5:
@@ -1462,6 +1508,11 @@ async def run_live_command(args: argparse.Namespace) -> int:
                                 if final_intent is None:
                                     continue
                                 intent = final_intent
+                            intent = adjust_live_entry_price(
+                                intent,
+                                mark_prices[sym],
+                                strategy.round_price,
+                            )
                             entry_px = limit_or(intent.limit_price, mark_prices[sym])
                             est_margin = (
                                 (intent.qty * entry_px + resting_entry_notional)

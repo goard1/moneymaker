@@ -457,4 +457,40 @@ def test_execute_auto_sweep_transfer_modes_and_safety_clamps(monkeypatch) -> Non
     asyncio.run(run_all())
 
 
+def test_adjust_live_entry_price_marketable_and_chase_guard() -> None:
+    from src.core.strategy import AdaptiveHedgeMartingaleStrategy
+    from src.execution.runner import adjust_live_entry_price
+
+    cfg = _cfg()
+    strat = AdaptiveHedgeMartingaleStrategy(cfg)
+
+    # 1. SHORT signal at 48,007.10, mark dropped 0.4% to 47,815.0 -> marketable limit 0.03% below mark
+    short_intent = OrderIntent(
+        symbol="BTCUSDT", side=Side.SHORT, action=OrderAction.OPEN_LAYER,
+        qty=0.015, limit_price=48_007.10, is_maker=True, target_layer=2,
+    )
+    adj_s = adjust_live_entry_price(short_intent, 47_815.0, strat.round_price)
+    assert adj_s.limit_price is not None
+    assert adj_s.limit_price < 47_815.0
+    assert adj_s.limit_price == pytest.approx(strat.round_price("BTCUSDT", 47_815.0 * 0.9997))
+
+    # 2. SHORT signal at 48,007.10, mark dropped 1.5% to 47,280.0 (> 0.6% chase guard) -> keep passive 48,007.10
+    adj_s_far = adjust_live_entry_price(short_intent, 47_280.0, strat.round_price)
+    assert adj_s_far.limit_price == pytest.approx(48_007.10)
+
+    # 3. LONG signal at 47,000.0, mark moved favorably DOWN to 46,800.0 -> marketable limit 0.03% above 46,800
+    long_intent = OrderIntent(
+        symbol="BTCUSDT", side=Side.LONG, action=OrderAction.OPEN_LAYER,
+        qty=0.01, limit_price=47_000.0, is_maker=True, target_layer=1,
+    )
+    adj_l = adjust_live_entry_price(long_intent, 46_800.0, strat.round_price)
+    assert adj_l.limit_price is not None
+    assert adj_l.limit_price > 46_800.0 and adj_l.limit_price < 47_000.0
+
+    # 4. LONG signal at 47,000.0, mark ran UP 1.0% to 47,470.0 (> 0.6% chase guard) -> keep passive 47,000.0
+    adj_l_far = adjust_live_entry_price(long_intent, 47_470.0, strat.round_price)
+    assert adj_l_far.limit_price == pytest.approx(47_000.0)
+
+
+
 
