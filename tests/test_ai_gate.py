@@ -694,3 +694,20 @@ def test_budget_guard_can_be_configured_to_approve(tmp_path: Path) -> None:
     )
     assert out2 is not None
     assert dec2 is not None and dec2.decision == AIDecisionType.APPROVE
+
+
+def test_cost_tracker_headroom_reserves_quota_for_entry_reviews(tmp_path: Path) -> None:
+    cfg = AIGateConfig(max_calls_per_hour=4, max_calls_per_day=100, daily_budget_usd=0.0, symbol_cooldown_seconds=0)
+    gate = AIReviewGate(MockAIReviewer(), cfg)
+    tracker = gate.desk.cost_tracker
+    tracker.report_path = tmp_path / "ai_cost_report.json"
+    t0 = 1_700_000_000_000
+    assert tracker.has_headroom(0.5, t0)
+    tracker.record_call(cfg.model, "BTCUSDT", now_ms=t0)
+    assert tracker.has_headroom(0.5, t0 + 1)
+    tracker.record_call(cfg.model, "ETHUSDT", now_ms=t0 + 2)
+    # 2 of 4 hourly calls used -> background checks stop, entry reviews still allowed
+    assert not tracker.has_headroom(0.5, t0 + 3)
+    assert tracker.can_call_api("SOLUSDT", now_ms=t0 + 3)[0]
+    # an hour later the window has rolled over
+    assert tracker.has_headroom(0.5, t0 + 3_600_001 + 2)

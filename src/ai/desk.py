@@ -121,6 +121,24 @@ class APICostTracker:
         while self._call_timestamps_ms and self._call_timestamps_ms[0] < cutoff:
             self._call_timestamps_ms.popleft()
 
+    def has_headroom(self, reserve_fraction: float = 0.5, now_ms: int | None = None) -> bool:
+        """True while less than ``1 - reserve_fraction`` of each cap is used.
+
+        Background calls (periodic regime checks) use this so they never eat the
+        quota that high-risk entry reviews need.
+        """
+        ts = now_ms if now_ms and now_ms > 0 else utc_now_ms()
+        self._roll_day_if_needed(ts)
+        self._prune_hour_window(ts)
+        share = max(0.0, min(1.0, 1.0 - reserve_fraction))
+        if self.config.max_calls_per_hour > 0 and len(self._call_timestamps_ms) >= self.config.max_calls_per_hour * share:
+            return False
+        if self.config.max_calls_per_day > 0 and self.calls_today >= self.config.max_calls_per_day * share:
+            return False
+        if self.config.daily_budget_usd > 0 and self.est_cost_usd_today >= self.config.daily_budget_usd * share:
+            return False
+        return True
+
     def can_call_api(self, symbol: str, now_ms: int | None = None) -> tuple[bool, str]:
         """Return (allowed, reason) enforcing daily USD budget, hourly/daily caps, and symbol cooldown."""
         ts = now_ms if now_ms and now_ms > 0 else utc_now_ms()
