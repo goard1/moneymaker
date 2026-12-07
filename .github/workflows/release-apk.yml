@@ -1,0 +1,82 @@
+name: Release Android APK
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v2.8.0)"
+        required: true
+        default: "v2.8.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release-apk:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Ensure Python 3.12 pip/venv for Chaquopy
+        run: |
+          /usr/bin/python3 --version
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-venv python3-pip
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle 8.8
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.8"
+
+      - name: Install Android SDK 35 components
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "sdk.dir=$SDK_ROOT" > android_app/local.properties
+          SDKMGR="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMGR" --licenses > /dev/null || true
+          "$SDKMGR" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Build Moneymaker APK
+        working-directory: android_app
+        run: |
+          gradle assembleDebug --no-daemon
+          mkdir -p ../releases
+          cp app/build/outputs/apk/debug/app-debug.apk ../releases/Moneymaker.apk
+          ls -lh ../releases/Moneymaker.apk
+
+      - name: Upload APK workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Moneymaker-APK
+          path: releases/Moneymaker.apk
+          retention-days: 30
+
+      - name: Publish GitHub Release with APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="${{ github.event.inputs.tag }}"
+          fi
+          echo "Publishing release for tag: $TAG"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" releases/Moneymaker.apk --clobber
+          else
+            gh release create "$TAG" releases/Moneymaker.apk \
+              --target "${GITHUB_SHA}" \
+              --title "Moneymaker ${TAG}" \
+              --generate-notes
+          fi
