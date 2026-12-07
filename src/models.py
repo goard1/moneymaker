@@ -350,7 +350,6 @@ class BacktestParams(BaseModel):
 class AppConfig(BaseModel):
     exchange: ExchangeConfig = Field(default_factory=ExchangeConfig)
     symbols: dict[str, SymbolConfig] = Field(default_factory=dict)
-    timeframes: dict[str, str] = Field(default_factory=dict)
     strategy: StrategyParams = Field(default_factory=StrategyParams)
     risk: RiskParams = Field(default_factory=RiskParams)
     ai_gate: AIGateConfig = Field(default_factory=AIGateConfig)

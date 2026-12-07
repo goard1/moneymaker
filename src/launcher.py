@@ -506,7 +506,7 @@ def _run_launcher() -> int:
         if mode == "4":
             print()
             print("========================================================")
-            print(f"  모드      : 로컬 페이퍼 트레이딩 (무료)")
+            print("  모드      : 로컬 페이퍼 트레이딩 (무료)")
             print(f"  설정 파일 : {config_path}")
             print(f"  복리 방식 : {comp_label}")
             print("  중지 방법 : Ctrl + C")

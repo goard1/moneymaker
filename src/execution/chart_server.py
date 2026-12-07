@@ -19,6 +19,7 @@ from dotenv import load_dotenv
 
 from src.ai.reflector import ReflectAgent, load_reflection
 from src.backtest.optimizer import AlphaOptimizer
+from src.models import AppConfig
 
 load_dotenv()
 
@@ -680,6 +681,22 @@ def is_trusted_origin(origin: str, host_header: str = "") -> bool:
     return ip.is_loopback or ip.is_private or ip in _CGNAT
 
 
+OPTIMIZE_DEFAULT_DAYS = 7
+OPTIMIZE_MAX_DAYS = 30
+DEFAULT_PRESET_PATH = "config/settings_sweep_aggressive.yaml"
+
+
+def fetch_recent_1m_candles(symbol: str, days: int) -> list[Any]:
+    """Last ``days`` of real Bybit 1m candles (CSV-cached). Never synthetic."""
+    from src.data.bybit_fetcher import BybitDataFetcher
+    from src.models import utc_now_ms
+
+    end_ms = utc_now_ms()
+    start_ms = end_ms - days * 86_400_000
+    with BybitDataFetcher(testnet=False, graceful_fallback=True) as fetcher:
+        return fetcher.fetch_klines(symbol, "1m", start_ms, end_ms, use_cache=True)
+
+
 def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
     class ChartHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
@@ -848,22 +865,50 @@ def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
                     length = int(self.headers.get("Content-Length", "0") or 0)
                     raw_body = self.rfile.read(length) if length > 0 else b"{}"
                     body = json.loads(raw_body.decode("utf-8"))
-                    sym = str(body.get("symbol") or "BTCUSDT").strip() or "BTCUSDT"
-                    start_price = float(body.get("price") or 60000.0)
+                    sym = str(body.get("symbol") or "BTCUSDT").strip().upper() or "BTCUSDT"
                     mode = str(body.get("mode") or "presets").strip().lower()
+                    days = max(1, min(OPTIMIZE_MAX_DAYS, int(body.get("days") or OPTIMIZE_DEFAULT_DAYS)))
+                    # Real Bybit 1m candles only. The old path silently optimized on one
+                    # day of synthetic random-walk data, which said nothing about the market.
+                    candles_1m = fetch_recent_1m_candles(sym, days)
+                    if len(candles_1m) < 1440:
+                        raise ValueError(
+                            f"{sym} 실제 1분봉을 충분히 받지 못했습니다 ({len(candles_1m)}개). "
+                            "인터넷 연결을 확인하세요. 합성 데이터로는 최적화하지 않습니다."
+                        )
+                    base_cfg = AppConfig.from_yaml(root / DEFAULT_PRESET_PATH)
                     opt = AlphaOptimizer()
                     if mode == "optuna":
                         n_trials = max(4, min(20, int(body.get("n_trials") or 8)))
                         results = opt.optimize_optuna(
                             symbol=sym,
-                            start_price=start_price,
-                            num_candles=1440,
+                            candles_1m=candles_1m,
+                            start_price=candles_1m[-1].close,
                             n_trials=n_trials,
+                            base_config=base_cfg,
                         )
                     else:
-                        results = opt.optimize(symbol=sym, start_price=start_price, num_candles=1440)
+                        results = opt.optimize(
+                            symbol=sym,
+                            candles_1m=candles_1m,
+                            start_price=candles_1m[-1].close,
+                            base_config=base_cfg,
+                        )
                     payload = json.dumps(
-                        {"ok": True, "symbol": sym, "mode": mode, "candidates": [r.model_dump() for r in results]},
+                        {
+                            "ok": True,
+                            "symbol": sym,
+                            "mode": mode,
+                            "data": {
+                                "source": "bybit_1m",
+                                "days": days,
+                                "candles": len(candles_1m),
+                                "start_ms": candles_1m[0].timestamp,
+                                "end_ms": candles_1m[-1].timestamp,
+                                "fill_model": base_cfg.backtest.fill_model,
+                            },
+                            "candidates": [r.model_dump() for r in results],
+                        },
                         ensure_ascii=False,
                     ).encode("utf-8")
                     self.send_response(HTTPStatus.OK)

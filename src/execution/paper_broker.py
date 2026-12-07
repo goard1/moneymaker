@@ -166,11 +166,6 @@ class PaperBroker:
                     self.total_capital_injected,
                 )
 
-    def net_profit(self) -> float:
-        if not self.profit_sweep_enabled:
-            return self.total_equity() - float(self.config.risk.initial_capital)
-        return self.vault_swept_total + self.total_equity() - self.total_capital_injected
-
     def update_funding_rate(self, symbol: str, rate: float) -> None:
         self.funding_rates[symbol] = float(rate)
 

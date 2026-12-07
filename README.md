@@ -28,7 +28,7 @@ It combines two parts:
 - **Hedge partial unwind:** when the opposite side reaches layer 3 or deeper, 60% of realized profit is used to shrink it.
 - **Rule-based risk controls (no AI involved):**
   - per-symbol margin cap and account leverage cap
-  - optional maximum holding time (`max_hold_hours`, 72h in `settings.yaml`; **disabled (`0`) in the recommended `settings_5m_active.yaml`**). When it fires, the leg is closed at market.
+  - optional maximum holding time (`max_hold_hours`, 72h in `settings.yaml`; **disabled (`0`) in the default `settings_sweep_aggressive.yaml` and in `settings_5m_active.yaml`**). When it fires, the leg is closed at market.
   - account circuit breaker at −20% unrealized loss, which closes everything and pauses trading for 6 hours
 
 The AI gate fails safe: on a timeout, API error, unreadable answer or an exhausted API budget, the high-risk entry is skipped (`fail_safe_on_error`, `budget_exhausted_action`). An AI `REJECT` always blocks the entry; `shadow_mode` only controls whether rejected entries are logged for later what-if analysis.
@@ -51,16 +51,17 @@ These are one-year backtests (2025-12-01 → 2026-12-01) on real OKX USDT-perpet
 
 | Preset | 1Y return | Max drawdown | Win rate |
 | :--- | :---: | :---: | :---: |
-| Sweet Spot (recommended, `settings_5m_active.yaml`) | +12.88% | 23.37% | 99.61% |
+| **Profit Sweep Aggressive (default, `settings_sweep_aggressive.yaml`)**, BTC only, $1,000 isolated seed, return on the $10,000 reserve | +16.00% | 12.52% | n/a |
+| Sweet Spot (`settings_5m_active.yaml`) | +12.88% | 23.37% | 99.61% |
 | Aggressive (`5m-C`) | +16.03% | 23.18% | 99.47% |
 
 > **Read these numbers with care.** They were produced before the fill-model fix: every maker entry and take-profit was assumed to fill on touch, the win rate left out hedge-unwind losses, ETH/SOL ran on 5m data with a one-bar fill delay, the "AI" was the offline mock reviewer, and parameters were chosen on the same year they are scored on (in-sample). The backtester now defaults to `backtest.fill_model: conservative`. Re-check any preset with the walk-forward tool before trusting it:
 >
 > ```bash
-> python -m src.backtest.walk_forward --config config/settings_5m_active.yaml --fetch --days 365 --train-days 90 --test-days 30
+> python -m src.backtest.walk_forward --config config/settings_sweep_aggressive.yaml --config config/settings_5m_active.yaml --fetch --days 365 --train-days 90 --test-days 30
 > ```
 
-A drawdown above 20% and a very high win rate are typical of martingale systems: many small wins, occasional deep losses. See [RESEARCH_RESULTS.md](RESEARCH_RESULTS.md) for the full comparison with other strategies, and [docs/Moneymaker_Strategy_Report.pdf](docs/Moneymaker_Strategy_Report.pdf) for the report.
+A drawdown above 20% and a very high win rate are typical of martingale systems: many small wins, occasional deep losses. See [RESEARCH_RESULTS.md](RESEARCH_RESULTS.md) for the full comparison with other strategies, and [docs/legacy/](docs/legacy/) for the older v2.7 PDF report (made with the legacy optimistic fill model).
 
 ### Quick start (Windows)
 
@@ -84,8 +85,8 @@ python -m src.launcher
 | File | Purpose |
 | :--- | :--- |
 | `.env` | API keys, network (Demo / Testnet / Mainnet) and AI provider. Never commit this file. |
-| `config/settings_5m_active.yaml` | Recommended stable preset (Sweet Spot) |
-| `config/settings_sweep_aggressive.yaml` | High-risk isolated seed + profit sweep preset |
+| `config/settings_sweep_aggressive.yaml` | **Default preset** (launcher, `.bat` scripts, CLI, chart optimizer): high-risk isolated seed + profit sweep |
+| `config/settings_5m_active.yaml` | Lower-leverage Sweet Spot preset |
 | `config/settings.yaml` | Base settings |
 
 ### Project layout
@@ -98,7 +99,6 @@ src/backtest/    backtest engine, optimizer, reports
 src/data/        Bybit data and news fetchers
 web/             chart dashboard and mobile monitor
 android_app/     Android app (Chaquopy)
-external/        bundled third-party projects (MIT)
 tests/           pytest suite
 ```
 
@@ -133,7 +133,7 @@ Moneymaker는 **Bybit V5 USDT 무기한 선물**(BTCUSDT, ETHUSDT, SOLUSDT)을 �
 - **헷지 부분 상계:** 반대쪽 포지션이 3단 이상이면, 실현 수익의 60%로 반대쪽 수량을 줄입니다.
 - **룰 기반 리스크 방어(AI 개입 없음):**
   - 종목별 증거금 상한과 계좌 전체 레버리지 상한
-  - 선택형 최대 보유 시간(`max_hold_hours`, `settings.yaml`은 72시간, **권장 프리셋 `settings_5m_active.yaml`은 `0`으로 꺼져 있음**). 발동하면 해당 포지션을 시장가로 정리합니다.
+  - 선택형 최대 보유 시간(`max_hold_hours`, `settings.yaml`은 72시간, **기본 프리셋 `settings_sweep_aggressive.yaml`과 `settings_5m_active.yaml`은 `0`으로 꺼져 있음**). 발동하면 해당 포지션을 시장가로 정리합니다.
   - 계좌 미실현 손실 −20%에서 서킷브레이커 발동. 전 포지션을 정리하고 6시간 동안 매매를 멈춥니다.
 
 AI 응답이 시간 초과되거나, API 오류가 나거나, 응답을 해석할 수 없거나, API 예산이 바닥나면 고위험 진입은 자동으로 건너뜁니다(`fail_safe_on_error`, `budget_exhausted_action`). AI의 `REJECT`는 항상 진입을 막습니다. `shadow_mode`는 거부된 진입을 나중에 검증하려고 기록할지만 정하는 설정입니다.
@@ -156,16 +156,17 @@ AI 응답이 시간 초과되거나, API 오류가 나거나, 응답을 해석�
 
 | 프리셋 | 1년 수익률 | 최대 낙폭(MDD) | 승률 |
 | :--- | :---: | :---: | :---: |
-| 스윗 스팟(권장, `settings_5m_active.yaml`) | +12.88% | 23.37% | 99.61% |
+| **Profit Sweep 공격형(기본값, `settings_sweep_aggressive.yaml`)**, BTC 단독, $1,000 격리 시드, $10,000 예비금 대비 수익률 | +16.00% | 12.52% | - |
+| 스윗 스팟(`settings_5m_active.yaml`) | +12.88% | 23.37% | 99.61% |
 | 공격형(`5m-C`) | +16.03% | 23.18% | 99.47% |
 
 > **이 수치는 주의해서 보세요.** 체결 모델을 고치기 전에 나온 결과입니다. 지정가 진입과 익절이 가격에 닿기만 하면 체결된다고 가정했고, 승률에는 헷지 상계 손실이 빠져 있었고, ETH/SOL은 5분봉 데이터로 한 봉 늦게 체결됐고, "AI"는 오프라인 Mock 리뷰어였고, 파라미터를 평가 기간과 같은 1년 데이터로 골랐습니다(표본 내 검증). 지금 백테스터는 기본값이 `backtest.fill_model: conservative`입니다. 프리셋을 믿기 전에 워크포워드 도구로 다시 확인하세요.
 >
 > ```bash
-> python -m src.backtest.walk_forward --config config/settings_5m_active.yaml --fetch --days 365 --train-days 90 --test-days 30
+> python -m src.backtest.walk_forward --config config/settings_sweep_aggressive.yaml --config config/settings_5m_active.yaml --fetch --days 365 --train-days 90 --test-days 30
 > ```
 
-최대 낙폭이 20%를 넘고 승률이 매우 높은 것은 마틴게일 전략의 전형적인 모습입니다. 작은 수익이 자주 나고, 가끔 큰 손실이 납니다. 다른 전략과의 전체 비교는 [RESEARCH_RESULTS.md](RESEARCH_RESULTS.md), 상세 리포트는 [docs/Moneymaker_Strategy_Report.pdf](docs/Moneymaker_Strategy_Report.pdf)에 있습니다.
+최대 낙폭이 20%를 넘고 승률이 매우 높은 것은 마틴게일 전략의 전형적인 모습입니다. 작은 수익이 자주 나고, 가끔 큰 손실이 납니다. 다른 전략과의 전체 비교는 [RESEARCH_RESULTS.md](RESEARCH_RESULTS.md), 예전 v2.7 PDF 리포트(구버전 낙관적 체결 기준)는 [docs/legacy/](docs/legacy/)에 있습니다.
 
 ### 빠른 시작(윈도우)
 
@@ -189,8 +190,8 @@ python -m src.launcher
 | 파일 | 용도 |
 | :--- | :--- |
 | `.env` | API 키, 네트워크(데모/테스트넷/메인넷), AI 제공자. 절대 커밋하지 마세요. |
-| `config/settings_5m_active.yaml` | 권장 안정형 프리셋(스윗 스팟) |
-| `config/settings_sweep_aggressive.yaml` | 고위험 격리 시드 + 수익 스윕 프리셋 |
+| `config/settings_sweep_aggressive.yaml` | **기본 프리셋**(런처, `.bat`, CLI, 차트 최적화 공통): 고위험 격리 시드 + 수익 스윕 |
+| `config/settings_5m_active.yaml` | 스윗 스팟 저배율 프리셋 |
 | `config/settings.yaml` | 기본 설정 |
 
 ### 폴더 구조
@@ -203,7 +204,6 @@ src/backtest/    백테스트 엔진, 최적화, 리포트
 src/data/        Bybit 데이터·뉴스 수집
 web/             차트 대시보드와 모바일 모니터
 android_app/     안드로이드 앱(Chaquopy)
-external/        함께 포함된 외부 프로젝트(MIT 라이선스)
 tests/           pytest 테스트
 ```
 
@@ -213,3 +213,17 @@ tests/           pytest 테스트
 pip install -e ".[dev]"
 pytest
 ```
+
+---
+
+### Android APK / 안드로이드 APK
+
+APK files are no longer stored in git. Build it from `android_app/` and attach it to a GitHub Release. The last APK that was in the repository (built before the safety fixes) is still in the git history at `releases/Moneymaker.apk` in commit `7b1c361`.
+
+APK 파일은 더 이상 git에 넣지 않습니다. `android_app/`에서 빌드한 뒤 GitHub Release에 첨부하세요. 예전에 저장소에 있던 APK(안전 수정 이전 빌드)는 커밋 `7b1c361`의 `releases/Moneymaker.apk`로 git 기록에 남아 있습니다.
+
+### Acknowledgements / 참고한 프로젝트
+
+The AI desk's multi-seat review and veto pipeline (`src/ai/desk.py`) was inspired by [GrokDesk](https://github.com/GrokDesk/grokdesk) and [catminal](https://github.com/rgkdegen/catminal) (both MIT). Their source is no longer bundled in this repository.
+
+AI 데스크의 다중 심사·거부 구조(`src/ai/desk.py`)는 GrokDesk와 catminal(둘 다 MIT)을 참고했습니다. 원본 코드는 더 이상 저장소에 포함하지 않습니다.

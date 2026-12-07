@@ -48,6 +48,9 @@ from src.models import (
 
 logger = logging.getLogger(__name__)
 
+# Single default preset for launcher, .bat scripts, CLI and chart optimizer
+DEFAULT_CONFIG_PATH = "config/settings_sweep_aggressive.yaml"
+
 _DEFAULT_SYNTHETIC_PRICES: dict[str, float] = {
     "BTCUSDT": 42_000.0,
     "ETHUSDT": 2_400.0,
@@ -1279,12 +1282,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Override backtest.fill_model (default from YAML: conservative)",
     )
-    bt.add_argument("--config", type=str, default="config/settings.yaml", help="Path to settings YAML")
+    bt.add_argument("--config", type=str, default=DEFAULT_CONFIG_PATH, help="Path to settings YAML")
     bt.add_argument("--output", type=str, default=None, help="Output path for JSON/text report")
 
     # paper subcommand
     pp = sub.add_parser("paper", help="Run live Bybit WebSocket paper trading loop")
-    pp.add_argument("--config", type=str, default="config/settings.yaml", help="Path to settings YAML")
+    pp.add_argument("--config", type=str, default=DEFAULT_CONFIG_PATH, help="Path to settings YAML")
     pp.add_argument("--state", type=str, default=None, help="Optional state persistence JSON path")
     pp.add_argument("--no-ai", action="store_true", help="Disable AI Review Gate")
     pp.add_argument("--no-warmup", action="store_true", help="Skip REST historical candle warmup")
@@ -1292,7 +1295,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # live subcommand
     lv = sub.add_parser("live", help="Run live Bybit V5 order execution (requires --confirm-live)")
-    lv.add_argument("--config", type=str, default="config/settings.yaml", help="Path to settings YAML")
+    lv.add_argument("--config", type=str, default=DEFAULT_CONFIG_PATH, help="Path to settings YAML")
     lv.add_argument("--state", type=str, default="live_state.json", help="Path to live state JSON snapshot")
     lv.add_argument("--confirm-live", action="store_true", help="Explicit confirmation required for live trading")
     lv.add_argument("--mainnet", action="store_true", help="Force Bybit mainnet (overrides testnet config)")

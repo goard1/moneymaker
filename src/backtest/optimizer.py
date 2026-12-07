@@ -117,6 +117,9 @@ DEFAULT_ALPHA_CANDIDATES: list[dict[str, Any]] = [
 ]
 
 
+DEFAULT_PRESET = "config/settings_sweep_aggressive.yaml"
+
+
 class AlphaOptimizer:
     """Runs fast multi-preset backtests to discover top risk-adjusted setups."""
 
@@ -130,8 +133,8 @@ class AlphaOptimizer:
     ) -> list[AlphaCandidateResult]:
         if base_config is not None:
             cfg_base = base_config.model_copy(deep=True)
-        elif Path("config/settings.yaml").exists():
-            cfg_base = AppConfig.from_yaml("config/settings.yaml")
+        elif Path(DEFAULT_PRESET).exists():
+            cfg_base = AppConfig.from_yaml(DEFAULT_PRESET)
         else:
             cfg_base = AppConfig()
             cfg_base.risk.initial_capital = max(cfg_base.risk.initial_capital, 10_000.0)
@@ -210,8 +213,8 @@ class AlphaOptimizer:
 
         if base_config is not None:
             cfg_base = base_config.model_copy(deep=True)
-        elif Path("config/settings.yaml").exists():
-            cfg_base = AppConfig.from_yaml("config/settings.yaml")
+        elif Path(DEFAULT_PRESET).exists():
+            cfg_base = AppConfig.from_yaml(DEFAULT_PRESET)
         else:
             cfg_base = AppConfig()
             cfg_base.risk.initial_capital = max(cfg_base.risk.initial_capital, 10_000.0)

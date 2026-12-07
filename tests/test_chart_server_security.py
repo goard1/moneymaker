@@ -96,3 +96,52 @@ def test_remote_get_requires_token_only_when_configured(server, monkeypatch) -> 
     assert httpx.get(f"{base}/api/state?token=s3cret", trust_env=False).status_code == 200
     # Pages stay reachable so the token can be passed on first load
     assert httpx.get(f"{base}/", trust_env=False).status_code == 200
+
+
+def _fake_candles(n: int):
+    from src.models import Candle
+
+    return [
+        Candle(timestamp=1_700_000_000_000 + i * 60_000, open=100, high=101, low=99, close=100, volume=1)
+        for i in range(n)
+    ]
+
+
+def test_optimize_refuses_without_enough_real_candles(server, monkeypatch) -> None:
+    import src.execution.chart_server as cs
+
+    monkeypatch.setattr(cs, "fetch_recent_1m_candles", lambda sym, days: _fake_candles(100))
+    base, _ = server
+    r = httpx.post(f"{base}/api/optimize", json={"symbol": "BTCUSDT"}, trust_env=False)
+    assert r.status_code == 400
+    body = r.json()
+    assert body["ok"] is False
+    assert "합성" in body["error"]
+
+
+def test_optimize_uses_real_candles_and_reports_source(server, monkeypatch, tmp_path: Path) -> None:
+    import shutil
+
+    import src.execution.chart_server as cs
+
+    repo_root = Path(__file__).resolve().parents[1]
+    (tmp_path / "config").mkdir(exist_ok=True)
+    shutil.copy(repo_root / cs.DEFAULT_PRESET_PATH, tmp_path / cs.DEFAULT_PRESET_PATH)
+
+    seen: dict = {}
+    monkeypatch.setattr(cs, "fetch_recent_1m_candles", lambda sym, days: seen.update(days=days) or _fake_candles(1500))
+
+    def fake_optimize(self, symbol, candles_1m, start_price, base_config):
+        seen["n"] = len(candles_1m)
+        seen["fill_model"] = base_config.backtest.fill_model
+        return []
+
+    monkeypatch.setattr(cs.AlphaOptimizer, "optimize", fake_optimize)
+    base, _ = server
+    r = httpx.post(f"{base}/api/optimize", json={"symbol": "btcusdt", "days": 99}, trust_env=False)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["symbol"] == "BTCUSDT"
+    assert body["data"]["source"] == "bybit_1m"
+    assert body["data"]["candles"] == 1500
+    assert seen == {"days": cs.OPTIMIZE_MAX_DAYS, "n": 1500, "fill_model": "conservative"}
