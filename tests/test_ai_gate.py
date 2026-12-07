@@ -792,3 +792,57 @@ def test_entry_review_persistent_error_still_fails_safe(tmp_path: Path) -> None:
     gate = _priority_gate(tmp_path, MockAIReviewer(raise_error=RuntimeError("429")))
     out, dec = asyncio.run(gate.evaluate_order(_make_intent(), _make_context()))
     assert out is None and dec is not None and dec.decision == AIDecisionType.REJECT
+
+
+def test_cooldown_reuses_prior_approve_decision_on_tick_move(tmp_path: Path) -> None:
+    reviewer = MockAIReviewer()
+    gate = _priority_gate(
+        tmp_path,
+        reviewer,
+        max_calls_per_hour=10,
+        symbol_cooldown_seconds=180,
+        entry_cache_ttl_seconds=180,
+    )
+    t0 = 1_700_000_000_000
+    out1, dec1 = asyncio.run(
+        gate.evaluate_order(_make_intent(side=Side.LONG, target_layer=3), _make_context(price=65000.0, timestamp_ms=t0))
+    )
+    assert out1 is not None and dec1 is not None and dec1.decision == AIDecisionType.APPROVE
+    assert len(reviewer.entry_calls) == 1
+
+    # 20s later, price moved slightly (exact price cache miss) while still inside 180s cooldown.
+    # Should reuse the prior APPROVE verdict instead of failing safe with REJECT.
+    out2, dec2 = asyncio.run(
+        gate.evaluate_order(_make_intent(side=Side.LONG, target_layer=3), _make_context(price=65005.0, timestamp_ms=t0 + 20_000))
+    )
+    assert out2 is not None and dec2 is not None and dec2.decision == AIDecisionType.APPROVE
+    assert len(reviewer.entry_calls) == 1
+
+
+def test_cooldown_reuses_prior_reject_decision_on_tick_move(tmp_path: Path) -> None:
+    reject_dec = AIDecision(
+        decision=AIDecisionType.REJECT,
+        size_multiplier=0.0,
+        regime=MarketRegime.DOWNTREND,
+        confidence=0.9,
+        reason="knife catch",
+    )
+    reviewer = MockAIReviewer(entry_decision=reject_dec)
+    gate = _priority_gate(
+        tmp_path,
+        reviewer,
+        max_calls_per_hour=10,
+        symbol_cooldown_seconds=180,
+        entry_cache_ttl_seconds=180,
+    )
+    t0 = 1_700_000_000_000
+    out1, _ = asyncio.run(
+        gate.evaluate_order(_make_intent(side=Side.LONG, target_layer=3), _make_context(price=65000.0, timestamp_ms=t0))
+    )
+    out2, dec2 = asyncio.run(
+        gate.evaluate_order(_make_intent(side=Side.LONG, target_layer=3), _make_context(price=65005.0, timestamp_ms=t0 + 20_000))
+    )
+    assert out1 is None and out2 is None
+    assert dec2 is not None and dec2.decision == AIDecisionType.REJECT
+    assert len(reviewer.entry_calls) == 1
+

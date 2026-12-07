@@ -136,8 +136,15 @@ class RiskManager:
         peak_equity_or_initial: float,
         unrealized_pnl_total: float,
         current_time_ms: int,
+        risk_unit_equity: float | None = None,
     ) -> bool:
-        """Check account drawdown / unrealized loss circuit breaker and enforce cooldown."""
+        """Check account drawdown / unrealized loss circuit breaker and enforce cooldown.
+
+        When ``risk_unit_equity`` is provided (e.g. Profit-Sweep ``active_wallet_unit``
+        while the account holds extra funds), both realized drawdown from peak and
+        unrealized loss are measured against ``min(peak_equity_or_initial, risk_unit_equity)``
+        so accumulated realized losses still trigger the breaker.
+        """
         if self._cooldown_until_ms is not None:
             if current_time_ms < self._cooldown_until_ms:
                 return True
@@ -148,8 +155,13 @@ class RiskManager:
         triggered = total_equity <= 0.0
 
         if not triggered and peak_equity_or_initial > 0.0:
-            equity_dd = (total_equity - peak_equity_or_initial) / peak_equity_or_initial
-            unrealized_dd = unrealized_pnl_total / peak_equity_or_initial
+            denom = (
+                min(peak_equity_or_initial, risk_unit_equity)
+                if risk_unit_equity is not None and risk_unit_equity > 0.0
+                else peak_equity_or_initial
+            )
+            equity_dd = (total_equity - peak_equity_or_initial) / denom
+            unrealized_dd = unrealized_pnl_total / denom
             if equity_dd <= -dd_threshold or unrealized_dd <= -dd_threshold:
                 triggered = True
 

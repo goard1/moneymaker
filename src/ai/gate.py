@@ -216,6 +216,7 @@ class AIReviewGate:
         self._regime_cache: dict[str, CachedRegime] = {}
         self.desk = TradingDesk(self.config)
         self._entry_cache: dict[tuple[str, str, int, float], tuple[int, AIDecision]] = {}
+        self._last_review_by_key: dict[str, tuple[int, AIDecision]] = {}
 
     def get_cached_regime(self, symbol: str) -> CachedRegime | None:
         """Return the cached regime record for ``symbol``, if any."""
@@ -446,6 +447,26 @@ class AIReviewGate:
             review_key, now_ms=now_ms, pool="entry"
         )
         if not allowed:
+            # If blocked only by per-leg cooldown (not budget/quota exhaustion),
+            # reuse the recent LLM verdict that triggered the cooldown instead of
+            # turning a prior APPROVE into a false fail-safe REJECT on a 1-tick move.
+            if guard_reason.startswith("symbol_cooldown("):
+                prev_review = self._last_review_by_key.get(review_key)
+                cd_ms = max(0, self.config.symbol_cooldown_seconds) * 1000
+                if prev_review is not None and 0 <= (now_ms - prev_review[0]) < cd_ms:
+                    _, prev_dec = prev_review
+                    self.desk.cost_tracker.record_saved("cache", self.config.model)
+                    self.desk.record_ticket(
+                        intent, eval_context, sig_s, whale_s, desk_s, False,
+                        "CACHED", False, 0.0, f"Cooldown reuse ({prev_dec.decision.value})",
+                    )
+                    if prev_dec.decision == AIDecisionType.REJECT:
+                        return None, prev_dec
+                    if prev_dec.decision == AIDecisionType.REDUCE:
+                        scaled_qty = intent.qty * prev_dec.size_multiplier
+                        return (intent.model_copy(update={"qty": scaled_qty}), prev_dec) if scaled_qty > 0 else (None, prev_dec)
+                    return intent, prev_dec
+
             self.desk.cost_tracker.record_saved("budget", self.config.model)
             # A high-risk entry that cannot be reviewed follows the same fail-safe
             # policy as an API error (spec 3.3: REJECT by default). Set
@@ -488,6 +509,7 @@ class AIReviewGate:
                 self.config.model, review_key, now_ms=now_ms, pool="entry"
             )
             self._entry_cache[cache_key] = (now_ms, decision)
+            self._last_review_by_key[review_key] = (now_ms, decision)
         except Exception as exc:
             elapsed_ms = (time.perf_counter() - start) * 1000.0
             logger.warning(

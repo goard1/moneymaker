@@ -937,10 +937,16 @@ async def run_live_command(args: argparse.Namespace) -> int:
                     for s, p in pos_map.items()
                     if mark_prices.get(s, 0.0) > 0.0
                 )
-                # With Profit-Sweep the bot only risks active_wallet_unit, so (like the
-                # backtest engine) the CB drawdown is measured against that wallet.
-                cb_anchor = min(peak_equity, active_wallet_unit) if ps_cfg.enabled else peak_equity
-                if risk_manager.check_circuit_breaker(total_equity, cb_anchor, u_pnl_total, now_ms):
+                # With Profit-Sweep the bot only risks active_wallet_unit, so both realized
+                # drawdown from peak_equity and unrealized loss are scaled against active_wallet_unit.
+                cb_risk_unit = active_wallet_unit if ps_cfg.enabled else None
+                if risk_manager.check_circuit_breaker(
+                    total_equity,
+                    peak_equity,
+                    u_pnl_total,
+                    now_ms,
+                    risk_unit_equity=cb_risk_unit,
+                ):
                     has_any_open = any(p.long_leg.is_open or p.short_leg.is_open for p in pos_map.values())
                     if has_any_open:
                         logger.critical(

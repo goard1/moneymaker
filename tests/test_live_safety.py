@@ -255,3 +255,28 @@ def test_state_file_roundtrip_is_json(tmp_path: Path) -> None:
     p.write_text(json.dumps(payload))
     restored, peak = hydrate_live_risk_state(json.loads(p.read_text()), RiskManager(_cfg()), 0)
     assert restored is False and peak == 1.0
+
+
+def test_profit_sweep_circuit_breaker_catches_realized_dd_above_wallet_unit() -> None:
+    cfg = _cfg()
+    cfg.risk.circuit_breaker_dd_pct = 0.20
+    rm = RiskManager(cfg)
+
+    # Account holds $5,000, active_wallet_unit is $1,000.
+    # A -$150 realized loss (-15% of wallet_unit) does not trigger 20% CB.
+    assert not rm.check_circuit_breaker(
+        total_equity=4_850.0,
+        peak_equity_or_initial=5_000.0,
+        unrealized_pnl_total=0.0,
+        current_time_ms=1_000,
+        risk_unit_equity=1_000.0,
+    )
+    # A -$210 realized loss (-21% of wallet_unit) MUST trigger CB even though total_equity > wallet_unit.
+    assert rm.check_circuit_breaker(
+        total_equity=4_790.0,
+        peak_equity_or_initial=5_000.0,
+        unrealized_pnl_total=0.0,
+        current_time_ms=2_000,
+        risk_unit_equity=1_000.0,
+    )
+
