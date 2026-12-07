@@ -21,3 +21,4 @@ android_app/app/src/main/python/src/
 android_app/app/src/main/python/bundled_assets/
 
 .coverage
+*.egg-info/
