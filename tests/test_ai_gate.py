@@ -661,8 +661,10 @@ def test_api_cost_tracker_budget_guard_and_projection(tmp_path: Path) -> None:
     out2, dec2 = asyncio.run(
         gate.evaluate_order(_make_intent(requires_ai_review=True), _make_context(price=65100.0, timestamp_ms=t0 + 10_000))
     )
-    assert out2 is not None
+    # Budget-blocked high-risk entries follow fail_safe_on_error (REJECT) instead of failing open
+    assert out2 is None
     assert dec2 is not None and dec2.provider == "desk_guard"
+    assert dec2.decision == AIDecisionType.REJECT
     assert gate.desk.cost_tracker.calls_today == 1
     assert gate.desk.cost_tracker.budget_skips == 1
 
@@ -670,3 +672,25 @@ def test_api_cost_tracker_budget_guard_and_projection(tmp_path: Path) -> None:
     assert summary["projected_monthly_usd"] >= 0.0
     assert summary["est_saved_usd"] > 0.0
 
+
+
+def test_budget_guard_can_be_configured_to_approve(tmp_path: Path) -> None:
+    reviewer = MockAIReviewer()
+    cfg = AIGateConfig(
+        shadow_mode=False,
+        max_calls_per_hour=1,
+        max_calls_per_day=5,
+        entry_cache_ttl_seconds=0,
+        symbol_cooldown_seconds=0,
+        budget_exhausted_action=AIDecisionType.APPROVE,
+    )
+    gate = AIReviewGate(reviewer, cfg)
+    gate.desk.ledger_path = tmp_path / "desk_ledger.jsonl"
+    gate.desk.cost_tracker.report_path = tmp_path / "ai_cost_report.json"
+    t0 = 1_700_000_000_000
+    asyncio.run(gate.evaluate_order(_make_intent(requires_ai_review=True), _make_context(price=65000.0, timestamp_ms=t0)))
+    out2, dec2 = asyncio.run(
+        gate.evaluate_order(_make_intent(requires_ai_review=True), _make_context(price=65100.0, timestamp_ms=t0 + 10_000))
+    )
+    assert out2 is not None
+    assert dec2 is not None and dec2.decision == AIDecisionType.APPROVE

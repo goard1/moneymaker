@@ -304,7 +304,11 @@ class AIGateConfig(BaseModel):
     ai_required_from_layer: int = 3
     require_ai_on_countertrend: bool = True
     fail_safe_on_error: AIDecisionType = AIDecisionType.REJECT
+    # Only controls shadow LOGGING of REJECT/REDUCE decisions. AI REJECT always blocks the entry.
     shadow_mode: bool = True
+    # What to do with a high-risk entry when the API budget/cooldown guard blocks the LLM call.
+    # None = follow fail_safe_on_error (REJECT by default).
+    budget_exhausted_action: AIDecisionType | None = None
     desk_enabled: bool = True
     gate_min_score: float = 0.50
     max_calls_per_hour: int = 12

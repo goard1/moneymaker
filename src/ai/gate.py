@@ -421,12 +421,22 @@ class AIReviewGate:
         allowed, guard_reason = self.desk.cost_tracker.can_call_api(intent.symbol, now_ms=now_ms)
         if not allowed:
             self.desk.cost_tracker.record_saved("budget", self.config.model)
+            # A high-risk entry that cannot be reviewed follows the same fail-safe
+            # policy as an API error (spec 3.3: REJECT by default). Set
+            # ``budget_exhausted_action: APPROVE`` to restore the old fail-open behaviour.
+            guard_action = self.config.budget_exhausted_action or self.config.fail_safe_on_error
+            if guard_action == AIDecisionType.REJECT:
+                guard_mult = 0.0
+            elif guard_action == AIDecisionType.REDUCE:
+                guard_mult = 0.5
+            else:
+                guard_mult = 1.0
             guard_decision = AIDecision(
-                decision=AIDecisionType.APPROVE,
-                size_multiplier=1.0,
+                decision=guard_action,
+                size_multiplier=guard_mult,
                 regime=eval_context.regime_1h,
                 confidence=desk_s,
-                reason=f"Budget/Cooldown guard ({guard_reason}); desk score={desk_s}",
+                reason=f"Budget/Cooldown guard ({guard_reason}) -> {guard_action.value}; desk score={desk_s}",
                 latency_ms=0.0,
                 provider="desk_guard",
                 is_fallback=True,
@@ -435,6 +445,11 @@ class AIReviewGate:
                 intent, eval_context, sig_s, whale_s, desk_s, False,
                 "BUDGET_GUARD", False, 0.0, guard_reason,
             )
+            if guard_action == AIDecisionType.REJECT:
+                self._record_shadow_if_needed(intent, eval_context, guard_decision)
+                return None, guard_decision
+            if guard_action == AIDecisionType.REDUCE:
+                return intent.model_copy(update={"qty": intent.qty * guard_mult}), guard_decision
             return intent, guard_decision
 
         start = time.perf_counter()

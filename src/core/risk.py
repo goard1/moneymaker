@@ -27,6 +27,22 @@ class RiskManager:
     def cooldown_until_ms(self) -> int | None:
         return self._cooldown_until_ms
 
+    def restore_cooldown(self, cooldown_until_ms: int | None, current_time_ms: int) -> bool:
+        """Restore a persisted circuit-breaker cooldown (e.g. after a process restart).
+
+        Returns True if the restored cooldown is still active at ``current_time_ms``.
+        """
+        if cooldown_until_ms is None:
+            return False
+        try:
+            until = int(cooldown_until_ms)
+        except (TypeError, ValueError):
+            return False
+        if until <= current_time_ms:
+            return False
+        self._cooldown_until_ms = until
+        return True
+
     def is_in_cooldown(self, current_time_ms: int) -> bool:
         """Return True if circuit breaker cooldown is currently active."""
         return self._cooldown_until_ms is not None and current_time_ms < self._cooldown_until_ms
