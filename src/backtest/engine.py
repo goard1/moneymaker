@@ -279,8 +279,15 @@ class HedgeBacktestEngine:
         funding_by_symbol: dict[str, list[dict[str, Any]]] | None = None,
         use_ai_gate: bool = False,
         ai_gate: AIReviewGate | None = None,
+        trade_start_ms: int | None = None,
     ) -> BacktestResult:
-        """Run chronological 1m simulation across all configured symbols."""
+        """Run chronological 1m simulation across all configured symbols.
+
+        ``trade_start_ms``: bars before this time only warm up indicators; no
+        entries are placed and the equity curve / drawdown start here. Used by
+        walk-forward testing so each out-of-sample window starts with warm
+        indicators instead of a cold start.
+        """
         self.risk_manager = RiskManager(self.config)
         initial_capital = float(self.config.risk.initial_capital)
         ps_cfg = self.config.risk.profit_sweep
@@ -988,7 +995,8 @@ class HedgeBacktestEngine:
             check_profit_sweep_when_flat()
 
             # 6. Closed 5m bar boundaries -> Entry & DCA evaluation
-            if closed_5m_symbols and not self.risk_manager.is_in_cooldown(ts):
+            trading_live = trade_start_ms is None or ts >= trade_start_ms
+            if trading_live and closed_5m_symbols and not self.risk_manager.is_in_cooldown(ts):
                 for sym in closed_5m_symbols:
                     c5_idx = idx_5m[sym]
                     if c5_idx < 0:
@@ -1080,6 +1088,8 @@ class HedgeBacktestEngine:
                 equity_end = reserve_base + vault_swept_total + cash + u_pnl_end - total_capital_injected
             else:
                 equity_end = cash + u_pnl_end
+            if not trading_live:
+                continue
             peak_equity = max(peak_equity, equity_end)
             if peak_equity > 0.0:
                 dd_pct = ((peak_equity - equity_end) / peak_equity) * 100.0
