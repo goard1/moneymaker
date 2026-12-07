@@ -686,7 +686,7 @@
   },
   "backtest_real": {
     "return_pct": -0.29098789525362007,
-    "profit_vs_injected": 8134.9688907620075,
+    "profit": -29.098789525362008,
     "mdd_pct": 24.517264978624663,
     "blowups": 2.0,
     "liquidations": 0.0,
@@ -748,7 +748,7 @@
     "block_minutes": 1,
     "real": {
       "return_pct": -0.29098789525362007,
-      "profit_vs_injected": 8134.9688907620075,
+      "profit": -29.098789525362008,
       "mdd_pct": 24.517264978624663,
       "blowups": 2.0,
       "liquidations": 0.0,
@@ -760,7 +760,7 @@
     "null": [
       {
         "return_pct": -10.54916669169448,
-        "profit_vs_injected": 7575.788039983552,
+        "profit": -1054.9166691694481,
         "mdd_pct": 17.988623279599636,
         "blowups": 2.0,
         "liquidations": 0.0,
@@ -771,7 +771,7 @@
       },
       {
         "return_pct": 46.43916228084272,
-        "profit_vs_injected": 17593.38084160729,
+        "profit": 4643.916228084272,
         "mdd_pct": 19.40592143784533,
         "blowups": 2.0,
         "liquidations": 0.0,
@@ -782,7 +782,7 @@
       },
       {
         "return_pct": -16.573308889034305,
-        "profit_vs_injected": 5451.504665045821,
+        "profit": -1657.3308889034306,
         "mdd_pct": 21.409681706102422,
         "blowups": 2.0,
         "liquidations": 0.0,
@@ -793,7 +793,7 @@
       },
       {
         "return_pct": -0.8618497023529563,
-        "profit_vs_injected": 8807.94569430847,
+        "profit": -86.18497023529562,
         "mdd_pct": 23.803871694153248,
         "blowups": 3.0,
         "liquidations": 0.0,
@@ -803,15 +803,15 @@
         "funding": 13.546978086640653
       }
     ],
-    "null_profit_mean": 9857.154810236283,
-    "null_profit_std": 5340.549925480163,
-    "real_beats_null_share": 0.5
+    "null_profit_mean": 461.3709249440244,
+    "null_profit_std": 2862.4889004285,
+    "real_beats_null_share": 0.75
   },
   "null_block_1440m": {
     "block_minutes": 1440,
     "real": {
       "return_pct": -0.29098789525362007,
-      "profit_vs_injected": 8134.9688907620075,
+      "profit": -29.098789525362008,
       "mdd_pct": 24.517264978624663,
       "blowups": 2.0,
       "liquidations": 0.0,
@@ -823,7 +823,7 @@
     "null": [
       {
         "return_pct": 50.237590977995694,
-        "profit_vs_injected": 17271.078893105994,
+        "profit": 5023.75909779957,
         "mdd_pct": 22.035260671051805,
         "blowups": 3.0,
         "liquidations": 0.0,
@@ -834,7 +834,7 @@
       },
       {
         "return_pct": -10.561297810956676,
-        "profit_vs_injected": 6097.216140712196,
+        "profit": -1056.1297810956676,
         "mdd_pct": 21.72878015828522,
         "blowups": 2.0,
         "liquidations": 0.0,
@@ -845,7 +845,7 @@
       },
       {
         "return_pct": 8.8271188776246,
-        "profit_vs_injected": 10324.652789652697,
+        "profit": 882.7118877624598,
         "mdd_pct": 24.123196774972328,
         "blowups": 3.0,
         "liquidations": 0.0,
@@ -856,7 +856,7 @@
       },
       {
         "return_pct": -7.311352897312117,
-        "profit_vs_injected": 8247.05041917927,
+        "profit": -731.1352897312117,
         "mdd_pct": 26.58947134020142,
         "blowups": 1.0,
         "liquidations": 0.0,
@@ -866,8 +866,8 @@
         "funding": -23.48624374634757
       }
     ],
-    "null_profit_mean": 10484.99956066254,
-    "null_profit_std": 4842.094708334617,
-    "real_beats_null_share": 0.25
+    "null_profit_mean": 1029.8014786837875,
+    "null_profit_std": 2794.359815409806,
+    "real_beats_null_share": 0.5
   }
 }
