@@ -1172,13 +1172,9 @@ async def run_live_command(args: argparse.Namespace) -> int:
                                 # Periodic AI regime check (cached regime_refresh_minutes) so an
                                 # EXTREME_RISK verdict also blocks L1/L2 entries, as in the backtest.
                                 # Only for entries that get no AI review of their own (L3+ reviews
-                                # already return a regime), and only while at least half of the
-                                # hourly/daily API quota is still free, so these background checks
-                                # can never starve the L3+ reviews (which fail safe to REJECT).
-                                if (
-                                    not intent.requires_ai_review
-                                    and ai_gate.desk.cost_tracker.has_headroom(0.5, now_ms)
-                                ):
+                                # already return a regime). These checks draw on a separate
+                                # "background" quota, so they can never use up the L3+ review quota.
+                                if not intent.requires_ai_review:
                                     await ai_gate.refresh_regime_if_needed(sym, ctx)
                                 gated, ai_dec = await ai_gate.evaluate_order(intent, ctx)
                                 if gated is None:

@@ -319,6 +319,14 @@ class AIGateConfig(BaseModel):
     max_calls_per_day: int = 100
     daily_budget_usd: float = 0.50
     symbol_cooldown_seconds: int = 180
+    # Background AI calls (periodic regime checks) have their OWN quota and never
+    # count against the entry-review limits above (max_calls_*, daily_budget_usd).
+    background_max_calls_per_hour: int = 4
+    background_max_calls_per_day: int = 48
+    background_budget_usd: float = 0.10
+    # One quick retry of an entry review after a transient provider error
+    # (e.g. 429 rate limit), if enough of timeout_seconds is left.
+    entry_review_retry: bool = True
     entry_cache_ttl_seconds: int = 180
     krw_per_usd: float = 1400.0
 
