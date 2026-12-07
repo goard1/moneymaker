@@ -1,6 +1,29 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
+<script>
+/* Moneymaker: attach MONEYMAKER_CHART_TOKEN (from ?token=... or localStorage) to same-origin API calls */
+(function () {
+  try {
+    var q = new URLSearchParams(window.location.search).get("token");
+    if (q) { localStorage.setItem("mm_chart_token", q); }
+    var tok = localStorage.getItem("mm_chart_token");
+    if (!tok || !window.fetch) { return; }
+    var orig = window.fetch.bind(window);
+    window.fetch = function (input, init) {
+      var url = typeof input === "string" ? input : (input && input.url) || "";
+      var sameOrigin = url.indexOf("/") === 0 || url.indexOf(window.location.origin) === 0;
+      if (sameOrigin) {
+        init = init || {};
+        var h = new Headers(init.headers || {});
+        h.set("X-Moneymaker-Token", tok);
+        init.headers = h;
+      }
+      return orig(input, init);
+    };
+  } catch (e) {}
+})();
+</script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Moneymaker Supercharts · TradingView Pro</title>
