@@ -303,11 +303,10 @@ def sign_flip_surrogates(
 
 
 def _summary(res: BacktestResult) -> dict[str, float]:
-    injected = res.total_capital_injected or res.initial_capital
-    profit = res.final_equity + res.vault_swept_total - injected
+    # final_equity is whole-bankroll equity (reserve + vault + sub-account - refills)
     return {
         "return_pct": res.total_return_pct,
-        "profit_vs_injected": profit,
+        "profit": res.final_equity - res.initial_capital,
         "mdd_pct": res.max_drawdown_pct,
         "blowups": float(res.blowup_count),
         "liquidations": float(res.liquidations),
@@ -336,14 +335,14 @@ def null_model_test(
         surrogate = sign_flip_surrogates(candles, seed + k, block_minutes)
         nulls.append(_summary(HedgeBacktestEngine(cfg).run(surrogate, funding)))
     real_s = _summary(real)
-    null_profits = np.array([n["profit_vs_injected"] for n in nulls]) if nulls else np.zeros(0)
+    null_profits = np.array([n["profit"] for n in nulls]) if nulls else np.zeros(0)
     return {
         "block_minutes": block_minutes,
         "real": real_s,
         "null": nulls,
         "null_profit_mean": float(null_profits.mean()) if len(null_profits) else float("nan"),
         "null_profit_std": float(null_profits.std(ddof=1)) if len(null_profits) > 1 else float("nan"),
-        "real_beats_null_share": float(np.mean(real_s["profit_vs_injected"] > null_profits))
+        "real_beats_null_share": float(np.mean(real_s["profit"] > null_profits))
         if len(null_profits)
         else float("nan"),
     }
