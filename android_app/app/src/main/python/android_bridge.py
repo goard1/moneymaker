@@ -151,6 +151,7 @@ def get_settings_json() -> str:
             "compound_mode": os.getenv("MONEYMAKER_COMPOUND_MODE", "ratchet"),
             "ai_mode": os.getenv("MONEYMAKER_AI_MODE", "local"),
             "gemini_api_key": os.getenv("GEMINI_API_KEY", ""),
+            "auto_sweep_transfer": os.getenv("BYBIT_AUTO_SWEEP_TRANSFER", "false"),
         },
         ensure_ascii=False,
     )
@@ -164,6 +165,7 @@ def save_settings(
     compound_mode: str,
     ai_mode: str,
     gemini_api_key: str,
+    auto_sweep_transfer: str = "false",
 ) -> str:
     net = (network or "demo").strip().lower()
     if net == "mainnet":
@@ -175,6 +177,10 @@ def save_settings(
     else:
         testnet_str = "true"
         base_url = "https://api-demo.bybit.com"
+
+    xfer = (auto_sweep_transfer or "false").strip().lower()
+    if xfer not in ("internal", "universal", "false"):
+        xfer = "false"
 
     _upsert_env(
         {
@@ -188,6 +194,8 @@ def save_settings(
             "MONEYMAKER_AI_MODE": (ai_mode or "local").strip().lower(),
             "AI_PROVIDER": "gemini",
             "GEMINI_API_KEY": (gemini_api_key or "").strip(),
+            "BYBIT_AUTO_SWEEP_TRANSFER": xfer,
+            "BYBIT_SWEEP_TO_ACCOUNT": "FUND",
         }
     )
     return get_status_json()

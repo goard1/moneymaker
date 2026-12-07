@@ -23,6 +23,7 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Spinner;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -51,7 +52,7 @@ public class MainActivity extends AppCompatActivity {
     private static final String[] PRESET_VALUES = {"preset1", "preset3"};
 
     private static final String[] COMP_LABELS = {
-            "90/10 래칫 복리 (기본 · 청산 시 절반 감속)",
+            "90/10 래칫 복리 (상한 없음 · 청산 시 남은 자산 10%)",
             "계단식 10% 복리 ($10,000+ 이후 증액)",
             "고정 $1,000 (복리 OFF)"
     };
@@ -69,6 +70,7 @@ public class MainActivity extends AppCompatActivity {
     private TextView urlInfoText;
     private TextView lastLogText;
     private Spinner netSpinner, presetSpinner, compSpinner, aiSpinner;
+    private Switch autoSweepSwitch;
     private EditText bybitKeyInput, bybitSecretInput, geminiKeyInput;
     private ScrollView setupPane;
     private LinearLayout chartPane;
@@ -182,6 +184,30 @@ public class MainActivity extends AppCompatActivity {
         presetSpinner = addLabeledSpinner(body, "2. 전략 프리셋 (L3+ AI 차단 ON)", PRESET_LABELS);
         compSpinner = addLabeledSpinner(body, "3. 복리 방식 (계좌 분리 유지)", COMP_LABELS);
         aiSpinner = addLabeledSpinner(body, "4. AI 보조 엔진 (무료 지원)", AI_LABELS);
+
+        // 5. Auto Vault Isolation Toggle (UNIFIED -> FUND)
+        LinearLayout sweepCard = new LinearLayout(this);
+        sweepCard.setOrientation(LinearLayout.VERTICAL);
+        sweepCard.setBackgroundColor(Color.parseColor("#1E222D"));
+        sweepCard.setPadding(24, 18, 24, 18);
+        LinearLayout.LayoutParams sweepCardLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        sweepCardLp.topMargin = 16;
+
+        autoSweepSwitch = new Switch(this);
+        autoSweepSwitch.setText("5. 자동 금고 격리 (UNIFIED → FUND)");
+        autoSweepSwitch.setTextColor(Color.parseColor("#FFFFFF"));
+        autoSweepSwitch.setTextSize(13);
+        autoSweepSwitch.setTypeface(null, Typeface.BOLD);
+        sweepCard.addView(autoSweepSwitch);
+
+        TextView sweepHint = new TextView(this);
+        sweepHint.setText("목표 도달 시 수익 90%를 같은 계좌 FUND 금고로 자동 이체 (Bybit API에 Account Transfer 권한 필요 · Demo에서는 자동 생략)");
+        sweepHint.setTextColor(Color.parseColor("#9CA3AF"));
+        sweepHint.setTextSize(11);
+        sweepHint.setPadding(0, 6, 0, 0);
+        sweepCard.addView(sweepHint);
+        body.addView(sweepCard, sweepCardLp);
 
         // API Keys
         bybitKeyInput = addLabeledInput(body, "Bybit API Key", "BYBIT_API_KEY 입력", false);
@@ -304,6 +330,10 @@ public class MainActivity extends AppCompatActivity {
             setSpinnerByValue(presetSpinner, PRESET_VALUES, o.optString("preset", "preset1"));
             setSpinnerByValue(compSpinner, COMP_VALUES, o.optString("compound_mode", "ratchet"));
             setSpinnerByValue(aiSpinner, AI_VALUES, o.optString("ai_mode", "local"));
+            String xfer = o.optString("auto_sweep_transfer", "false").trim().toLowerCase();
+            autoSweepSwitch.setChecked(
+                    "internal".equals(xfer) || "inter".equals(xfer) || "same_uid".equals(xfer)
+            );
         } catch (Exception ignored) {
         }
     }
@@ -344,12 +374,13 @@ public class MainActivity extends AppCompatActivity {
         String preset = PRESET_VALUES[presetSpinner.getSelectedItemPosition()];
         String comp = COMP_VALUES[compSpinner.getSelectedItemPosition()];
         String ai = AI_VALUES[aiSpinner.getSelectedItemPosition()];
+        String autoSweep = autoSweepSwitch.isChecked() ? "internal" : "false";
 
         new Thread(() -> {
             try {
                 PyObject bridge = Python.getInstance().getModule("android_bridge");
                 String statusJson = bridge.callAttr(
-                        "save_settings", key, sec, net, preset, comp, ai, gem
+                        "save_settings", key, sec, net, preset, comp, ai, gem, autoSweep
                 ).toString();
                 handler.post(() -> {
                     applyStatusToUi(statusJson);

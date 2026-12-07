@@ -562,11 +562,41 @@ def _run_launcher() -> int:
                 input("Enter를 눌러 종료하세요...")
                 return 1
 
+        # [4] Auto Vault Isolation Toggle (UNIFIED -> FUND) for Testnet / Mainnet
+        auto_xfer_label = "OFF (Demo에서는 거래소 정책상 미지원)"
+        if mode in ("2", "3"):
+            cur_xfer = (os.getenv("BYBIT_AUTO_SWEEP_TRANSFER") or "false").strip().lower()
+            cur_is_on = cur_xfer in ("internal", "inter", "same_uid", "universal", "sub_to_main", "main", "true", "1", "yes")
+            default_pick = "1" if cur_is_on else "2"
+            print()
+            print("========================================================")
+            print("  [4] 자동 금고 격리 (같은 계좌 내 UNIFIED → FUND)")
+            print("========================================================")
+            print(f"  현재 설정 : {'ON (' + cur_xfer + ')' if cur_is_on else 'OFF'}")
+            print("  1. ON  - 목표 도달 시 수익 90%를 같은 계좌 FUND 금고로 자동 이체")
+            print("           (Bybit API 키에 'Account Transfer' 권한 체크 필요)")
+            print("  2. OFF - 수동 이체 안내만 표시")
+            xfer_pick = input(f"번호 입력 [Enter={default_pick}]: ").strip() or default_pick
+            if xfer_pick == "1":
+                new_xfer = "universal" if cur_xfer in ("universal", "sub_to_main", "main") else "internal"
+                upsert_env_vars(env_path, {
+                    "BYBIT_AUTO_SWEEP_TRANSFER": new_xfer,
+                    "BYBIT_SWEEP_TO_ACCOUNT": (os.getenv("BYBIT_SWEEP_TO_ACCOUNT") or "FUND").strip().upper(),
+                })
+                os.environ["BYBIT_AUTO_SWEEP_TRANSFER"] = new_xfer
+                os.environ["BYBIT_SWEEP_TO_ACCOUNT"] = (os.getenv("BYBIT_SWEEP_TO_ACCOUNT") or "FUND").strip().upper()
+                auto_xfer_label = f"ON ({'서브→메인' if new_xfer == 'universal' else '같은 계좌 UNIFIED→FUND'} 자동 격리)"
+            else:
+                upsert_env_vars(env_path, {"BYBIT_AUTO_SWEEP_TRANSFER": "false"})
+                os.environ["BYBIT_AUTO_SWEEP_TRANSFER"] = "false"
+                auto_xfer_label = "OFF (수동 이체 안내)"
+
         print()
         print("========================================================")
         print(f"  네트워크  : {net_label} ({os.environ['BYBIT_BASE_URL']})")
         print(f"  설정 파일 : {config_path}")
         print(f"  복리 방식 : {comp_label}")
+        print(f"  자동 격리 : {auto_xfer_label}")
         print(f"  AI 모드   : {os.getenv('MONEYMAKER_AI_MODE', 'gemini')}")
         print("  중지 방법 : Ctrl + C")
         print("========================================================")
