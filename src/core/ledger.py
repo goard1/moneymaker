@@ -184,6 +184,12 @@ class SweepWallet:
             return cash + unrealized - self.reserve_base
         return self.vault_swept_total + cash + unrealized - self.total_capital_injected
 
+    def _max_wallet(self, ps: ProfitSweepConfig) -> float:
+        """Maximum compounded wallet size (``compound_max_mult <= 0`` means uncapped)."""
+        if float(ps.compound_max_mult) <= 0.0:
+            return float("inf")
+        return self.base_wallet_unit * max(1.0, float(ps.compound_max_mult))
+
     def on_flat(self, cash: float, ps: ProfitSweepConfig) -> tuple[float, str | None]:
         """Call when every leg is flat. Returns (new_cash, "sweep" | "blowup" | None)."""
         if not self.enabled:
@@ -196,7 +202,7 @@ class SweepWallet:
             self.blowup_count += 1
             if ps.auto_refill_on_blowup:
                 if ps.compound_enabled and ps.compound_reset_on_blowup:
-                    self._step_down(ps)
+                    self._step_down(ps, cash=cash)
                 self.total_capital_injected += max(0.0, self.wallet_unit - cash)
                 return self.wallet_unit, "blowup"
             return cash, "blowup"
@@ -210,6 +216,8 @@ class SweepWallet:
         if not ps.auto_refill_on_blowup:
             return cash
         cash = max(cash, 0.0)
+        if ps.compound_enabled and ps.compound_reset_on_blowup:
+            self._step_down(ps, cash=cash)
         self.total_capital_injected += max(0.0, self.wallet_unit - cash)
         return self.wallet_unit
 
@@ -218,7 +226,7 @@ class SweepWallet:
         if not ps.compound_enabled:
             self.vault_swept_total += profit
             return
-        max_wallet = self.base_wallet_unit * max(1.0, float(ps.compound_max_mult))
+        max_wallet = self._max_wallet(ps)
         if ps.compound_mode == "step_10pct":
             # Sweep everything, then resize the wallet to a % of the net bankroll,
             # funding the step-up from the vault so total equity is conserved.
@@ -240,34 +248,32 @@ class SweepWallet:
         else:
             reinvest = profit * max(0.0, float(ps.compound_reinvest_pct))
             raw = self.wallet_unit + reinvest
-            if ps.compound_mode == "ratchet_10pct" and ps.compound_max_mult <= 0:
-                new_wallet = raw
-            else:
-                new_wallet = min(max_wallet, raw)
+            new_wallet = min(max_wallet, raw)
             reinvested = max(0.0, new_wallet - self.wallet_unit)
             self.vault_swept_total += max(0.0, profit - reinvested)
             self.wallet_unit = new_wallet
         self.current_sweep_target = self.wallet_unit * self.sweep_ratio
 
-    def _step_down(self, ps: ProfitSweepConfig) -> None:
+    def _step_down(self, ps: ProfitSweepConfig, cash: float = 0.0) -> None:
+        max_wallet = self._max_wallet(ps)
         if ps.compound_mode == "step_10pct":
             net_bankroll = max(
                 self.base_wallet_unit,
-                self.reserve_base
-                + self.vault_swept_total
-                - (self.total_capital_injected - self.base_wallet_unit)
-                - self.wallet_unit,
+                self.account_equity(max(cash, 0.0), 0.0),
             )
-            self.wallet_unit = max(
-                self.base_wallet_unit,
-                min(self.wallet_unit, net_bankroll * max(0.01, float(ps.compound_wallet_pct))),
+            self.wallet_unit = min(
+                max_wallet,
+                max(
+                    self.base_wallet_unit,
+                    min(self.wallet_unit, net_bankroll * max(0.01, float(ps.compound_wallet_pct))),
+                ),
             )
         elif ps.compound_mode == "ratchet_10pct":
-            # Half-excess step-down, never below the base wallet.
-            self.wallet_unit = max(
-                self.base_wallet_unit,
-                self.base_wallet_unit + (self.wallet_unit - self.base_wallet_unit) * 0.5,
-            )
+            # After a blowup, resize next bullet to 10% (compound_wallet_pct) of the
+            # remaining total equity (vault + residual cash), with base_wallet_unit floor.
+            remaining_equity = max(0.0, self.account_equity(max(cash, 0.0), 0.0))
+            target = remaining_equity * max(0.01, float(ps.compound_wallet_pct))
+            self.wallet_unit = min(max_wallet, max(self.base_wallet_unit, target))
         else:
             self.wallet_unit = self.base_wallet_unit
         self.current_sweep_target = self.wallet_unit * self.sweep_ratio

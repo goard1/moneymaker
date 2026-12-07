@@ -156,7 +156,7 @@ def test_sweep_wallet_compounding_and_blowup_step_down() -> None:
     cash, event = wallet.on_flat(400.0, ps)
     assert event == "blowup"
     assert wallet.blowup_count == 1
-    # Half-excess step-down over the base wallet, then refill.
-    assert wallet.wallet_unit == pytest.approx(1_010.0)
-    assert cash == pytest.approx(1_010.0)
-    assert wallet.total_capital_injected == pytest.approx(1_000.0 + 610.0)
+    # Remaining equity = 10000 + 180 + 400 - 1000 = $9,580 -> 10% = $958 -> floored at $1,000.
+    assert wallet.wallet_unit == pytest.approx(1_000.0)
+    assert cash == pytest.approx(1_000.0)
+    assert wallet.total_capital_injected == pytest.approx(1_000.0 + 600.0)

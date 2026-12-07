@@ -92,6 +92,13 @@ def test_apply_compound_env_override(monkeypatch) -> None:
     assert cfg.risk.profit_sweep.compound_max_mult == 5.0
     assert cfg.risk.profit_sweep.compound_reset_on_blowup is True
 
+    monkeypatch.setenv("MONEYMAKER_COMPOUND_MODE", "ratchet")
+    _apply_compound_env_override(cfg)
+    assert cfg.risk.profit_sweep.compound_enabled is True
+    assert cfg.risk.profit_sweep.compound_mode == "ratchet_10pct"
+    assert cfg.risk.profit_sweep.compound_max_mult == 0.0
+    assert cfg.risk.profit_sweep.compound_wallet_pct == 0.10
+
     monkeypatch.setenv("MONEYMAKER_COMPOUND_MODE", "fixed")
     _apply_compound_env_override(cfg)
     assert cfg.risk.profit_sweep.compound_enabled is False

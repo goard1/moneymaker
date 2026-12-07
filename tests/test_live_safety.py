@@ -280,3 +280,84 @@ def test_profit_sweep_circuit_breaker_catches_realized_dd_above_wallet_unit() ->
         risk_unit_equity=1_000.0,
     )
 
+
+def test_ratchet_10pct_uncapped_and_blowup_resets_to_10pct_of_remaining() -> None:
+    from src.core.ledger import SweepWallet
+
+    cfg = AppConfig.from_yaml("config/settings_sweep_aggressive.yaml")
+    ps = cfg.risk.profit_sweep
+    assert ps.compound_max_mult == 0.0  # Uncapped by default
+
+    cfg.risk.initial_capital = 1000.0
+    sw = SweepWallet.from_config(ps, cfg.risk.initial_capital)
+
+    # 1000 -> 1100 -> 1210 -> 1331 on consecutive 2x sweeps
+    expected_wallets = [1100.0, 1210.0, 1331.0]
+    for exp_w in expected_wallets:
+        cash, ev = sw.on_flat(sw.wallet_unit * 2.0, ps)
+        assert ev == "sweep"
+        assert sw.wallet_unit == pytest.approx(exp_w, rel=1e-6)
+        assert cash == pytest.approx(exp_w, rel=1e-6)
+
+    # Push past $10,000 to verify NO $10,000 ceiling exists
+    while sw.wallet_unit <= 10_000.0:
+        sw.on_flat(sw.wallet_unit * 2.0, ps)
+    assert sw.wallet_unit > 10_000.0
+
+    # Blowup with large vault -> resets to 10% of remaining equity (vault + residual cash)
+    vault_before = sw.vault_swept_total
+    residual_cash = 50.0
+    rem_eq = sw.account_equity(residual_cash, 0.0)
+    assert rem_eq == pytest.approx(vault_before + residual_cash, rel=1e-6)
+    new_cash, ev = sw.on_flat(residual_cash, ps)
+    assert ev == "blowup"
+    assert sw.wallet_unit == pytest.approx(rem_eq * 0.10, rel=1e-6)
+    assert new_cash == pytest.approx(sw.wallet_unit, rel=1e-6)
+
+    # Blowup when remaining equity < $10,000 -> clamps at base_wallet_unit ($1,000 floor)
+    sw2 = SweepWallet.from_config(ps, 1000.0)
+    sw2.on_flat(2000.0, ps)  # vault = 900, wallet = 1100
+    sw2.on_flat(50.0, ps)    # remaining = 950 -> 10% = 95 -> floor $1,000
+    assert sw2.wallet_unit == pytest.approx(1000.0)
+
+
+def test_update_live_sweep_state_handles_3k_deposit_sweep_withdrawal_and_blowup() -> None:
+    from src.core.ledger import SweepWallet
+    from src.execution.runner import update_live_sweep_state
+
+    cfg = AppConfig.from_yaml("config/settings_sweep_aggressive.yaml")
+    ps = cfg.risk.profit_sweep
+    sw = SweepWallet.from_config(ps, 3000.0)
+
+    # Account starts with $3,000 while wallet_unit=$1,000: must NOT trigger false sweep on tick 1
+    anchor = 3000.0
+    anchor, ev, vdelta = update_live_sweep_state(sw, ps, total_equity=3000.0, cycle_anchor_equity=anchor, all_flat=True)
+    assert ev is None and vdelta == 0.0 and sw.wallet_unit == pytest.approx(1000.0)
+
+    # Real profit +$1,000 (equity reaches $4,000) -> sweep #1: $900 vault, wallet -> $1,100
+    anchor, ev, vdelta = update_live_sweep_state(sw, ps, total_equity=4000.0, cycle_anchor_equity=anchor, all_flat=True)
+    assert ev == "sweep"
+    assert vdelta == pytest.approx(900.0)
+    assert sw.wallet_unit == pytest.approx(1100.0)
+    assert anchor == pytest.approx(4000.0)
+
+    # User transfers $900 to Funding (equity drops to $3,100 >= 0.9 * 1100): re-anchors without blowup
+    anchor, ev, _ = update_live_sweep_state(sw, ps, total_equity=3100.0, cycle_anchor_equity=anchor, all_flat=True)
+    assert ev is None
+    assert sw.blowup_count == 0
+    assert anchor == pytest.approx(3100.0)
+
+    # Simulate large vault ($25,000) then a real blowup down to $100 -> next wallet = 10% of $25,100 = $2,510
+    sw.vault_swept_total = 25_000.0
+    sw.wallet_unit = 3_500.0
+    sw.current_sweep_target = 7_000.0
+    anchor = 3_500.0
+    anchor, ev, _ = update_live_sweep_state(sw, ps, total_equity=100.0, cycle_anchor_equity=anchor, all_flat=True)
+    assert ev == "blowup"
+    assert sw.wallet_unit == pytest.approx(2_510.0)
+    # Staying at $100 on next poll must NOT double-count blowup
+    anchor, ev2, _ = update_live_sweep_state(sw, ps, total_equity=100.0, cycle_anchor_equity=anchor, all_flat=True)
+    assert ev2 is None
+    assert sw.blowup_count == 1
+
+

@@ -20,6 +20,7 @@ from src.backtest.live_report import append_live_trade, load_live_trades
 from src.backtest.report import format_backtest_report, save_backtest_report
 from src.core.fills import apply_gate_result, limit_or
 from src.core.indicators import classify_regime_1h, compute_snapshot, is_macro_bull_4h
+from src.core.ledger import SweepWallet
 from src.core.risk import RiskManager
 from src.core.strategy import AdaptiveHedgeMartingaleStrategy
 from src.core.structure import analyze_market_structure
@@ -41,6 +42,7 @@ from src.models import (
     OrderAction,
     OrderIntent,
     PositionLeg,
+    ProfitSweepConfig,
     Side,
     SymbolPositions,
     TradeRecord,
@@ -97,8 +99,9 @@ def _apply_compound_env_override(config: AppConfig) -> None:
     elif mode in ("ratchet", "ratchet_10pct", "method3"):
         ps.compound_enabled = True
         ps.compound_mode = "ratchet_10pct"
+        ps.compound_wallet_pct = 0.10
         ps.compound_reinvest_pct = 0.10
-        ps.compound_max_mult = 10.0
+        ps.compound_max_mult = 0.0
         ps.compound_reset_on_blowup = True
     elif mode in ("step10", "step_10pct", "method1"):
         ps.compound_enabled = True
@@ -460,6 +463,77 @@ def select_unwind_sources(
     ]
 
 
+def update_live_sweep_state(
+    live_sweep: SweepWallet,
+    ps: ProfitSweepConfig,
+    total_equity: float,
+    cycle_anchor_equity: float,
+    all_flat: bool,
+) -> tuple[float, str | None, float]:
+    """Advance live Profit-Sweep compounding state when all positions are flat.
+
+    Tracks realized cycle progress relative to ``cycle_anchor_equity`` so an
+    account holding extra funds above ``wallet_unit`` never triggers a false
+    sweep on startup, and a manual withdrawal of swept profits to Funding is
+    distinguished cleanly from a blowup.
+
+    Returns ``(new_cycle_anchor_equity, event, vault_delta)``.
+    """
+    if not live_sweep.enabled or not all_flat:
+        return cycle_anchor_equity, None, 0.0
+
+    target_gain = max(1.0, live_sweep.current_sweep_target - live_sweep.wallet_unit)
+    blowup_floor_cash = live_sweep.wallet_unit * ps.blowup_floor_pct
+    blowup_drop = live_sweep.wallet_unit * max(0.0, 1.0 - ps.blowup_floor_pct)
+
+    # 1. Sweep target reached (real gain >= target_gain since cycle_anchor_equity)
+    if total_equity >= cycle_anchor_equity + target_gain:
+        profit = total_equity - cycle_anchor_equity
+        prev_vault = live_sweep.vault_swept_total
+        live_sweep._sweep(live_sweep.wallet_unit + profit, ps)
+        live_sweep.sweep_count += 1
+        vault_delta = max(0.0, live_sweep.vault_swept_total - prev_vault)
+        return total_equity, "sweep", vault_delta
+
+    # 2. Blowup / near-liquidation: equity collapsed below blowup floor or lost
+    #    at least (1 - blowup_floor_pct) of wallet_unit from cycle_anchor_equity.
+    was_active = cycle_anchor_equity > blowup_floor_cash
+    hit_blowup = was_active and (
+        total_equity <= blowup_floor_cash
+        or (blowup_drop > 0.0 and total_equity <= cycle_anchor_equity - blowup_drop)
+    )
+    if hit_blowup:
+        live_sweep.blowup_count += 1
+        if ps.compound_enabled and ps.compound_reset_on_blowup:
+            remaining_eq = live_sweep.vault_swept_total + max(0.0, total_equity)
+            max_wallet = live_sweep._max_wallet(ps)
+            if ps.compound_mode == "ratchet_10pct":
+                target = remaining_eq * max(0.01, float(ps.compound_wallet_pct))
+                live_sweep.wallet_unit = min(max_wallet, max(live_sweep.base_wallet_unit, target))
+            elif ps.compound_mode == "step_10pct":
+                target = remaining_eq * max(0.01, float(ps.compound_wallet_pct))
+                live_sweep.wallet_unit = min(
+                    max_wallet,
+                    max(live_sweep.base_wallet_unit, min(live_sweep.wallet_unit, target)),
+                )
+            else:
+                live_sweep.wallet_unit = live_sweep.base_wallet_unit
+            live_sweep.current_sweep_target = live_sweep.wallet_unit * live_sweep.sweep_ratio
+        return total_equity, "blowup", 0.0
+
+    # 3. Manual vault withdrawal re-anchor: user moved swept profit to Funding,
+    #    leaving at least 90% of active wallet_unit in Unified.
+    if total_equity < cycle_anchor_equity and total_equity >= live_sweep.wallet_unit * 0.90:
+        return total_equity, None, 0.0
+
+    # 4. Manual refill after a blowup: user topped the sub-account back up.
+    if not was_active and total_equity >= live_sweep.wallet_unit * 0.50:
+        return total_equity, None, 0.0
+
+    return cycle_anchor_equity, None, 0.0
+
+
+
 async def run_live_command(args: argparse.Namespace) -> int:
     """Run live Bybit V5 trading loop (requires explicit --confirm-live)."""
     if not args.confirm_live:
@@ -513,21 +587,25 @@ async def run_live_command(args: argparse.Namespace) -> int:
         ts_ms: int,
         open_orders_cur: list[dict] | None = None,
         risk_state: dict[str, Any] | None = None,
+        sweep_state: dict[str, Any] | None = None,
     ) -> None:
         u_pnl = 0.0
         for s, p in pos_map_cur.items():
             px = prices_cur.get(s, 0.0)
             if px > 0.0:
                 u_pnl += p.long_leg.unrealized_pnl(px) + p.short_leg.unrealized_pnl(px)
+        sw = dict(sweep_state or {})
         payload = {
             "mode": live_mode_label,
             "updated_at_ms": ts_ms,
             "cash": eq - u_pnl,
             "total_equity": eq,
             "unrealized_pnl": u_pnl,
-            "vault_swept_total": 0.0,
-            "sweep_count": 0,
-            "blowup_count": 0,
+            "vault_swept_total": float(sw.get("vault_swept_total", 0.0)),
+            "sweep_count": int(sw.get("sweep_count", 0)),
+            "blowup_count": int(sw.get("blowup_count", 0)),
+            "active_wallet_unit": float(sw.get("wallet_unit", 0.0)),
+            "sweep_state": sw,
             "mark_prices": prices_cur,
             "positions": {s: p.model_dump(mode="json") for s, p in pos_map_cur.items()},
             "open_orders": list(open_orders_cur or []),
@@ -621,20 +699,21 @@ async def run_live_command(args: argparse.Namespace) -> int:
         last_eval_bar_ts: dict[tuple[str, str], int] = {}
 
         ps_cfg = config.risk.profit_sweep
-        active_wallet_unit = float(ps_cfg.wallet_unit) if ps_cfg.enabled else init_eq
+        live_sweep = SweepWallet.from_config(ps_cfg, init_eq)
+        cycle_anchor_equity = init_eq
+        active_wallet_unit = live_sweep.wallet_unit if ps_cfg.enabled else init_eq
         peak_equity = max(init_eq, 1.0)
         last_sizing_equity = (
             min(init_eq, active_wallet_unit) if ps_cfg.enabled else init_eq
         )
-        sweep_alerted = False
         stale_entry_ms = 180_000  # Auto-cancel unfilled limit entry orders after 3 minutes
 
         # Only closes realized after this process started may fund a partial unwind.
         # Older Bybit closed-pnl rows (imported on first sync) must never trigger orders.
         session_start_ms = utc_now_ms()
 
-        # Hydrate persisted layers, trailing state, first_entry_time_ms and
-        # circuit-breaker state (peak equity anchor + cooldown) on restart
+        # Hydrate persisted layers, trailing state, first_entry_time_ms,
+        # circuit-breaker state (peak equity anchor + cooldown), and Profit-Sweep compounding state
         if state_path.exists():
             try:
                 prev_state = json.loads(state_path.read_text(encoding="utf-8"))
@@ -648,6 +727,25 @@ async def run_live_command(args: argparse.Namespace) -> int:
                         "Restored circuit-breaker cooldown from %s: trading paused until %s ms",
                         state_path,
                         risk_manager.cooldown_until_ms,
+                    )
+                saved_sweep = prev_state.get("sweep_state")
+                if ps_cfg.enabled and isinstance(saved_sweep, dict) and saved_sweep:
+                    live_sweep.restore(saved_sweep)
+                    active_wallet_unit = live_sweep.wallet_unit
+                    last_sizing_equity = min(init_eq, active_wallet_unit)
+                    if saved_sweep.get("cycle_anchor_equity") is not None:
+                        try:
+                            anc = float(saved_sweep["cycle_anchor_equity"])
+                            if anc > 0.0:
+                                cycle_anchor_equity = anc
+                        except (TypeError, ValueError):
+                            pass
+                    logger.info(
+                        "Restored Profit-Sweep state: wallet_unit=$%.2f vault=$%.2f sweeps=%d blowups=%d",
+                        live_sweep.wallet_unit,
+                        live_sweep.vault_swept_total,
+                        live_sweep.sweep_count,
+                        live_sweep.blowup_count,
                     )
                 for s_name, p_dict in (prev_state.get("positions") or {}).items():
                     for lk, sd_name in (("long_leg", "LONG"), ("short_leg", "SHORT")):
@@ -914,22 +1012,48 @@ async def run_live_command(args: argparse.Namespace) -> int:
                 )
                 peak_equity = max(peak_equity, total_equity)
 
-                # Profit-Sweep wallet cap: never bet more than active_wallet_unit even if account holds extra funds
+                # Profit-Sweep wallet cap & live compounding (10% step-up on sweep, 10%-of-remaining on blowup)
+                all_legs_flat = all(
+                    (not p.long_leg.is_open and not p.short_leg.is_open)
+                    for p in pos_map.values()
+                )
                 if ps_cfg.enabled:
-                    sizing_equity = min(total_equity, active_wallet_unit)
-                    if total_equity >= float(ps_cfg.sweep_target) and not sweep_alerted:
-                        sweep_alerted = True
+                    cycle_anchor_equity, sw_event, sw_vault_delta = update_live_sweep_state(
+                        live_sweep,
+                        ps_cfg,
+                        total_equity,
+                        cycle_anchor_equity,
+                        all_flat=all_legs_flat,
+                    )
+                    active_wallet_unit = live_sweep.wallet_unit
+                    if sw_event == "sweep":
                         logger.info(
-                            "[PROFIT-SWEEP ALERT] Equity $%.2f reached sweep_target $%.2f! "
-                            "Transfer excess profits to Funding/Spot vault to lock gains.",
+                            "[PROFIT-SWEEP #%d] Equity $%.2f reached target! "
+                            "Transfer ~$%.2f to Funding/Spot vault -> next active wallet_unit=$%.2f (vault total=$%.2f)",
+                            live_sweep.sweep_count,
                             total_equity,
-                            ps_cfg.sweep_target,
+                            sw_vault_delta,
+                            live_sweep.wallet_unit,
+                            live_sweep.vault_swept_total,
                         )
-                    elif total_equity < float(ps_cfg.sweep_target) * 0.9:
-                        sweep_alerted = False
+                    elif sw_event == "blowup":
+                        logger.warning(
+                            "[PROFIT-SWEEP BLOWUP #%d] Equity dropped to $%.2f -> "
+                            "resized next active wallet_unit=$%.2f (remaining vault=$%.2f)",
+                            live_sweep.blowup_count,
+                            total_equity,
+                            live_sweep.wallet_unit,
+                            live_sweep.vault_swept_total,
+                        )
+                    sizing_equity = min(total_equity, active_wallet_unit)
                 else:
                     sizing_equity = total_equity
                 last_sizing_equity = sizing_equity
+
+                def _current_sweep_dict() -> dict[str, Any]:
+                    d = live_sweep.to_dict()
+                    d["cycle_anchor_equity"] = cycle_anchor_equity
+                    return d
 
                 # 4. Real-money Circuit Breaker check (closes all positions & enters cooldown on severe DD)
                 u_pnl_total = sum(
@@ -993,6 +1117,7 @@ async def run_live_command(args: argparse.Namespace) -> int:
                         "peak_equity": peak_equity,
                         "cooldown_until_ms": risk_manager.cooldown_until_ms,
                     },
+                    sweep_state=_current_sweep_dict(),
                 )
 
                 if not risk_manager.is_in_cooldown(now_ms):
@@ -1254,6 +1379,7 @@ async def run_live_command(args: argparse.Namespace) -> int:
                         "peak_equity": peak_equity,
                         "cooldown_until_ms": risk_manager.cooldown_until_ms,
                     },
+                    sweep_state=_current_sweep_dict(),
                 )
 
                 if args.duration is not None and (asyncio.get_running_loop().time() - start_time) >= args.duration:
