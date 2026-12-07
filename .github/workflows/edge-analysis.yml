@@ -1,0 +1,67 @@
+name: Edge analysis (real data)
+
+# Runs src.analysis.edge on one year of real 1m data and commits the JSON
+# report back to the branch, because the cloud dev environment cannot reach
+# exchange APIs. Tries Bybit first, falls back to Binance (data.binance.vision).
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths:
+      - "src/analysis/**"
+      - "src/data/binance_vision.py"
+      - ".github/workflows/edge-analysis.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: edge-analysis-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  edge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - name: Fetch data (Bybit, else Binance)
+        id: data
+        run: |
+          set -o pipefail
+          if timeout 30 curl -sf "https://api.bybit.com/v5/market/time" > /dev/null; then
+            echo "source=bybit" >> "$GITHUB_OUTPUT"
+          else
+            echo "Bybit unreachable from runner; using data.binance.vision"
+            python -m src.data.binance_vision --symbol BTCUSDT --symbol XRPUSDT --start 2025-12 --end 2026-11
+            echo "source=binance" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Run edge analysis
+        run: |
+          mkdir -p reports
+          if [ "${{ steps.data.outputs.source }}" = "bybit" ]; then
+            python -m src.analysis.edge --config config/settings_sweep_aggressive.yaml \
+              --fetch --days 365 --null-runs 4 --output reports/edge_365d_bybit.json
+          else
+            python -m src.analysis.edge --config config/settings_sweep_aggressive.yaml \
+              --csv BTCUSDT=data_cache/BTCUSDT_1m.csv --csv XRPUSDT=data_cache/XRPUSDT_1m.csv \
+              --funding-json BTCUSDT=data_cache/BTCUSDT_funding.json \
+              --funding-json XRPUSDT=data_cache/XRPUSDT_funding.json \
+              --null-runs 4 --output reports/edge_365d_binance.json
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edge-report
+          path: reports/
+      - name: Commit report to branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          git add -f reports/*.json
+          git commit -m "chore(analysis): edge report from ${{ steps.data.outputs.source }} data [skip ci]" || exit 0
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"

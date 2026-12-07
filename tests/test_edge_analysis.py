@@ -123,3 +123,19 @@ def test_null_model_and_ev_decomposition_run_on_engine(candles) -> None:
         rel_tol=1e-6,
         abs_tol=1e-6,
     )
+
+
+def test_binance_vision_parsers_handle_header_and_microseconds() -> None:
+    from src.data.binance_vision import months, parse_funding, parse_klines
+
+    assert months("2025-11", "2026-02") == ["2025-11", "2025-12", "2026-01", "2026-02"]
+    rows = [
+        ["open_time", "open", "high", "low", "close", "volume"],
+        ["1733011200000", "1", "2", "0.5", "1.5", "10"],
+        ["1733011260000000", "1.5", "2", "1", "1.2", "3"],
+    ]
+    k = parse_klines(rows)
+    assert [c["timestamp"] for c in k] == [1733011200000, 1733011260000]
+    f = parse_funding([["calc_time", "funding_interval_hours", "last_funding_rate"],
+                       ["1733011200005", "8", "0.0001"]], "BTCUSDT")
+    assert f == [{"symbol": "BTCUSDT", "timestamp_ms": 1733011200000, "funding_rate": 0.0001}]
