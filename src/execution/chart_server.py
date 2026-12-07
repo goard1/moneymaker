@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import hmac
+import ipaddress
 import json
 import logging
 import os
@@ -10,12 +12,14 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 
 import httpx
 from dotenv import load_dotenv
 
 from src.ai.reflector import ReflectAgent, load_reflection
 from src.backtest.optimizer import AlphaOptimizer
+from src.models import AppConfig
 
 load_dotenv()
 
@@ -638,29 +642,112 @@ def reset_trade_history(root: Path, clear_logs: bool = False) -> dict[str, Any]:
     return {"ok": True, "reset_at_ms": now_ms, "cleared": cleared}
 
 
+_CGNAT = ipaddress.ip_network("100.64.0.0/10")  # Tailscale
+
+
+def _is_loopback_host(host: str) -> bool:
+    h = host.strip().strip("[]").lower()
+    if h == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(h).is_loopback
+    except ValueError:
+        return False
+
+
+def is_trusted_origin(origin: str, host_header: str = "") -> bool:
+    """True for same-host, loopback, private-LAN or Tailscale origins.
+
+    The origin's hostname is parsed as a real IP address, so look-alike domains
+    such as ``http://10.evil.com`` or public ``172.x``/``100.x`` addresses are
+    not trusted.
+    """
+    origin = (origin or "").strip()
+    if not origin:
+        return True
+    parsed = urlparse(origin)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        return False
+    host_header = (host_header or "").strip().lower()
+    if host_header and parsed.netloc.lower() == host_header:
+        return True
+    hostname = parsed.hostname.lower()
+    if hostname == "localhost":
+        return True
+    try:
+        ip = ipaddress.ip_address(hostname)
+    except ValueError:
+        return False
+    return ip.is_loopback or ip.is_private or ip in _CGNAT
+
+
+OPTIMIZE_DEFAULT_DAYS = 7
+OPTIMIZE_MAX_DAYS = 30
+DEFAULT_PRESET_PATH = "config/settings_sweep_aggressive.yaml"
+
+
+def fetch_recent_1m_candles(symbol: str, days: int) -> list[Any]:
+    """Last ``days`` of real Bybit 1m candles (CSV-cached). Never synthetic."""
+    from src.data.bybit_fetcher import BybitDataFetcher
+    from src.models import utc_now_ms
+
+    end_ms = utc_now_ms()
+    start_ms = end_ms - days * 86_400_000
+    with BybitDataFetcher(testnet=False, graceful_fallback=True) as fetcher:
+        return fetcher.fetch_klines(symbol, "1m", start_ms, end_ms, use_cache=True)
+
+
 def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
     class ChartHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
             return
 
+        def _client_is_loopback(self) -> bool:
+            return _is_loopback_host(str(self.client_address[0]) if self.client_address else "")
+
         def _is_trusted_origin(self) -> bool:
-            origin = (self.headers.get("Origin") or "").strip().lower()
+            origin = (self.headers.get("Origin") or "").strip()
             if not origin:
                 return True
             host = (self.headers.get("Host") or "").strip().lower()
-            if host and (origin == f"http://{host}" or origin == f"https://{host}"):
-                return True
-            return any(
-                origin.startswith(pfx)
-                for pfx in (
-                    "http://127.0.0.1",
-                    "http://localhost",
-                    "http://192.168.",
-                    "http://10.",
-                    "http://172.",
-                    "http://100.",  # Tailscale CGNAT
-                )
-            )
+            return is_trusted_origin(origin, host)
+
+        def _token_ok(self) -> bool:
+            expected = os.getenv("MONEYMAKER_CHART_TOKEN", "").strip()
+            if not expected:
+                return False
+            supplied = (self.headers.get("X-Moneymaker-Token") or "").strip()
+            if not supplied:
+                qs = parse_qs(urlparse(self.path).query)
+                supplied = (qs.get("token") or [""])[0].strip()
+            return bool(supplied) and hmac.compare_digest(supplied, expected)
+
+        def _post_allowed(self) -> tuple[bool, str]:
+            """POST endpoints change files or spend AI credits.
+
+            Loopback clients need a same-site Origin. Any other client (LAN, Tailscale)
+            also needs ``MONEYMAKER_CHART_TOKEN`` via the X-Moneymaker-Token header or
+            ``?token=``; without a configured token remote POSTs are refused.
+            """
+            if not self._is_trusted_origin():
+                return False, "Cross-origin POST blocked"
+            if self._client_is_loopback():
+                return True, ""
+            if self._token_ok():
+                return True, ""
+            return False, "Remote POST requires MONEYMAKER_CHART_TOKEN"
+
+        def send_header(self, keyword: str, value: str) -> None:
+            # Never answer with a wildcard CORS header: echo only a trusted Origin,
+            # so an arbitrary web page cannot read balances/positions from this server.
+            if keyword.lower() == "access-control-allow-origin":
+                origin = (self.headers.get("Origin") or "").strip()
+                if not origin or not self._is_trusted_origin():
+                    return
+                super().send_header(keyword, origin)
+                super().send_header("Vary", "Origin")
+                return
+            super().send_header(keyword, value)
 
         def do_OPTIONS(self) -> None:
             origin = (self.headers.get("Origin") or "").strip()
@@ -668,12 +755,13 @@ def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
             if origin and self._is_trusted_origin():
                 self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Moneymaker-Token")
             self.end_headers()
 
         def do_POST(self) -> None:
-            if not self._is_trusted_origin():
-                self.send_error(HTTPStatus.FORBIDDEN, "Cross-origin POST blocked")
+            allowed, why = self._post_allowed()
+            if not allowed:
+                self.send_error(HTTPStatus.FORBIDDEN, why)
                 return
             if self.path.startswith("/api/reset_history"):
                 try:
@@ -777,22 +865,50 @@ def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
                     length = int(self.headers.get("Content-Length", "0") or 0)
                     raw_body = self.rfile.read(length) if length > 0 else b"{}"
                     body = json.loads(raw_body.decode("utf-8"))
-                    sym = str(body.get("symbol") or "BTCUSDT").strip() or "BTCUSDT"
-                    start_price = float(body.get("price") or 60000.0)
+                    sym = str(body.get("symbol") or "BTCUSDT").strip().upper() or "BTCUSDT"
                     mode = str(body.get("mode") or "presets").strip().lower()
+                    days = max(1, min(OPTIMIZE_MAX_DAYS, int(body.get("days") or OPTIMIZE_DEFAULT_DAYS)))
+                    # Real Bybit 1m candles only. The old path silently optimized on one
+                    # day of synthetic random-walk data, which said nothing about the market.
+                    candles_1m = fetch_recent_1m_candles(sym, days)
+                    if len(candles_1m) < 1440:
+                        raise ValueError(
+                            f"{sym} 실제 1분봉을 충분히 받지 못했습니다 ({len(candles_1m)}개). "
+                            "인터넷 연결을 확인하세요. 합성 데이터로는 최적화하지 않습니다."
+                        )
+                    base_cfg = AppConfig.from_yaml(root / DEFAULT_PRESET_PATH)
                     opt = AlphaOptimizer()
                     if mode == "optuna":
                         n_trials = max(4, min(20, int(body.get("n_trials") or 8)))
                         results = opt.optimize_optuna(
                             symbol=sym,
-                            start_price=start_price,
-                            num_candles=1440,
+                            candles_1m=candles_1m,
+                            start_price=candles_1m[-1].close,
                             n_trials=n_trials,
+                            base_config=base_cfg,
                         )
                     else:
-                        results = opt.optimize(symbol=sym, start_price=start_price, num_candles=1440)
+                        results = opt.optimize(
+                            symbol=sym,
+                            candles_1m=candles_1m,
+                            start_price=candles_1m[-1].close,
+                            base_config=base_cfg,
+                        )
                     payload = json.dumps(
-                        {"ok": True, "symbol": sym, "mode": mode, "candidates": [r.model_dump() for r in results]},
+                        {
+                            "ok": True,
+                            "symbol": sym,
+                            "mode": mode,
+                            "data": {
+                                "source": "bybit_1m",
+                                "days": days,
+                                "candles": len(candles_1m),
+                                "start_ms": candles_1m[0].timestamp,
+                                "end_ms": candles_1m[-1].timestamp,
+                                "fill_model": base_cfg.backtest.fill_model,
+                            },
+                            "candidates": [r.model_dump() for r in results],
+                        },
                         ensure_ascii=False,
                     ).encode("utf-8")
                     self.send_response(HTTPStatus.OK)
@@ -815,6 +931,17 @@ def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
             self.send_error(HTTPStatus.NOT_FOUND, "Not found")
 
         def do_GET(self) -> None:
+            # When a token is configured, remote (non-loopback) clients must present it
+            # for every API read too; pages themselves stay public so the token can be
+            # supplied with ?token=... on first load.
+            if (
+                self.path.startswith("/api/")
+                and os.getenv("MONEYMAKER_CHART_TOKEN", "").strip()
+                and not self._client_is_loopback()
+                and not self._token_ok()
+            ):
+                self.send_error(HTTPStatus.UNAUTHORIZED, "MONEYMAKER_CHART_TOKEN required")
+                return
             if self.path.startswith("/api/reflect"):
                 ref = load_reflection(root)
                 if ref is None:

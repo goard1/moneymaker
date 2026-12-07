@@ -20,3 +20,9 @@ android_app/app/build/
 android_app/app/src/main/python/src/
 android_app/app/src/main/python/bundled_assets/
 
+.coverage
+*.egg-info/
+
+# Build outputs: publish APKs on GitHub Releases, not in git
+releases/
+*.apk

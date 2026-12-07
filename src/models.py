@@ -198,6 +198,10 @@ class BacktestResult(BaseModel):
     vault_swept_total: float = 0.0
     blowup_count: int = 0
     total_capital_injected: float = 0.0
+    fill_model: str = "optimistic"
+    entry_orders_placed: int = 0
+    entry_orders_expired: int = 0
+    tp_touch_no_fill: int = 0
 
 
 class SymbolConfig(BaseModel):
@@ -304,24 +308,52 @@ class AIGateConfig(BaseModel):
     ai_required_from_layer: int = 3
     require_ai_on_countertrend: bool = True
     fail_safe_on_error: AIDecisionType = AIDecisionType.REJECT
+    # Only controls shadow LOGGING of REJECT/REDUCE decisions. AI REJECT always blocks the entry.
     shadow_mode: bool = True
+    # What to do with a high-risk entry when the API budget/cooldown guard blocks the LLM call.
+    # None = follow fail_safe_on_error (REJECT by default).
+    budget_exhausted_action: AIDecisionType | None = None
     desk_enabled: bool = True
     gate_min_score: float = 0.50
     max_calls_per_hour: int = 12
     max_calls_per_day: int = 100
     daily_budget_usd: float = 0.50
     symbol_cooldown_seconds: int = 180
+    # Background AI calls (periodic regime checks) have their OWN quota and never
+    # count against the entry-review limits above (max_calls_*, daily_budget_usd).
+    background_max_calls_per_hour: int = 4
+    background_max_calls_per_day: int = 48
+    background_budget_usd: float = 0.10
+    # One quick retry of an entry review after a transient provider error
+    # (e.g. 429 rate limit), if enough of timeout_seconds is left.
+    entry_review_retry: bool = True
     entry_cache_ttl_seconds: int = 180
     krw_per_usd: float = 1400.0
+
+
+class BacktestParams(BaseModel):
+    """Fill realism for the backtest engine.
+
+    ``conservative`` (default) mirrors the live runner: a maker entry rests at the
+    signal bar's close and only fills if a LATER bar trades strictly through it
+    within ``entry_fill_timeout_minutes`` (otherwise it is cancelled, like the live
+    3-minute stale-order guard), and a maker take-profit only fills when price
+    trades strictly through the TP (a bare touch is not a fill).
+    ``optimistic`` reproduces the legacy behaviour (every maker order fills at its
+    price on touch / immediately) for comparison with older reports.
+    """
+
+    fill_model: Literal["conservative", "optimistic"] = "conservative"
+    entry_fill_timeout_minutes: int = 3
 
 
 class AppConfig(BaseModel):
     exchange: ExchangeConfig = Field(default_factory=ExchangeConfig)
     symbols: dict[str, SymbolConfig] = Field(default_factory=dict)
-    timeframes: dict[str, str] = Field(default_factory=dict)
     strategy: StrategyParams = Field(default_factory=StrategyParams)
     risk: RiskParams = Field(default_factory=RiskParams)
     ai_gate: AIGateConfig = Field(default_factory=AIGateConfig)
+    backtest: BacktestParams = Field(default_factory=BacktestParams)
 
     @classmethod
     def from_yaml(cls, path: str | Path = "config/settings.yaml") -> "AppConfig":

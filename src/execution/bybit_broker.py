@@ -5,7 +5,9 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import asyncio
 import logging
+import uuid
 from decimal import Decimal
 from typing import Any, Callable
 from urllib.parse import urlencode
@@ -22,10 +24,18 @@ BYBIT_TESTNET_URL = "https://api-testnet.bybit.com"
 
 # Bybit V5 idempotent codes: mode already set / leverage unchanged
 _IDEMPOTENT_RETCODES = {110025, 110043}
+# Duplicate orderLinkId: the order from an earlier (timed-out) attempt already exists
+_DUPLICATE_ORDER_LINK_RETCODES = {110072}
+# Transient server-side codes worth retrying (system busy / rate limit)
+_RETRYABLE_RETCODES = {10006, 10016}
 
 
 class BybitBrokerError(RuntimeError):
     """Raised when a signed Bybit V5 private endpoint fails."""
+
+
+class _RetryableBybitError(RuntimeError):
+    """Internal: transient failure that may be retried."""
 
 
 def _format_num(value: float) -> str:
@@ -48,6 +58,8 @@ class BybitLiveBroker:
         base_url: str | None = None,
         recv_window: int = 5000,
         timeout: float = 10.0,
+        max_retries: int = 2,
+        retry_backoff_seconds: float = 0.5,
         client: httpx.AsyncClient | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
         time_provider: Callable[[], int] | None = None,
@@ -65,6 +77,8 @@ class BybitLiveBroker:
         )
         self.recv_window = int(recv_window)
         self.timeout = float(timeout)
+        self.max_retries = max(0, int(max_retries))
+        self.retry_backoff_seconds = max(0.0, float(retry_backoff_seconds))
         self._time_provider = time_provider or utc_now_ms
 
         self._owns_client = client is None
@@ -115,9 +129,52 @@ class BybitLiveBroker:
         params: dict[str, Any] | None = None,
         body: dict[str, Any] | None = None,
         allow_idempotent: bool = False,
+        retry_safe: bool | None = None,
+    ) -> dict[str, Any]:
+        """Signed request with bounded retries on transient failures.
+
+        GETs are always retried. POSTs are retried only when ``retry_safe`` is
+        True (e.g. an order carrying an ``orderLinkId``, which Bybit de-duplicates),
+        so a timed-out order can never be placed twice.
+        """
+        method_upper = method.upper()
+        if method_upper not in ("GET", "POST"):
+            raise ValueError(f"Unsupported HTTP method: {method}")
+        can_retry = (method_upper == "GET") if retry_safe is None else bool(retry_safe)
+        attempts = 1 + (self.max_retries if can_retry else 0)
+        last_exc: Exception | None = None
+        for attempt in range(attempts):
+            if attempt > 0:
+                await asyncio.sleep(self.retry_backoff_seconds * (2 ** (attempt - 1)))
+            try:
+                return await self._request_once(
+                    method_upper, endpoint, params, body, allow_idempotent, is_retry=attempt > 0
+                )
+            except httpx.TransportError as exc:
+                last_exc = BybitBrokerError(f"Network error on {endpoint}: {exc}")
+            except _RetryableBybitError as exc:
+                last_exc = BybitBrokerError(str(exc))
+            logger.warning(
+                "Bybit %s %s attempt %d/%d failed: %s",
+                method_upper,
+                endpoint,
+                attempt + 1,
+                attempts,
+                last_exc,
+            )
+        assert last_exc is not None
+        raise last_exc
+
+    async def _request_once(
+        self,
+        method_upper: str,
+        endpoint: str,
+        params: dict[str, Any] | None,
+        body: dict[str, Any] | None,
+        allow_idempotent: bool,
+        is_retry: bool = False,
     ) -> dict[str, Any]:
         ts = int(self._time_provider())
-        method_upper = method.upper()
 
         if method_upper == "GET":
             clean_params = {k: v for k, v in (params or {}).items() if v is not None}
@@ -125,13 +182,15 @@ class BybitLiveBroker:
             headers = self._build_signed_headers(ts, query_str)
             url = f"{endpoint}?{query_str}" if query_str else endpoint
             response = await self._client.get(url, headers=headers)
-        elif method_upper == "POST":
+        else:
             body_str = json.dumps(body or {}, separators=(",", ":"))
             headers = self._build_signed_headers(ts, body_str)
             response = await self._client.post(endpoint, headers=headers, content=body_str)
-        else:
-            raise ValueError(f"Unsupported HTTP method: {method}")
 
+        if response.status_code >= 500 or response.status_code == 429:
+            raise _RetryableBybitError(
+                f"Bybit HTTP {response.status_code} on {endpoint}: {response.text[:200]}"
+            )
         if response.status_code >= 400:
             raise BybitBrokerError(
                 f"Bybit HTTP {response.status_code} on {endpoint}: {response.text[:200]}"
@@ -147,7 +206,16 @@ class BybitLiveBroker:
             if allow_idempotent and ret_code in _IDEMPOTENT_RETCODES:
                 logger.info("Bybit idempotent response on %s: retCode=%s", endpoint, ret_code)
                 return payload
+            if is_retry and ret_code in _DUPLICATE_ORDER_LINK_RETCODES:
+                logger.info(
+                    "Order already accepted on an earlier attempt (%s retCode=%s)", endpoint, ret_code
+                )
+                return payload
             ret_msg = payload.get("retMsg", "Unknown error")
+            if ret_code in _RETRYABLE_RETCODES:
+                raise _RetryableBybitError(
+                    f"Bybit private API error on {endpoint}: retCode={ret_code}, retMsg={ret_msg}"
+                )
             raise BybitBrokerError(
                 f"Bybit private API error on {endpoint}: retCode={ret_code}, retMsg={ret_msg}"
             )
@@ -236,8 +304,11 @@ class BybitLiveBroker:
             rounded_px = round_price_with_cfg(sym_cfg, intent.limit_price)
             body["price"] = _format_num(rounded_px)
             body["timeInForce"] = "GTC"
-        if order_link_id is not None:
-            body["orderLinkId"] = order_link_id
+        # Always send an orderLinkId: Bybit rejects a duplicate id, which makes
+        # retrying a timed-out create safe (no double fills).
+        if order_link_id is None:
+            order_link_id = f"mm-{uuid.uuid4().hex[:24]}"
+        body["orderLinkId"] = order_link_id
 
         logger.info(
             "Placing Bybit order: symbol=%s side=%s positionIdx=%d type=%s qty=%s reduceOnly=%s",
@@ -248,7 +319,7 @@ class BybitLiveBroker:
             body["qty"],
             is_close,
         )
-        return await self._request("POST", "/v5/order/create", body=body)
+        return await self._request("POST", "/v5/order/create", body=body, retry_safe=True)
 
     async def cancel_order(
         self,
@@ -267,7 +338,7 @@ class BybitLiveBroker:
             body["orderId"] = order_id
         if order_link_id is not None:
             body["orderLinkId"] = order_link_id
-        return await self._request("POST", "/v5/order/cancel", body=body)
+        return await self._request("POST", "/v5/order/cancel", body=body, retry_safe=True)
 
     async def get_positions(
         self,

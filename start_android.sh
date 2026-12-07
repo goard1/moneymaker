@@ -274,7 +274,7 @@ stop_all >/dev/null 2>&1 || true
 nohup bash -c "
 cd '$SCRIPT_DIR'
 while true; do
-    '$PY_EXE' -m src.execution.chart_server --host 0.0.0.0 --port '$PORT' >> logs/chart_server.log 2>&1 || true
+    '$PY_EXE' -m src.execution.chart_server --host '${MONEYMAKER_CHART_HOST:-0.0.0.0}' --port '$PORT' >> logs/chart_server.log 2>&1 || true
     sleep 5
 done
 " >/dev/null 2>&1 &

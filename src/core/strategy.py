@@ -76,6 +76,34 @@ class AdaptiveHedgeMartingaleStrategy:
         """Round price to symbol tick_size."""
         return round_price_with_cfg(self._get_symbol_cfg(symbol), price)
 
+    def estimate_layers_from_qty(
+        self,
+        symbol: str,
+        position_qty: float,
+        price: float,
+        allocated_equity: float,
+    ) -> int:
+        """Best-effort layer count for an existing position when no local state survives.
+
+        Finds the smallest layer count whose cumulative martingale size
+        (base * sum(mult^k)) covers ``position_qty``. Errs on the side of a deeper
+        layer so TP/DCA sizing never treats a heavy position as a light one.
+        """
+        if position_qty <= 0.0 or price <= 0.0 or allocated_equity <= 0.0:
+            return 1
+        base_qty = (allocated_equity * self.strategy_params.base_notional_pct) / price
+        if base_qty <= 0.0:
+            return 1
+        mult = self.strategy_params.martingale_mult
+        cumulative = 0.0
+        max_layers = max(1, self.strategy_params.max_layers)
+        for layer in range(1, max_layers + 1):
+            cumulative += base_qty * (mult ** (layer - 1))
+            # 10% tolerance for rounding / equity drift since entry
+            if position_qty <= cumulative * 1.10:
+                return layer
+        return max_layers
+
     @staticmethod
     def _is_countertrend(side: Side, regime: MarketRegime) -> bool:
         if side == Side.LONG and regime == MarketRegime.DOWNTREND:

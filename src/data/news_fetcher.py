@@ -63,9 +63,6 @@ class NewsFetcher:
         if self._owns_client:
             self._client.close()
 
-    def clear_cache(self) -> None:
-        self._cache.clear()
-
     def fetch_headlines(
         self,
         limit: int = 10,

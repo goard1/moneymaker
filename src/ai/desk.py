@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from src.models import (
     AIGateConfig,
@@ -91,6 +91,12 @@ class APICostTracker:
         self.started_at_ms: int = utc_now_ms()
         self._call_timestamps_ms: deque[int] = deque()
         self._last_symbol_call_ms: dict[str, int] = {}
+        # Separate quota pools: "entry" (L3+/countertrend reviews, top priority) and
+        # "background" (periodic regime checks). Background calls are counted and
+        # capped on their own, so they can never use up the entry-review quota.
+        self._pool_hour: dict[str, deque[int]] = {"entry": deque(), "background": deque()}
+        self._pool_day_calls: dict[str, int] = {"entry": 0, "background": 0}
+        self._pool_day_cost: dict[str, float] = {"entry": 0.0, "background": 0.0}
         self._day_key: str = self._utc_day(self.started_at_ms)
 
         self.calls_total: int = 0
@@ -115,26 +121,60 @@ class APICostTracker:
             self._day_key = day
             self.calls_today = 0
             self.est_cost_usd_today = 0.0
+            for pool in self._pool_day_calls:
+                self._pool_day_calls[pool] = 0
+                self._pool_day_cost[pool] = 0.0
 
     def _prune_hour_window(self, now_ms: int) -> None:
         cutoff = now_ms - 3_600_000
         while self._call_timestamps_ms and self._call_timestamps_ms[0] < cutoff:
             self._call_timestamps_ms.popleft()
+        for dq in self._pool_hour.values():
+            while dq and dq[0] < cutoff:
+                dq.popleft()
 
-    def can_call_api(self, symbol: str, now_ms: int | None = None) -> tuple[bool, str]:
-        """Return (allowed, reason) enforcing daily USD budget, hourly/daily caps, and symbol cooldown."""
+    def _pool_limits(self, pool: str) -> tuple[int, int, float]:
+        if pool == "background":
+            return (
+                self.config.background_max_calls_per_hour,
+                self.config.background_max_calls_per_day,
+                self.config.background_budget_usd,
+            )
+        return (
+            self.config.max_calls_per_hour,
+            self.config.max_calls_per_day,
+            self.config.daily_budget_usd,
+        )
+
+    def can_call_api(
+        self,
+        symbol: str,
+        now_ms: int | None = None,
+        pool: str = "entry",
+    ) -> tuple[bool, str]:
+        """Return (allowed, reason) for one call from ``pool``.
+
+        Each pool is checked only against its OWN counters and limits:
+        ``entry`` uses max_calls_per_hour / max_calls_per_day / daily_budget_usd,
+        ``background`` uses the background_* limits. ``symbol`` is the cooldown key
+        (for entry reviews: symbol:side:layer, so the other leg is never blocked).
+        """
         ts = now_ms if now_ms and now_ms > 0 else utc_now_ms()
         self._roll_day_if_needed(ts)
         self._prune_hour_window(ts)
+        if pool not in self._pool_hour:
+            pool = "entry"
+        per_hour, per_day, budget = self._pool_limits(pool)
+        label = "" if pool == "entry" else "background_"
 
-        if self.config.daily_budget_usd > 0 and self.est_cost_usd_today >= self.config.daily_budget_usd:
-            return False, f"daily_budget_usd(${self.config.daily_budget_usd:.2f}) reached"
+        if budget > 0 and self._pool_day_cost[pool] >= budget:
+            return False, f"{label}daily_budget_usd(${budget:.2f}) reached"
 
-        if self.config.max_calls_per_day > 0 and self.calls_today >= self.config.max_calls_per_day:
-            return False, f"max_calls_per_day({self.config.max_calls_per_day}) reached"
+        if per_day > 0 and self._pool_day_calls[pool] >= per_day:
+            return False, f"{label}max_calls_per_day({per_day}) reached"
 
-        if self.config.max_calls_per_hour > 0 and len(self._call_timestamps_ms) >= self.config.max_calls_per_hour:
-            return False, f"max_calls_per_hour({self.config.max_calls_per_hour}) reached"
+        if per_hour > 0 and len(self._pool_hour[pool]) >= per_hour:
+            return False, f"{label}max_calls_per_hour({per_hour}) reached"
 
         cd_ms = max(0, self.config.symbol_cooldown_seconds) * 1000
         last_sym_ms = self._last_symbol_call_ms.get(symbol)
@@ -151,6 +191,7 @@ class APICostTracker:
         prompt_chars: int = 1600,
         response_chars: int = 400,
         now_ms: int | None = None,
+        pool: str = "entry",
     ) -> float:
         ts = now_ms if now_ms and now_ms > 0 else utc_now_ms()
         self._roll_day_if_needed(ts)
@@ -163,6 +204,11 @@ class APICostTracker:
         self.calls_total += 1
         self.calls_today += 1
         self._call_timestamps_ms.append(ts)
+        if pool not in self._pool_hour:
+            pool = "entry"
+        self._pool_hour[pool].append(ts)
+        self._pool_day_calls[pool] += 1
+        self._pool_day_cost[pool] += cost
         if symbol:
             self._last_symbol_call_ms[symbol] = ts
 
@@ -206,6 +252,10 @@ class APICostTracker:
             "calls_total": self.calls_total,
             "calls_today": self.calls_today,
             "calls_this_hour": len(self._call_timestamps_ms),
+            "entry_calls_today": self._pool_day_calls["entry"],
+            "entry_calls_this_hour": len(self._pool_hour["entry"]),
+            "background_calls_today": self._pool_day_calls["background"],
+            "background_calls_this_hour": len(self._pool_hour["background"]),
             "max_calls_per_hour": self.config.max_calls_per_hour,
             "max_calls_per_day": self.config.max_calls_per_day,
             "daily_budget_usd": self.config.daily_budget_usd,

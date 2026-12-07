@@ -8,7 +8,6 @@ import json
 import logging
 import os
 import sys
-import time
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -19,6 +18,7 @@ from src.ai.providers import MockAIReviewer, create_ai_reviewer
 from src.backtest.engine import HedgeBacktestEngine
 from src.backtest.live_report import append_live_trade, load_live_trades
 from src.backtest.report import format_backtest_report, save_backtest_report
+from src.core.fills import apply_gate_result, limit_or
 from src.core.indicators import classify_regime_1h, compute_snapshot, is_macro_bull_4h
 from src.core.risk import RiskManager
 from src.core.strategy import AdaptiveHedgeMartingaleStrategy
@@ -30,6 +30,7 @@ from src.data.synthetic import (
     generate_synthetic_funding,
 )
 from src.execution.bybit_broker import BybitBrokerError, BybitLiveBroker
+from src.execution.live_context import build_live_market_context
 from src.execution.paper_broker import BYBIT_PUBLIC_LINEAR_WS, PaperBroker
 from src.execution.telegram_notifier import TelegramNotifier
 from src.models import (
@@ -37,8 +38,6 @@ from src.models import (
     BacktestResult,
     Candle,
     ExchangeConfig,
-    MarketContext,
-    MarketRegime,
     OrderAction,
     OrderIntent,
     PositionLeg,
@@ -49,6 +48,9 @@ from src.models import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Single default preset for launcher, .bat scripts, CLI and chart optimizer
+DEFAULT_CONFIG_PATH = "config/settings_sweep_aggressive.yaml"
 
 _DEFAULT_SYNTHETIC_PRICES: dict[str, float] = {
     "BTCUSDT": 42_000.0,
@@ -110,6 +112,8 @@ def run_backtest_command(args: argparse.Namespace) -> BacktestResult:
     """Execute backtest subcommand with synthetic or fetched Bybit data."""
     config = AppConfig.from_yaml(args.config)
     _apply_compound_env_override(config)
+    if getattr(args, "fill_model", None):
+        config.backtest.fill_model = args.fill_model
     days = max(0.05, float(args.days))
     num_candles = max(120, int(round(days * 1440)))
     end_ms = utc_now_ms()
@@ -362,6 +366,100 @@ def sync_bybit_closed_pnl_records(
     return added
 
 
+def _is_mainnet_url(base_url: str | None) -> bool:
+    if not base_url:
+        return False
+    low = base_url.lower()
+    # Treat every endpoint that is not explicitly demo/testnet as real money
+    # (covers api.bybit.com, api.bytick.com and regional mainnet hosts).
+    return "testnet" not in low and "demo" not in low
+
+
+def resolve_live_network(
+    mainnet_flag: bool,
+    base_url: str | None,
+    env_testnet_raw: str,
+    config_testnet: bool,
+) -> tuple[bool, str | None]:
+    """Resolve (testnet, error) for the live runner.
+
+    Any path that ends on Bybit MAINNET (explicit mainnet URL, BYBIT_TESTNET=false
+    without a base URL, or ``exchange.testnet: false`` in YAML) requires the
+    explicit ``--mainnet`` flag. Without it the runner refuses to start.
+    """
+    url_is_mainnet = _is_mainnet_url(base_url)
+    env_val = (env_testnet_raw or "").strip().lower()
+    if mainnet_flag or url_is_mainnet:
+        testnet = False
+    elif base_url:
+        # Non-mainnet base URL (demo/testnet/custom): never mainnet
+        testnet = True
+    elif env_val in ("true", "1", "yes"):
+        testnet = True
+    elif env_val in ("false", "0", "no"):
+        testnet = False
+    else:
+        testnet = bool(config_testnet)
+
+    if not testnet and not mainnet_flag:
+        return testnet, (
+            "Resolved network is Bybit MAINNET (real money) but --mainnet flag was not given. "
+            "Refusing to place real-money orders accidentally."
+        )
+    if mainnet_flag and base_url and not url_is_mainnet:
+        return testnet, (
+            f"--mainnet given but BYBIT_BASE_URL={base_url} is not the mainnet endpoint. "
+            "Fix BYBIT_BASE_URL or drop --mainnet."
+        )
+    return testnet, None
+
+
+def closed_bars(candles: list[Candle], tf_ms: int, now_ms: int) -> list[Candle]:
+    """Drop the still-forming last bar (open_time + tf > now)."""
+    if candles and candles[-1].timestamp + tf_ms > now_ms:
+        return candles[:-1]
+    return candles
+
+
+def hydrate_live_risk_state(
+    prev_state: dict[str, Any],
+    risk_manager: RiskManager,
+    now_ms: int,
+) -> tuple[bool, float | None]:
+    """Restore circuit-breaker cooldown & peak equity from a saved live_state.json.
+
+    Returns ``(cooldown_restored, peak_equity_or_None)``.
+    """
+    risk_state = prev_state.get("risk_state") or {}
+    if not isinstance(risk_state, dict):
+        return False, None
+    restored = risk_manager.restore_cooldown(risk_state.get("cooldown_until_ms"), now_ms)
+    peak: float | None = None
+    try:
+        raw_peak = risk_state.get("peak_equity")
+        if raw_peak is not None and float(raw_peak) > 0.0:
+            peak = float(raw_peak)
+    except (TypeError, ValueError):
+        peak = None
+    return restored, peak
+
+
+def select_unwind_sources(
+    records: list[TradeRecord],
+    session_start_ms: int,
+) -> list[TradeRecord]:
+    """Closed trades allowed to fund a hedge partial unwind.
+
+    Only profitable closes realized during this session qualify; historical
+    closed-pnl rows imported at startup must not fire real orders.
+    """
+    return [
+        r
+        for r in records
+        if r.realized_pnl > 0.0 and int(r.timestamp_ms) >= int(session_start_ms)
+    ]
+
+
 async def run_live_command(args: argparse.Namespace) -> int:
     """Run live Bybit V5 trading loop (requires explicit --confirm-live)."""
     if not args.confirm_live:
@@ -383,29 +481,15 @@ async def run_live_command(args: argparse.Namespace) -> int:
     config = AppConfig.from_yaml(args.config)
     _apply_compound_env_override(config)
     base_url = os.getenv("BYBIT_BASE_URL", "").strip() or None
-    url_is_mainnet = bool(
-        base_url
-        and "api.bybit.com" in base_url.lower()
-        and "api-demo" not in base_url.lower()
-        and "api-testnet" not in base_url.lower()
+    testnet, net_error = resolve_live_network(
+        mainnet_flag=bool(args.mainnet),
+        base_url=base_url,
+        env_testnet_raw=os.getenv("BYBIT_TESTNET", ""),
+        config_testnet=config.exchange.testnet,
     )
-    if url_is_mainnet and not args.mainnet:
-        print(
-            "ERROR: BYBIT_BASE_URL points to Bybit MAINNET (api.bybit.com) without --mainnet flag. "
-            "Refusing to place real-money orders accidentally.",
-            file=sys.stderr,
-        )
+    if net_error:
+        print(f"ERROR: {net_error}", file=sys.stderr)
         return 2
-
-    env_testnet_raw = os.getenv("BYBIT_TESTNET", "").strip().lower()
-    if args.mainnet or url_is_mainnet:
-        testnet = False
-    elif env_testnet_raw in ("true", "1", "yes"):
-        testnet = True
-    elif env_testnet_raw in ("false", "0", "no"):
-        testnet = False
-    else:
-        testnet = config.exchange.testnet
 
     ai_gate = _build_ai_gate(config, force_mock=False)
     news_fetcher = NewsFetcher()
@@ -428,6 +512,7 @@ async def run_live_command(args: argparse.Namespace) -> int:
         prices_cur: dict[str, float],
         ts_ms: int,
         open_orders_cur: list[dict] | None = None,
+        risk_state: dict[str, Any] | None = None,
     ) -> None:
         u_pnl = 0.0
         for s, p in pos_map_cur.items():
@@ -456,6 +541,8 @@ async def run_live_command(args: argparse.Namespace) -> int:
                 "leverage": config.exchange.leverage,
             },
             "ai_desk": ai_gate.desk.snapshot() if ai_gate is not None else None,
+            # Circuit-breaker anchor & cooldown survive restarts (see hydrate block)
+            "risk_state": dict(risk_state or {}),
         }
         state_path.parent.mkdir(parents=True, exist_ok=True)
         tmp_path = state_path.with_suffix(state_path.suffix + ".tmp")
@@ -464,19 +551,41 @@ async def run_live_command(args: argparse.Namespace) -> int:
 
     kline_cache: dict[tuple[str, str], tuple[int, list[Candle]]] = {}
 
-    def _get_cached_klines(
+    async def _get_cached_klines(
         sym: str, interval: str, lookback_ms: int, ttl_ms: int, now_ms: int
     ) -> list[Candle]:
         key = (sym, interval)
         cached = kline_cache.get(key)
         if cached is not None and (now_ms - cached[0]) < ttl_ms and cached[1]:
             return cached[1]
-        data = fetcher.fetch_klines(sym, interval, now_ms - lookback_ms, now_ms)
-        time.sleep(0.15)
+        # Blocking HTTP runs in a worker thread so the event loop (AI timeouts,
+        # order calls) is never frozen by a slow public endpoint.
+        data = await asyncio.to_thread(
+            fetcher.fetch_klines, sym, interval, now_ms - lookback_ms, now_ms
+        )
+        await asyncio.sleep(0.15)
         if data:
             kline_cache[key] = (now_ms, data)
             return data
         return cached[1] if cached is not None else []
+
+    funding_cache: dict[str, tuple[int, float | None]] = {}
+
+    async def _get_latest_funding_rate(sym: str, now_ms: int) -> float | None:
+        cached_f = funding_cache.get(sym)
+        if cached_f is not None and (now_ms - cached_f[0]) < 600_000:
+            return cached_f[1]
+        rate: float | None = None
+        try:
+            rows = await asyncio.to_thread(
+                fetcher.fetch_funding_history, sym, now_ms - 24 * 3_600_000, now_ms
+            )
+            if rows:
+                rate = float(rows[-1]["funding_rate"])
+        except Exception as exc:
+            logger.warning("Funding rate fetch failed for %s: %s", sym, exc)
+        funding_cache[sym] = (now_ms, rate)
+        return rate
 
     async with BybitLiveBroker(
         config=config,
@@ -514,13 +623,32 @@ async def run_live_command(args: argparse.Namespace) -> int:
         ps_cfg = config.risk.profit_sweep
         active_wallet_unit = float(ps_cfg.wallet_unit) if ps_cfg.enabled else init_eq
         peak_equity = max(init_eq, 1.0)
+        last_sizing_equity = (
+            min(init_eq, active_wallet_unit) if ps_cfg.enabled else init_eq
+        )
         sweep_alerted = False
         stale_entry_ms = 180_000  # Auto-cancel unfilled limit entry orders after 3 minutes
 
-        # Hydrate persisted layers, trailing state & first_entry_time_ms from live_state.json on restart
+        # Only closes realized after this process started may fund a partial unwind.
+        # Older Bybit closed-pnl rows (imported on first sync) must never trigger orders.
+        session_start_ms = utc_now_ms()
+
+        # Hydrate persisted layers, trailing state, first_entry_time_ms and
+        # circuit-breaker state (peak equity anchor + cooldown) on restart
         if state_path.exists():
             try:
                 prev_state = json.loads(state_path.read_text(encoding="utf-8"))
+                saved_risk, restored_peak = hydrate_live_risk_state(
+                    prev_state, risk_manager, utc_now_ms()
+                )
+                if restored_peak is not None:
+                    peak_equity = max(peak_equity, restored_peak)
+                if saved_risk:
+                    logger.warning(
+                        "Restored circuit-breaker cooldown from %s: trading paused until %s ms",
+                        state_path,
+                        risk_manager.cooldown_until_ms,
+                    )
                 for s_name, p_dict in (prev_state.get("positions") or {}).items():
                     for lk, sd_name in (("long_leg", "LONG"), ("short_leg", "SHORT")):
                         ld = p_dict.get(lk) or {}
@@ -624,7 +752,21 @@ async def run_live_command(args: argparse.Namespace) -> int:
 
                         leg.qty = size
                         leg.avg_price = avg_px
-                        leg.layers = max(1, int(meta.get("layers") or 1))
+                        if meta.get("layers"):
+                            leg.layers = max(1, int(meta["layers"]))
+                        else:
+                            # No persisted state for an existing position (fresh install,
+                            # lost live_state.json): infer depth from size instead of L1.
+                            est_px = avg_px if avg_px > 0 else mark_px
+                            est_alloc = last_sizing_equity * config.symbols[sym].allocation
+                            leg.layers = strategy.estimate_layers_from_qty(sym, size, est_px, est_alloc)
+                            logger.warning(
+                                "No saved layer state for %s %s (qty=%.6f); estimated L%d from size",
+                                sym,
+                                leg.side.value,
+                                size,
+                                leg.layers,
+                            )
                         leg.last_entry_price = float(meta.get("last_entry_price") or avg_px)
                         leg.first_entry_time_ms = meta.get("first_entry_time_ms") or now_ms
                         leg.trailing_active = bool(meta.get("trailing_active", False))
@@ -743,8 +885,8 @@ async def run_live_command(args: argparse.Namespace) -> int:
                 newly_closed = await _sync_closed_pnl_from_bybit(
                     now_ms, force=(last_closed_pnl_sync_ms == 0 or position_closed)
                 )
-                for closed_rec in newly_closed:
-                    if closed_rec.realized_pnl > 0.0 and closed_rec.symbol in pos_map:
+                for closed_rec in select_unwind_sources(newly_closed, session_start_ms):
+                    if closed_rec.symbol in pos_map:
                         opp_leg = (
                             pos_map[closed_rec.symbol].short_leg
                             if closed_rec.side == Side.LONG
@@ -787,6 +929,7 @@ async def run_live_command(args: argparse.Namespace) -> int:
                         sweep_alerted = False
                 else:
                     sizing_equity = total_equity
+                last_sizing_equity = sizing_equity
 
                 # 4. Real-money Circuit Breaker check (closes all positions & enters cooldown on severe DD)
                 u_pnl_total = sum(
@@ -794,7 +937,16 @@ async def run_live_command(args: argparse.Namespace) -> int:
                     for s, p in pos_map.items()
                     if mark_prices.get(s, 0.0) > 0.0
                 )
-                if risk_manager.check_circuit_breaker(total_equity, peak_equity, u_pnl_total, now_ms):
+                # With Profit-Sweep the bot only risks active_wallet_unit, so both realized
+                # drawdown from peak_equity and unrealized loss are scaled against active_wallet_unit.
+                cb_risk_unit = active_wallet_unit if ps_cfg.enabled else None
+                if risk_manager.check_circuit_breaker(
+                    total_equity,
+                    peak_equity,
+                    u_pnl_total,
+                    now_ms,
+                    risk_unit_equity=cb_risk_unit,
+                ):
                     has_any_open = any(p.long_leg.is_open or p.short_leg.is_open for p in pos_map.values())
                     if has_any_open:
                         logger.critical(
@@ -837,23 +989,26 @@ async def run_live_command(args: argparse.Namespace) -> int:
                     mark_prices,
                     now_ms,
                     open_orders_cur=normalized_open_orders,
+                    risk_state={
+                        "peak_equity": peak_equity,
+                        "cooldown_until_ms": risk_manager.cooldown_until_ms,
+                    },
                 )
 
                 if not risk_manager.is_in_cooldown(now_ms):
                     for sym in config.symbols:
-                        c5 = _get_cached_klines(sym, "5m", 12 * 3_600_000, 60_000, now_ms)
-                        c1h = _get_cached_klines(sym, "1h", 180 * 3_600_000, 300_000, now_ms)
-                        c4h = _get_cached_klines(sym, "4h", 480 * 3_600_000, 900_000, now_ms)
+                        c5 = await _get_cached_klines(sym, "5m", 12 * 3_600_000, 60_000, now_ms)
+                        c1h_raw = await _get_cached_klines(sym, "1h", 180 * 3_600_000, 300_000, now_ms)
+                        c4h_raw = await _get_cached_klines(sym, "4h", 480 * 3_600_000, 900_000, now_ms)
                         if not c5:
                             continue
                         mark_prices.setdefault(sym, c5[-1].close)
 
-                        # Use CLOSED 5m candles for signal evaluation (matches backtest 100%)
-                        closed_c5 = (
-                            c5[:-1]
-                            if len(c5) >= 3 and (c5[-1].timestamp + 300_000 > now_ms)
-                            else c5
-                        )
+                        # Use CLOSED candles only for every signal timeframe (backtest parity:
+                        # the engine only reads a 1h/4h bar once it has fully closed)
+                        closed_c5 = closed_bars(c5, 300_000, now_ms)
+                        c1h = closed_bars(c1h_raw, 3_600_000, now_ms)
+                        c4h = closed_bars(c4h_raw, 14_400_000, now_ms)
                         snap_5m = compute_snapshot(closed_c5, config.strategy)
                         if snap_5m is None:
                             continue
@@ -991,20 +1146,46 @@ async def run_live_command(args: argparse.Namespace) -> int:
                                 )
                                 continue
                             if ai_gate is not None:
-                                tf_summary = (
-                                    {"structure": structure.as_dict()}
-                                    if structure is not None
-                                    else {}
+                                c15_raw = await _get_cached_klines(
+                                    sym, "15m", 60 * 3_600_000, 180_000, now_ms
                                 )
-                                ctx = MarketContext(
+                                funding_rate = await _get_latest_funding_rate(sym, now_ms)
+                                try:
+                                    headlines = await asyncio.to_thread(
+                                        news_fetcher.fetch_headlines,
+                                        5,
+                                        [sym.replace("USDT", "").replace("USDC", "")],
+                                    )
+                                except Exception as exc:
+                                    logger.warning("News fetch failed: %s", exc)
+                                    headlines = []
+                                ctx = build_live_market_context(
                                     symbol=sym,
                                     timestamp_ms=now_ms,
-                                    current_price=mark_prices[sym],
+                                    mark_price=mark_prices[sym],
                                     regime_1h=regime_1h,
-                                    timeframe_summary=tf_summary,
-                                    news_headlines=news_fetcher.fetch_headlines(limit=5),
-                                    proposed_order=intent.model_dump(mode="json"),
+                                    candles_by_tf={
+                                        "5m": closed_c5,
+                                        "15m": closed_bars(c15_raw, 900_000, now_ms),
+                                        "1h": c1h,
+                                        "4h": c4h,
+                                    },
+                                    params=config.strategy,
+                                    positions=pos_map[sym],
+                                    total_equity=sizing_equity,
+                                    leverage=config.exchange.leverage,
+                                    funding_rate=funding_rate,
+                                    structure=structure,
+                                    news_headlines=headlines,
+                                    intent=intent,
                                 )
+                                # Periodic AI regime check (cached regime_refresh_minutes) so an
+                                # EXTREME_RISK verdict also blocks L1/L2 entries, as in the backtest.
+                                # Only for entries that get no AI review of their own (L3+ reviews
+                                # already return a regime). These checks draw on a separate
+                                # "background" quota, so they can never use up the L3+ review quota.
+                                if not intent.requires_ai_review:
+                                    await ai_gate.refresh_regime_if_needed(sym, ctx)
                                 gated, ai_dec = await ai_gate.evaluate_order(intent, ctx)
                                 if gated is None:
                                     logger.info(
@@ -1015,8 +1196,14 @@ async def run_live_command(args: argparse.Namespace) -> int:
                                         ai_dec.reason if ai_dec else "rejected",
                                     )
                                     continue
-                                intent = gated
-                            entry_px = intent.limit_price or mark_prices[sym]
+                                # Re-round when the gate resized the order, exactly as the
+                                # backtest and paper paths do; an unrounded qty is rejected
+                                # by Bybit (10001 qty step).
+                                final_intent = apply_gate_result(strategy, sym, intent, gated)
+                                if final_intent is None:
+                                    continue
+                                intent = final_intent
+                            entry_px = limit_or(intent.limit_price, mark_prices[sym])
                             est_margin = (
                                 (intent.qty * entry_px + resting_entry_notional)
                                 / max(config.exchange.leverage, 1)
@@ -1063,6 +1250,10 @@ async def run_live_command(args: argparse.Namespace) -> int:
                     mark_prices,
                     now_ms,
                     open_orders_cur=normalized_open_orders,
+                    risk_state={
+                        "peak_equity": peak_equity,
+                        "cooldown_until_ms": risk_manager.cooldown_until_ms,
+                    },
                 )
 
                 if args.duration is not None and (asyncio.get_running_loop().time() - start_time) >= args.duration:
@@ -1098,12 +1289,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="Synthetic market regime (default: mixed)",
     )
     bt.add_argument("--use-ai-gate", action="store_true", help="Enable AIReviewGate during backtest")
-    bt.add_argument("--config", type=str, default="config/settings.yaml", help="Path to settings YAML")
+    bt.add_argument(
+        "--fill-model",
+        choices=["conservative", "optimistic"],
+        default=None,
+        help="Override backtest.fill_model (default from YAML: conservative)",
+    )
+    bt.add_argument("--config", type=str, default=DEFAULT_CONFIG_PATH, help="Path to settings YAML")
     bt.add_argument("--output", type=str, default=None, help="Output path for JSON/text report")
 
     # paper subcommand
     pp = sub.add_parser("paper", help="Run live Bybit WebSocket paper trading loop")
-    pp.add_argument("--config", type=str, default="config/settings.yaml", help="Path to settings YAML")
+    pp.add_argument("--config", type=str, default=DEFAULT_CONFIG_PATH, help="Path to settings YAML")
     pp.add_argument("--state", type=str, default=None, help="Optional state persistence JSON path")
     pp.add_argument("--no-ai", action="store_true", help="Disable AI Review Gate")
     pp.add_argument("--no-warmup", action="store_true", help="Skip REST historical candle warmup")
@@ -1111,7 +1308,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # live subcommand
     lv = sub.add_parser("live", help="Run live Bybit V5 order execution (requires --confirm-live)")
-    lv.add_argument("--config", type=str, default="config/settings.yaml", help="Path to settings YAML")
+    lv.add_argument("--config", type=str, default=DEFAULT_CONFIG_PATH, help="Path to settings YAML")
     lv.add_argument("--state", type=str, default="live_state.json", help="Path to live state JSON snapshot")
     lv.add_argument("--confirm-live", action="store_true", help="Explicit confirmation required for live trading")
     lv.add_argument("--mainnet", action="store_true", help="Force Bybit mainnet (overrides testnet config)")

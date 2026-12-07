@@ -25,12 +25,6 @@ symbols:
     min_qty: 0.1
     tick_size: 0.001
 
-timeframes:
-  execution: "1m"
-  primary: "5m"
-  confirm: "15m"
-  regime: "1h"
-  macro: "4h"
 
 strategy:
   ema_fast: 20
@@ -79,4 +73,10 @@ ai_gate:
   ai_required_from_layer: 3
   require_ai_on_countertrend: true
   fail_safe_on_error: "REJECT"
-  shadow_mode: true          # Log what would happen on REJECT during paper trading
+  shadow_mode: true          # Log REJECT/REDUCE for what-if analysis. REJECT always blocks regardless.
+
+backtest:
+  # conservative: maker entries fill only if a later bar trades through within 3 min (live parity),
+  # maker TPs need a trade-through. optimistic = legacy touch-fills (only for comparing old reports).
+  fill_model: "conservative"
+  entry_fill_timeout_minutes: 3

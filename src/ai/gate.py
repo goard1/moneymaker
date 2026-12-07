@@ -216,6 +216,7 @@ class AIReviewGate:
         self._regime_cache: dict[str, CachedRegime] = {}
         self.desk = TradingDesk(self.config)
         self._entry_cache: dict[tuple[str, str, int, float], tuple[int, AIDecision]] = {}
+        self._last_review_by_key: dict[str, tuple[int, AIDecision]] = {}
 
     def get_cached_regime(self, symbol: str) -> CachedRegime | None:
         """Return the cached regime record for ``symbol``, if any."""
@@ -250,7 +251,9 @@ class AIReviewGate:
             )
             return context.regime_1h
 
-        allowed, guard_reason = self.desk.cost_tracker.can_call_api("", now_ms=now_ms)
+        allowed, guard_reason = self.desk.cost_tracker.can_call_api(
+            f"regime:{symbol}", now_ms=now_ms, pool="background"
+        )
         if not allowed:
             self.desk.cost_tracker.record_saved("budget", self.config.model)
             return cached.regime if cached is not None else context.regime_1h
@@ -260,7 +263,9 @@ class AIReviewGate:
                 self.reviewer.assess_regime(context),
                 timeout=self.config.timeout_seconds,
             )
-            self.desk.cost_tracker.record_call(self.config.model, "", now_ms=now_ms)
+            self.desk.cost_tracker.record_call(
+                self.config.model, f"regime:{symbol}", now_ms=now_ms, pool="background"
+            )
             self.desk.cost_tracker.save_report(list(self.desk.recent_tickets))
             self._regime_cache[symbol] = CachedRegime(
                 regime=decision.regime,
@@ -328,6 +333,25 @@ class AIReviewGate:
             and decision.decision in (AIDecisionType.REJECT, AIDecisionType.REDUCE)
         ):
             self.shadow_logger.log_event(intent, context, decision)
+
+    async def _review_entry_with_retry(self, context: MarketContext) -> AIDecision:
+        """Entry review within ``timeout_seconds`` total, with one retry on a
+        transient provider error (rate limit, network) if at least 40% of the
+        time budget is left. Timeouts are not retried."""
+        budget = float(self.config.timeout_seconds)
+        start = time.perf_counter()
+        try:
+            return await asyncio.wait_for(self.reviewer.review_entry(context), timeout=budget)
+        except asyncio.TimeoutError:
+            raise
+        except Exception as exc:
+            remaining = budget - (time.perf_counter() - start)
+            if not self.config.entry_review_retry or remaining < budget * 0.4:
+                raise
+            logger.warning("AI entry review error (%s); retrying once within %.1fs", exc, remaining)
+            await asyncio.sleep(min(0.3, remaining / 4))
+            remaining = budget - (time.perf_counter() - start)
+            return await asyncio.wait_for(self.reviewer.review_entry(context), timeout=max(0.1, remaining))
 
     async def evaluate_order(
         self,
@@ -418,15 +442,48 @@ class AIReviewGate:
                 return intent, c_dec
 
         # 3. API Budget & Cooldown Guard (prevents runaway API cost)
-        allowed, guard_reason = self.desk.cost_tracker.can_call_api(intent.symbol, now_ms=now_ms)
+        review_key = f"{intent.symbol}:{intent.side.value}:L{intent.target_layer}"
+        allowed, guard_reason = self.desk.cost_tracker.can_call_api(
+            review_key, now_ms=now_ms, pool="entry"
+        )
         if not allowed:
+            # If blocked only by per-leg cooldown (not budget/quota exhaustion),
+            # reuse the recent LLM verdict that triggered the cooldown instead of
+            # turning a prior APPROVE into a false fail-safe REJECT on a 1-tick move.
+            if guard_reason.startswith("symbol_cooldown("):
+                prev_review = self._last_review_by_key.get(review_key)
+                cd_ms = max(0, self.config.symbol_cooldown_seconds) * 1000
+                if prev_review is not None and 0 <= (now_ms - prev_review[0]) < cd_ms:
+                    _, prev_dec = prev_review
+                    self.desk.cost_tracker.record_saved("cache", self.config.model)
+                    self.desk.record_ticket(
+                        intent, eval_context, sig_s, whale_s, desk_s, False,
+                        "CACHED", False, 0.0, f"Cooldown reuse ({prev_dec.decision.value})",
+                    )
+                    if prev_dec.decision == AIDecisionType.REJECT:
+                        return None, prev_dec
+                    if prev_dec.decision == AIDecisionType.REDUCE:
+                        scaled_qty = intent.qty * prev_dec.size_multiplier
+                        return (intent.model_copy(update={"qty": scaled_qty}), prev_dec) if scaled_qty > 0 else (None, prev_dec)
+                    return intent, prev_dec
+
             self.desk.cost_tracker.record_saved("budget", self.config.model)
+            # A high-risk entry that cannot be reviewed follows the same fail-safe
+            # policy as an API error (spec 3.3: REJECT by default). Set
+            # ``budget_exhausted_action: APPROVE`` to restore the old fail-open behaviour.
+            guard_action = self.config.budget_exhausted_action or self.config.fail_safe_on_error
+            if guard_action == AIDecisionType.REJECT:
+                guard_mult = 0.0
+            elif guard_action == AIDecisionType.REDUCE:
+                guard_mult = 0.5
+            else:
+                guard_mult = 1.0
             guard_decision = AIDecision(
-                decision=AIDecisionType.APPROVE,
-                size_multiplier=1.0,
+                decision=guard_action,
+                size_multiplier=guard_mult,
                 regime=eval_context.regime_1h,
                 confidence=desk_s,
-                reason=f"Budget/Cooldown guard ({guard_reason}); desk score={desk_s}",
+                reason=f"Budget/Cooldown guard ({guard_reason}) -> {guard_action.value}; desk score={desk_s}",
                 latency_ms=0.0,
                 provider="desk_guard",
                 is_fallback=True,
@@ -435,19 +492,24 @@ class AIReviewGate:
                 intent, eval_context, sig_s, whale_s, desk_s, False,
                 "BUDGET_GUARD", False, 0.0, guard_reason,
             )
+            if guard_action == AIDecisionType.REJECT:
+                self._record_shadow_if_needed(intent, eval_context, guard_decision)
+                return None, guard_decision
+            if guard_action == AIDecisionType.REDUCE:
+                return intent.model_copy(update={"qty": intent.qty * guard_mult}), guard_decision
             return intent, guard_decision
 
         start = time.perf_counter()
         llm_called = False
         est_cost = 0.0
         try:
-            decision = await asyncio.wait_for(
-                self.reviewer.review_entry(eval_context),
-                timeout=self.config.timeout_seconds,
-            )
+            decision = await self._review_entry_with_retry(eval_context)
             llm_called = True
-            est_cost = self.desk.cost_tracker.record_call(self.config.model, intent.symbol, now_ms=now_ms)
+            est_cost = self.desk.cost_tracker.record_call(
+                self.config.model, review_key, now_ms=now_ms, pool="entry"
+            )
             self._entry_cache[cache_key] = (now_ms, decision)
+            self._last_review_by_key[review_key] = (now_ms, decision)
         except Exception as exc:
             elapsed_ms = (time.perf_counter() - start) * 1000.0
             logger.warning(

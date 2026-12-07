@@ -105,7 +105,7 @@ def init_workspace(files_dir: str) -> str:
 
             html_path = root / "web" / "diagonal_trendline_chart.html"
             try:
-                srv = ThreadingHTTPServer(("0.0.0.0", _active_port), make_handler(root, html_path))
+                srv = ThreadingHTTPServer((os.getenv("MONEYMAKER_CHART_HOST", "").strip() or "0.0.0.0", _active_port), make_handler(root, html_path))
                 t = threading.Thread(target=srv.serve_forever, name="ChartServer", daemon=True)
                 t.start()
                 _chart_server = srv

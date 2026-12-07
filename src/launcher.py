@@ -420,7 +420,10 @@ def _run_launcher() -> int:
     _print_env_status(env_path)
     run_first_time_setup_if_needed(env_path)
 
-    server = start_chart_server_thread(app_root, res_root, host="0.0.0.0", port=8765)
+    # LAN bind keeps the phone monitor working; set MONEYMAKER_CHART_HOST=127.0.0.1 for local-only.
+    # Remote clients can only read; POSTs from the LAN need MONEYMAKER_CHART_TOKEN.
+    chart_host = os.getenv("MONEYMAKER_CHART_HOST", "").strip() or "0.0.0.0"
+    server = start_chart_server_thread(app_root, res_root, host=chart_host, port=8765)
     try:
         webbrowser.open("http://127.0.0.1:8765")
     except Exception:
@@ -503,7 +506,7 @@ def _run_launcher() -> int:
         if mode == "4":
             print()
             print("========================================================")
-            print(f"  모드      : 로컬 페이퍼 트레이딩 (무료)")
+            print("  모드      : 로컬 페이퍼 트레이딩 (무료)")
             print(f"  설정 파일 : {config_path}")
             print(f"  복리 방식 : {comp_label}")
             print("  중지 방법 : Ctrl + C")

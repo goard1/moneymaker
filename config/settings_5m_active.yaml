@@ -25,12 +25,6 @@ symbols:
     min_qty: 0.1
     tick_size: 0.001
 
-timeframes:
-  execution: "1m"
-  primary: "5m"
-  confirm: "15m"
-  regime: "1h"
-  macro: "4h"
 
 strategy:
   ema_fast: 20
@@ -73,7 +67,7 @@ risk:
   initial_capital: 10000.0
   max_symbol_margin_pct: 0.40
   max_account_effective_leverage: 8.0
-  max_hold_hours: 0.0        # Disabled (rely on CB + Partial Unwind + AI Gate)
+  max_hold_hours: 0.0        # Disabled (rely on CB + Partial Unwind + AI Gate). README의 72h 보유 제한은 이 프리셋에선 꺼져 있음
   circuit_breaker_dd_pct: 0.20
   circuit_breaker_cooldown_hours: 6.0
 
@@ -86,4 +80,18 @@ ai_gate:
   ai_required_from_layer: 3
   require_ai_on_countertrend: true
   fail_safe_on_error: "REJECT"
-  shadow_mode: true
+  shadow_mode: true          # 로그만 제어. AI REJECT는 항상 진입을 막음
+  # 물타기(L3+) 심사 한도: 심사 전용. 장세 점검 같은 다른 AI 호출은 아래 background_* 한도를 따로 씀
+  max_calls_per_hour: 12
+  max_calls_per_day: 100
+  daily_budget_usd: 0.50
+  background_max_calls_per_hour: 4
+  background_max_calls_per_day: 48
+  background_budget_usd: 0.10
+  entry_review_retry: true   # 일시 오류(429 등) 시 시간 안에서 1회 재시도
+
+backtest:
+  # conservative: maker entries fill only if a later bar trades through within 3 min (live parity),
+  # maker TPs need a trade-through. optimistic = legacy touch-fills (only for comparing old reports).
+  fill_model: "conservative"
+  entry_fill_timeout_minutes: 3

@@ -661,12 +661,188 @@ def test_api_cost_tracker_budget_guard_and_projection(tmp_path: Path) -> None:
     out2, dec2 = asyncio.run(
         gate.evaluate_order(_make_intent(requires_ai_review=True), _make_context(price=65100.0, timestamp_ms=t0 + 10_000))
     )
-    assert out2 is not None
+    # Budget-blocked high-risk entries follow fail_safe_on_error (REJECT) instead of failing open
+    assert out2 is None
     assert dec2 is not None and dec2.provider == "desk_guard"
+    assert dec2.decision == AIDecisionType.REJECT
     assert gate.desk.cost_tracker.calls_today == 1
     assert gate.desk.cost_tracker.budget_skips == 1
 
     summary = gate.desk.cost_tracker.summary(now_ms=t0 + 60_000)
     assert summary["projected_monthly_usd"] >= 0.0
     assert summary["est_saved_usd"] > 0.0
+
+
+
+def test_budget_guard_can_be_configured_to_approve(tmp_path: Path) -> None:
+    reviewer = MockAIReviewer()
+    cfg = AIGateConfig(
+        shadow_mode=False,
+        max_calls_per_hour=1,
+        max_calls_per_day=5,
+        entry_cache_ttl_seconds=0,
+        symbol_cooldown_seconds=0,
+        budget_exhausted_action=AIDecisionType.APPROVE,
+    )
+    gate = AIReviewGate(reviewer, cfg)
+    gate.desk.ledger_path = tmp_path / "desk_ledger.jsonl"
+    gate.desk.cost_tracker.report_path = tmp_path / "ai_cost_report.json"
+    t0 = 1_700_000_000_000
+    asyncio.run(gate.evaluate_order(_make_intent(requires_ai_review=True), _make_context(price=65000.0, timestamp_ms=t0)))
+    out2, dec2 = asyncio.run(
+        gate.evaluate_order(_make_intent(requires_ai_review=True), _make_context(price=65100.0, timestamp_ms=t0 + 10_000))
+    )
+    assert out2 is not None
+    assert dec2 is not None and dec2.decision == AIDecisionType.APPROVE
+
+
+
+# ---------------------------------------------------------------------------
+# DCA (L3+) review priority: background AI calls never use the entry quota
+# ---------------------------------------------------------------------------
+
+
+def _priority_gate(tmp_path: Path, reviewer: MockAIReviewer | None = None, **cfg_kw) -> AIReviewGate:
+    base = dict(
+        shadow_mode=False,
+        max_calls_per_hour=2,
+        max_calls_per_day=100,
+        daily_budget_usd=0.0,
+        background_max_calls_per_hour=1,
+        background_max_calls_per_day=10,
+        background_budget_usd=0.0,
+        entry_cache_ttl_seconds=0,
+        symbol_cooldown_seconds=0,
+        regime_refresh_minutes=0,
+    )
+    base.update(cfg_kw)
+    gate = AIReviewGate(reviewer or MockAIReviewer(), AIGateConfig(**base))
+    gate.desk.ledger_path = tmp_path / "desk_ledger.jsonl"
+    gate.desk.cost_tracker.report_path = tmp_path / "ai_cost_report.json"
+    return gate
+
+
+def test_regime_checks_never_consume_entry_review_quota(tmp_path: Path) -> None:
+    reviewer = MockAIReviewer()
+    gate = _priority_gate(tmp_path, reviewer)
+    t0 = 1_700_000_000_000
+    # Many background regime checks: only 1/hour actually calls the LLM
+    for i, sym in enumerate(("BTCUSDT", "ETHUSDT", "SOLUSDT", "BTCUSDT")):
+        asyncio.run(gate.refresh_regime_if_needed(sym, _make_context(symbol=sym, timestamp_ms=t0 + i), force=True))
+    assert len(reviewer.regime_calls) == 1
+    # The full entry quota (2/hour) is still available for L3+ reviews
+    out1, d1 = asyncio.run(gate.evaluate_order(
+        _make_intent(symbol="BTCUSDT"), _make_context(symbol="BTCUSDT", timestamp_ms=t0 + 10)))
+    out2, d2 = asyncio.run(gate.evaluate_order(
+        _make_intent(symbol="ETHUSDT"), _make_context(symbol="ETHUSDT", timestamp_ms=t0 + 11)))
+    assert out1 is not None and d1 is not None and d1.provider == "mock"
+    assert out2 is not None and d2 is not None and d2.provider == "mock"
+    assert len(reviewer.entry_calls) == 2
+    # Only once the ENTRY pool itself is spent does the fail-safe apply
+    out3, d3 = asyncio.run(gate.evaluate_order(
+        _make_intent(symbol="SOLUSDT"), _make_context(symbol="SOLUSDT", timestamp_ms=t0 + 12)))
+    assert out3 is None and d3 is not None and d3.provider == "desk_guard"
+    summary = gate.desk.cost_tracker.summary(now_ms=t0 + 13)
+    assert summary["entry_calls_this_hour"] == 2
+    assert summary["background_calls_this_hour"] == 1
+
+
+def test_background_quota_exhausted_falls_back_to_rule_regime(tmp_path: Path) -> None:
+    reviewer = MockAIReviewer()
+    gate = _priority_gate(tmp_path, reviewer, background_max_calls_per_hour=0, background_max_calls_per_day=1)
+    t0 = 1_700_000_000_000
+    asyncio.run(gate.refresh_regime_if_needed("BTCUSDT", _make_context(timestamp_ms=t0), force=True))
+    regime = asyncio.run(gate.refresh_regime_if_needed(
+        "ETHUSDT", _make_context(symbol="ETHUSDT", regime=MarketRegime.UPTREND, timestamp_ms=t0 + 1), force=True))
+    assert regime == MarketRegime.UPTREND  # rule-based fallback, no LLM call
+    assert len(reviewer.regime_calls) == 1
+
+
+def test_cooldown_is_per_leg_and_layer_not_per_symbol(tmp_path: Path) -> None:
+    reviewer = MockAIReviewer()
+    gate = _priority_gate(tmp_path, reviewer, max_calls_per_hour=10, symbol_cooldown_seconds=180)
+    t0 = 1_700_000_000_000
+    long_out, _ = asyncio.run(gate.evaluate_order(
+        _make_intent(side=Side.LONG), _make_context(timestamp_ms=t0)))
+    short_out, _ = asyncio.run(gate.evaluate_order(
+        _make_intent(side=Side.SHORT), _make_context(price=65100.0, timestamp_ms=t0 + 5_000)))
+    assert long_out is not None and short_out is not None
+    assert len(reviewer.entry_calls) == 2  # the short leg was not blocked by the long leg's call
+
+
+def test_entry_review_retries_once_on_transient_error(tmp_path: Path) -> None:
+    calls = {"n": 0}
+
+    def flaky(context: MarketContext) -> AIDecision:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("429 RESOURCE_EXHAUSTED")
+        return AIDecision(
+            decision=AIDecisionType.APPROVE, size_multiplier=1.0, regime=MarketRegime.RANGE,
+            confidence=0.9, reason="ok",
+        )
+
+    gate = _priority_gate(tmp_path, MockAIReviewer(entry_handler=flaky))
+    out, dec = asyncio.run(gate.evaluate_order(_make_intent(), _make_context()))
+    assert out is not None and dec is not None and dec.decision == AIDecisionType.APPROVE
+    assert calls["n"] == 2
+
+
+def test_entry_review_persistent_error_still_fails_safe(tmp_path: Path) -> None:
+    gate = _priority_gate(tmp_path, MockAIReviewer(raise_error=RuntimeError("429")))
+    out, dec = asyncio.run(gate.evaluate_order(_make_intent(), _make_context()))
+    assert out is None and dec is not None and dec.decision == AIDecisionType.REJECT
+
+
+def test_cooldown_reuses_prior_approve_decision_on_tick_move(tmp_path: Path) -> None:
+    reviewer = MockAIReviewer()
+    gate = _priority_gate(
+        tmp_path,
+        reviewer,
+        max_calls_per_hour=10,
+        symbol_cooldown_seconds=180,
+        entry_cache_ttl_seconds=180,
+    )
+    t0 = 1_700_000_000_000
+    out1, dec1 = asyncio.run(
+        gate.evaluate_order(_make_intent(side=Side.LONG, target_layer=3), _make_context(price=65000.0, timestamp_ms=t0))
+    )
+    assert out1 is not None and dec1 is not None and dec1.decision == AIDecisionType.APPROVE
+    assert len(reviewer.entry_calls) == 1
+
+    # 20s later, price moved slightly (exact price cache miss) while still inside 180s cooldown.
+    # Should reuse the prior APPROVE verdict instead of failing safe with REJECT.
+    out2, dec2 = asyncio.run(
+        gate.evaluate_order(_make_intent(side=Side.LONG, target_layer=3), _make_context(price=65005.0, timestamp_ms=t0 + 20_000))
+    )
+    assert out2 is not None and dec2 is not None and dec2.decision == AIDecisionType.APPROVE
+    assert len(reviewer.entry_calls) == 1
+
+
+def test_cooldown_reuses_prior_reject_decision_on_tick_move(tmp_path: Path) -> None:
+    reject_dec = AIDecision(
+        decision=AIDecisionType.REJECT,
+        size_multiplier=0.0,
+        regime=MarketRegime.DOWNTREND,
+        confidence=0.9,
+        reason="knife catch",
+    )
+    reviewer = MockAIReviewer(entry_decision=reject_dec)
+    gate = _priority_gate(
+        tmp_path,
+        reviewer,
+        max_calls_per_hour=10,
+        symbol_cooldown_seconds=180,
+        entry_cache_ttl_seconds=180,
+    )
+    t0 = 1_700_000_000_000
+    out1, _ = asyncio.run(
+        gate.evaluate_order(_make_intent(side=Side.LONG, target_layer=3), _make_context(price=65000.0, timestamp_ms=t0))
+    )
+    out2, dec2 = asyncio.run(
+        gate.evaluate_order(_make_intent(side=Side.LONG, target_layer=3), _make_context(price=65005.0, timestamp_ms=t0 + 20_000))
+    )
+    assert out1 is None and out2 is None
+    assert dec2 is not None and dec2.decision == AIDecisionType.REJECT
+    assert len(reviewer.entry_calls) == 1
 

@@ -13,6 +13,7 @@ import numpy as np
 
 from src.ai.gate import AIReviewGate
 from src.ai.providers import MockAIReviewer
+from src.core.fills import PendingEntryBook, apply_gate_result, limit_or, maker_tp_fills
 from src.core.indicators import (
     compute_adx,
     compute_atr,
@@ -20,6 +21,16 @@ from src.core.indicators import (
     compute_ema,
     compute_rsi,
     compute_volume_sma,
+)
+from src.core.ledger import (
+    SweepWallet,
+    apply_close,
+    apply_funding,
+    apply_open,
+    fee_rate,
+    isolated_liquidation_fill,
+    position_state_summary,
+    worst_price,
 )
 from src.core.risk import RiskManager
 from src.core.strategy import AdaptiveHedgeMartingaleStrategy
@@ -46,9 +57,6 @@ logger = logging.getLogger(__name__)
 
 ONE_MINUTE_MS = 60_000
 FIVE_MINUTES_MS = 5 * ONE_MINUTE_MS
-FIFTEEN_MINUTES_MS = 15 * ONE_MINUTE_MS
-ONE_HOUR_MS = 60 * ONE_MINUTE_MS
-FOUR_HOURS_MS = 240 * ONE_MINUTE_MS
 
 T = TypeVar("T")
 
@@ -76,14 +84,35 @@ class _PrecomputedTF:
     adx: np.ndarray
 
 
+def _detect_base_interval_ms(candles: list[Candle]) -> int:
+    """Most common spacing between consecutive input bars (1m data -> 60_000)."""
+    if len(candles) < 2:
+        return ONE_MINUTE_MS
+    diffs: dict[int, int] = {}
+    for a, b in zip(candles, candles[1:]):
+        d = b.timestamp - a.timestamp
+        if d > 0:
+            diffs[d] = diffs.get(d, 0) + 1
+    if not diffs:
+        return ONE_MINUTE_MS
+    return max(diffs.items(), key=lambda kv: (kv[1], -kv[0]))[0]
+
+
 def _precompute_tf(
     candles: list[Candle],
     tf_minutes: int,
     params: StrategyParams,
+    base_ms: int = ONE_MINUTE_MS,
 ) -> _PrecomputedTF:
-    """Precompute strictly causal indicators and snapshots for every bar index."""
+    """Precompute strictly causal indicators and snapshots for every bar index.
+
+    ``base_ms`` is the spacing of the simulation clock (the input bars). A bar of
+    this timeframe is "closed" on the clock tick of its LAST input bar, so 5m input
+    data closes 5m bars on their own tick instead of one bar late.
+    """
     tf_ms = tf_minutes * ONE_MINUTE_MS
-    close_times = [c.timestamp + tf_ms - ONE_MINUTE_MS for c in candles]
+    step = min(max(base_ms, ONE_MINUTE_MS), tf_ms)
+    close_times = [c.timestamp + tf_ms - step for c in candles]
 
     if not candles:
         empty = np.empty(0, dtype=np.float64)
@@ -231,19 +260,6 @@ def _tf_summary_entry(
     }
 
 
-def _reset_leg(leg: PositionLeg) -> None:
-    leg.layers = 0
-    leg.qty = 0.0
-    leg.avg_price = 0.0
-    leg.last_entry_price = 0.0
-    leg.last_entry_qty = 0.0
-    leg.first_entry_time_ms = None
-    leg.accumulated_funding = 0.0
-    leg.accumulated_fees = 0.0
-    leg.trailing_active = False
-    leg.trailing_extreme_price = None
-
-
 class HedgeBacktestEngine:
     """1-minute precision Hedge-Mode backtest engine for Adaptive Hedge-Martingale."""
 
@@ -258,26 +274,21 @@ class HedgeBacktestEngine:
         funding_by_symbol: dict[str, list[dict[str, Any]]] | None = None,
         use_ai_gate: bool = False,
         ai_gate: AIReviewGate | None = None,
+        trade_start_ms: int | None = None,
     ) -> BacktestResult:
-        """Run chronological 1m simulation across all configured symbols."""
+        """Run chronological 1m simulation across all configured symbols.
+
+        ``trade_start_ms``: bars before this time only warm up indicators; no
+        entries are placed and the equity curve / drawdown start here. Used by
+        walk-forward testing so each out-of-sample window starts with warm
+        indicators instead of a cold start.
+        """
         self.risk_manager = RiskManager(self.config)
         initial_capital = float(self.config.risk.initial_capital)
         ps_cfg = self.config.risk.profit_sweep
         ps_enabled = bool(ps_cfg.enabled)
-        base_wallet_unit = float(ps_cfg.wallet_unit) if ps_enabled else initial_capital
-        wallet_unit = base_wallet_unit
-        sweep_ratio = (
-            float(ps_cfg.sweep_target) / max(base_wallet_unit, 1e-9)
-            if ps_enabled
-            else 2.0
-        )
-        current_sweep_target = float(ps_cfg.sweep_target) if ps_enabled else initial_capital * 2.0
-        reserve_base = max(initial_capital, wallet_unit) if ps_enabled else initial_capital
-        cash = wallet_unit if ps_enabled else initial_capital
-        total_capital_injected = wallet_unit if ps_enabled else 0.0
-        vault_swept_total = 0.0
-        sweep_count = 0
-        blowup_count = 0
+        wallet = SweepWallet.from_config(ps_cfg, initial_capital)
+        cash = wallet.starting_cash
 
         active_gate: AIReviewGate | None = None
         if use_ai_gate:
@@ -308,15 +319,27 @@ class HedgeBacktestEngine:
             for c in ordered_1m:
                 all_timestamps_set.add(c.timestamp)
 
+            base_ms = _detect_base_interval_ms(ordered_1m)
+            if base_ms > FIVE_MINUTES_MS:
+                raise ValueError(
+                    f"{symbol}: input bars are {base_ms // ONE_MINUTE_MS}m; the engine needs 1m or 5m data"
+                )
+            if base_ms != ONE_MINUTE_MS:
+                logger.warning(
+                    "%s: input bars are %dm, not 1m. Intrabar TP/liquidation precision is reduced.",
+                    symbol,
+                    base_ms // ONE_MINUTE_MS,
+                )
+
             c5 = resample_candles(ordered_1m, 5, drop_incomplete=False)
             c15 = resample_candles(ordered_1m, 15, drop_incomplete=False)
             c1h = resample_candles(ordered_1m, 60, drop_incomplete=False)
             c4h = resample_candles(ordered_1m, 240, drop_incomplete=False)
 
-            tf_5m[symbol] = _precompute_tf(c5, 5, self.config.strategy)
-            tf_15m[symbol] = _precompute_tf(c15, 15, self.config.strategy)
-            tf_1h[symbol] = _precompute_tf(c1h, 60, self.config.strategy)
-            tf_4h[symbol] = _precompute_tf(c4h, 240, self.config.strategy)
+            tf_5m[symbol] = _precompute_tf(c5, 5, self.config.strategy, base_ms)
+            tf_15m[symbol] = _precompute_tf(c15, 15, self.config.strategy, base_ms)
+            tf_1h[symbol] = _precompute_tf(c1h, 60, self.config.strategy, base_ms)
+            tf_4h[symbol] = _precompute_tf(c4h, 240, self.config.strategy, base_ms)
 
             raw_funding = (funding_by_symbol or {}).get(symbol, [])
             parsed_funding = sorted(
@@ -367,8 +390,8 @@ class HedgeBacktestEngine:
         equity_curve: list[tuple[int, float]] = []
         layer_distribution: dict[int, int] = {}
 
-        peak_equity = reserve_base
-        cb_anchor_equity = wallet_unit
+        peak_equity = wallet.reserve_base
+        cb_anchor_equity = wallet.wallet_unit
         max_drawdown_pct = 0.0
         liquidations = 0
         circuit_breakers = 0
@@ -376,6 +399,11 @@ class HedgeBacktestEngine:
         total_fees_paid = 0.0
         total_funding_paid = 0.0
         partial_unwind_count = 0
+
+        conservative = self.config.backtest.fill_model == "conservative"
+        # Resting maker entry orders (conservative fill model), shared with the paper broker
+        pending_entries = PendingEntryBook(self.config.backtest.entry_fill_timeout_minutes)
+        tp_touch_no_fill = 0
 
         def total_unrealized_pnl() -> float:
             total = 0.0
@@ -390,79 +418,12 @@ class HedgeBacktestEngine:
             return any(p.long_leg.is_open or p.short_leg.is_open for p in positions.values())
 
         def check_profit_sweep_when_flat() -> None:
-            nonlocal cash, vault_swept_total, sweep_count, blowup_count, total_capital_injected, cb_anchor_equity
-            nonlocal wallet_unit, current_sweep_target
+            nonlocal cash, cb_anchor_equity
             if not ps_enabled or any_leg_open():
                 return
-            if cash >= current_sweep_target:
-                swept_profit = cash - wallet_unit
-                if ps_cfg.compound_enabled:
-                    max_wallet = base_wallet_unit * max(1.0, float(ps_cfg.compound_max_mult))
-                    if ps_cfg.compound_mode == "step_10pct":
-                        # First sweep all profit to vault, then resize wallet_unit to 10% of total net bankroll
-                        vault_swept_total += swept_profit
-                        net_bankroll = max(
-                            base_wallet_unit,
-                            reserve_base + vault_swept_total - (total_capital_injected - base_wallet_unit),
-                        )
-                        target_wallet = min(
-                            max_wallet,
-                            max(base_wallet_unit, net_bankroll * max(0.01, float(ps_cfg.compound_wallet_pct))),
-                        )
-                        # Fund wallet step-up from vault so total equity stays conserved
-                        delta = target_wallet - wallet_unit
-                        if delta > 0.0 and vault_swept_total >= delta:
-                            vault_swept_total -= delta
-                            wallet_unit = target_wallet
-                        current_sweep_target = wallet_unit * sweep_ratio
-                    elif ps_cfg.compound_mode == "ratchet_10pct":
-                        # 90% permanent vault sweep + 10% continuous reinvest (capped at max_wallet if > 1x)
-                        reinvest_rate = max(0.0, float(ps_cfg.compound_reinvest_pct))
-                        raw_new_wallet = wallet_unit + swept_profit * reinvest_rate
-                        new_wallet = min(max_wallet, raw_new_wallet) if ps_cfg.compound_max_mult > 0 else raw_new_wallet
-                        reinvested = max(0.0, new_wallet - wallet_unit)
-                        vault_swept_total += max(0.0, swept_profit - reinvested)
-                        wallet_unit = new_wallet
-                        current_sweep_target = wallet_unit * sweep_ratio
-                    else:
-                        new_wallet = min(
-                            max_wallet,
-                            wallet_unit + swept_profit * max(0.0, float(ps_cfg.compound_reinvest_pct)),
-                        )
-                        reinvested = max(0.0, new_wallet - wallet_unit)
-                        vault_swept_total += max(0.0, swept_profit - reinvested)
-                        wallet_unit = new_wallet
-                        current_sweep_target = wallet_unit * sweep_ratio
-                else:
-                    vault_swept_total += swept_profit
-                cash = wallet_unit
-                sweep_count += 1
-                cb_anchor_equity = wallet_unit
-            elif cash <= wallet_unit * ps_cfg.blowup_floor_pct:
-                blowup_count += 1
-                if ps_cfg.auto_refill_on_blowup:
-                    if ps_cfg.compound_enabled and ps_cfg.compound_reset_on_blowup:
-                        if ps_cfg.compound_mode == "step_10pct":
-                            net_bankroll = max(
-                                base_wallet_unit,
-                                reserve_base + vault_swept_total - (total_capital_injected - base_wallet_unit) - wallet_unit,
-                            )
-                            wallet_unit = max(
-                                base_wallet_unit,
-                                min(wallet_unit, net_bankroll * max(0.01, float(ps_cfg.compound_wallet_pct))),
-                            )
-                        elif ps_cfg.compound_mode == "ratchet_10pct":
-                            # Half-excess step-down: 2000 -> 1500 -> 1250 -> 1125, never below base_wallet_unit ($1,000)
-                            wallet_unit = max(
-                                base_wallet_unit,
-                                base_wallet_unit + (wallet_unit - base_wallet_unit) * 0.5,
-                            )
-                        else:
-                            wallet_unit = base_wallet_unit
-                        current_sweep_target = wallet_unit * sweep_ratio
-                    total_capital_injected += max(0.0, wallet_unit - cash)
-                    cash = wallet_unit
-                    cb_anchor_equity = wallet_unit
+            cash, event = wallet.on_flat(cash, ps_cfg)
+            if event == "sweep" or (event == "blowup" and ps_cfg.auto_refill_on_blowup):
+                cb_anchor_equity = wallet.wallet_unit
 
         def execute_open(
             sym: str,
@@ -472,32 +433,11 @@ class HedgeBacktestEngine:
             ts: int,
         ) -> None:
             nonlocal cash, total_fees_paid, max_layer_reached
-            fee_rate = (
-                self.config.exchange.maker_fee_rate
-                if intent.is_maker
-                else self.config.exchange.taker_fee_rate
-            )
-            notional = intent.qty * exec_price
-            fee = notional * fee_rate
+            fee = intent.qty * exec_price * fee_rate(self.config.exchange, intent.is_maker)
             cash -= fee
             total_fees_paid += fee
-
-            prev_qty = leg.qty
-            new_qty = prev_qty + intent.qty
-            if new_qty <= 0.0:
+            if not apply_open(leg, intent.qty, exec_price, fee, ts):
                 return
-
-            leg.avg_price = (leg.avg_price * prev_qty + exec_price * intent.qty) / new_qty
-            leg.qty = new_qty
-            leg.layers += 1
-            leg.last_entry_price = exec_price
-            leg.last_entry_qty = intent.qty
-            leg.accumulated_fees += fee
-            if leg.first_entry_time_ms is None:
-                leg.first_entry_time_ms = ts
-            # Reset trailing state whenever a new layer changes avg_price
-            leg.trailing_active = False
-            leg.trailing_extreme_price = None
 
             max_layer_reached = max(max_layer_reached, leg.layers)
             layer_distribution[leg.layers] = layer_distribution.get(leg.layers, 0) + 1
@@ -529,52 +469,27 @@ class HedgeBacktestEngine:
             reason: str,
         ) -> float:
             nonlocal cash, total_fees_paid
-            if not leg.is_open or close_qty <= 0.0:
+            fill = apply_close(leg, close_qty, exec_price, fee_rate(self.config.exchange, is_maker))
+            if fill is None:
                 return 0.0
-
-            actual_qty = min(close_qty, leg.qty)
-            layer_before = leg.layers
-            if leg.side == Side.LONG:
-                realized_pnl = (exec_price - leg.avg_price) * actual_qty
-            else:
-                realized_pnl = (leg.avg_price - exec_price) * actual_qty
-
-            fee_rate = (
-                self.config.exchange.maker_fee_rate
-                if is_maker
-                else self.config.exchange.taker_fee_rate
-            )
-            fee = actual_qty * exec_price * fee_rate
-            cash += realized_pnl - fee
-            total_fees_paid += fee
-
-            frac = actual_qty / leg.qty if leg.qty > 0.0 else 1.0
-            closed_funding = leg.accumulated_funding * frac
-
+            cash += fill.realized_pnl - fill.fee
+            total_fees_paid += fill.fee
             trades.append(
                 TradeRecord(
                     timestamp_ms=ts,
                     symbol=sym,
                     side=leg.side,
                     action=action,
-                    layer=layer_before,
+                    layer=fill.layer_before,
                     price=exec_price,
-                    qty=actual_qty,
-                    fee=fee,
-                    realized_pnl=realized_pnl,
-                    funding_pnl=closed_funding,
+                    qty=fill.qty,
+                    fee=fill.fee,
+                    realized_pnl=fill.realized_pnl,
+                    funding_pnl=fill.closed_funding,
                     reason=reason,
                 )
             )
-
-            if actual_qty >= leg.qty - 1e-12:
-                _reset_leg(leg)
-            else:
-                leg.qty -= actual_qty
-                leg.accumulated_funding *= max(0.0, 1.0 - frac)
-                leg.accumulated_fees *= max(0.0, 1.0 - frac)
-
-            return realized_pnl
+            return fill.realized_pnl
 
         def build_context(
             sym: str,
@@ -598,27 +513,9 @@ class HedgeBacktestEngine:
 
             pos = positions[sym]
             px = mark_prices[sym]
-            equity_now = max(cash + total_unrealized_pnl(), 1e-9)
-            long_notional = pos.long_leg.notional(px)
-            short_notional = pos.short_leg.notional(px)
-            sym_margin = (long_notional + short_notional) / max(self.config.exchange.leverage, 1)
-
-            def _u_pct(leg: PositionLeg) -> float:
-                if not leg.is_open or leg.avg_price <= 0.0:
-                    return 0.0
-                return (leg.unrealized_pnl(px) / (leg.avg_price * leg.qty)) * 100.0
-
-            pos_state = {
-                "long_layers": pos.long_leg.layers,
-                "long_qty": pos.long_leg.qty,
-                "long_avg_price": pos.long_leg.avg_price,
-                "long_unrealized_pnl_pct": round(_u_pct(pos.long_leg), 4),
-                "short_layers": pos.short_leg.layers,
-                "short_qty": pos.short_leg.qty,
-                "short_avg_price": pos.short_leg.avg_price,
-                "short_unrealized_pnl_pct": round(_u_pct(pos.short_leg), 4),
-                "account_margin_usage_pct": round((sym_margin / equity_now) * 100.0, 4),
-            }
+            pos_state = position_state_summary(
+                pos, px, cash + total_unrealized_pnl(), self.config.exchange.leverage
+            )
 
             c5_idx = idx_5m[sym]
             snap5 = tf_5m[sym].snapshots[c5_idx] if c5_idx >= 0 else None
@@ -695,15 +592,8 @@ class HedgeBacktestEngine:
                     pos = positions[sym]
                     px = mark_prices[sym]
                     for leg in (pos.long_leg, pos.short_leg):
-                        if not leg.is_open:
-                            continue
-                        notional = leg.notional(px)
-                        if leg.side == Side.LONG:
-                            funding_pnl = -notional * rate
-                        else:
-                            funding_pnl = notional * rate
+                        funding_pnl = apply_funding(leg, px, rate)
                         cash += funding_pnl
-                        leg.accumulated_funding += funding_pnl
                         total_funding_paid -= funding_pnl
                 funding_ptr[sym] = ptr
 
@@ -721,10 +611,7 @@ class HedgeBacktestEngine:
                         if not leg.is_open or leg.avg_price <= 0.0:
                             continue
                         has_open = True
-                        if c1m is not None:
-                            worst_px = c1m.low if leg.side == Side.LONG else c1m.high
-                        else:
-                            worst_px = mark_prices[sym]
+                        worst_px = worst_price(leg, c1m, mark_prices[sym])
                         worst_upnl += leg.unrealized_pnl(worst_px)
                         total_maint_margin += leg.qty * worst_px * mmr
                 if has_open and (cash + worst_upnl) <= total_maint_margin:
@@ -734,12 +621,7 @@ class HedgeBacktestEngine:
                         for leg in (pos.long_leg, pos.short_leg):
                             if not leg.is_open:
                                 continue
-                            exec_px = (
-                                (c1m.low if leg.side == Side.LONG else c1m.high)
-                                if c1m is not None
-                                else mark_prices[sym]
-                            )
-                            exec_px = max(exec_px, 1e-6)
+                            exec_px = max(worst_price(leg, c1m, mark_prices[sym]), 1e-6)
                             liquidations += 1
                             execute_close(
                                 sym,
@@ -752,12 +634,9 @@ class HedgeBacktestEngine:
                                 f"Cross MMR Liquidation {leg.side.value} L{leg.layers}: eq={cash + worst_upnl:.2f} <= mm={total_maint_margin:.2f}",
                             )
                     if ps_enabled:
-                        blowup_count += 1
+                        cash = wallet.on_liquidation(cash, ps_cfg)
                         if ps_cfg.auto_refill_on_blowup:
-                            cash = max(cash, 0.0)
-                            total_capital_injected += max(0.0, wallet_unit - cash)
-                            cash = wallet_unit
-                            cb_anchor_equity = wallet_unit
+                            cb_anchor_equity = wallet.wallet_unit
             else:
                 for sym in symbols:
                     c1m = candles_1m_map[sym].get(ts)
@@ -765,39 +644,21 @@ class HedgeBacktestEngine:
                         continue
                     pos = positions[sym]
                     for leg in (pos.long_leg, pos.short_leg):
-                        if not leg.is_open or leg.avg_price <= 0.0:
+                        hit = isolated_liquidation_fill(leg, c1m, lev, mmr)
+                        if hit is None:
                             continue
-                        if leg.side == Side.LONG:
-                            liq_price = leg.avg_price * (1.0 - 1.0 / lev) / max(1.0 - mmr, 1e-6)
-                            if c1m.low <= liq_price:
-                                exec_px = min(c1m.open, liq_price) if c1m.open < liq_price else liq_price
-                                exec_px = max(exec_px, 1e-6)
-                                liquidations += 1
-                                execute_close(
-                                    sym,
-                                    leg,
-                                    leg.qty,
-                                    exec_px,
-                                    OrderAction.CIRCUIT_BREAKER,
-                                    False,
-                                    ts,
-                                    f"MMR Liquidation LONG L{leg.layers}: low={c1m.low:.4f} <= liq={liq_price:.4f}",
-                                )
-                        else:
-                            liq_price = leg.avg_price * (1.0 + 1.0 / lev) / (1.0 + mmr)
-                            if c1m.high >= liq_price:
-                                exec_px = max(c1m.open, liq_price) if c1m.open > liq_price else liq_price
-                                liquidations += 1
-                                execute_close(
-                                    sym,
-                                    leg,
-                                    leg.qty,
-                                    exec_px,
-                                    OrderAction.CIRCUIT_BREAKER,
-                                    False,
-                                    ts,
-                                    f"MMR Liquidation SHORT L{leg.layers}: high={c1m.high:.4f} >= liq={liq_price:.4f}",
-                                )
+                        exec_px, liq_price = hit
+                        liquidations += 1
+                        execute_close(
+                            sym,
+                            leg,
+                            leg.qty,
+                            exec_px,
+                            OrderAction.CIRCUIT_BREAKER,
+                            False,
+                            ts,
+                            f"MMR Liquidation {leg.side.value} L{leg.layers}: liq={liq_price:.4f}",
+                        )
 
             # 3. Account-level Circuit Breaker check
             was_in_cooldown = self.risk_manager.is_in_cooldown(ts)
@@ -807,6 +668,7 @@ class HedgeBacktestEngine:
             if self.risk_manager.check_circuit_breaker(total_equity, cb_anchor_equity, u_pnl, ts):
                 if not was_in_cooldown:
                     circuit_breakers += 1
+                pending_entries.clear()
                 for sym in symbols:
                     pos = positions[sym]
                     px = mark_prices[sym]
@@ -864,12 +726,19 @@ class HedgeBacktestEngine:
                     )
                     if exit_intent is None:
                         continue
+                    if (
+                        conservative
+                        and exit_intent.is_maker
+                        and exit_intent.limit_price is not None
+                        and exit_intent.limit_price > 0.0
+                    ):
+                        # A resting maker TP fills only if price trades THROUGH it;
+                        # a bare touch leaves it unfilled (queue priority).
+                        if not maker_tp_fills(leg.side, exit_intent.limit_price, c1m, True):
+                            tp_touch_no_fill += 1
+                            continue
 
-                    exec_px = (
-                        exit_intent.limit_price
-                        if exit_intent.limit_price is not None and exit_intent.limit_price > 0.0
-                        else c1m.close
-                    )
+                    exec_px = limit_or(exit_intent.limit_price, c1m.close)
                     realized = execute_close(
                         sym,
                         leg,
@@ -886,12 +755,7 @@ class HedgeBacktestEngine:
                             realized, opp_leg, exec_px, sym
                         )
                         if unwind_intent is not None:
-                            unwind_px = (
-                                unwind_intent.limit_price
-                                if unwind_intent.limit_price is not None
-                                and unwind_intent.limit_price > 0.0
-                                else exec_px
-                            )
+                            unwind_px = limit_or(unwind_intent.limit_price, exec_px)
                             execute_close(
                                 sym,
                                 opp_leg,
@@ -904,10 +768,20 @@ class HedgeBacktestEngine:
                             )
                             partial_unwind_count += 1
 
+            # 5b. Resting maker entry orders (conservative fill model)
+            if pending_entries:
+                for sym, side in list(pending_entries.orders.keys()):
+                    pos = positions[sym]
+                    leg = pos.long_leg if side == Side.LONG else pos.short_leg
+                    order = pending_entries.check(sym, side, leg.layers, candles_1m_map[sym].get(ts), ts)
+                    if order is not None:
+                        execute_open(sym, leg, order.intent, float(order.intent.limit_price or 0.0), ts)
+
             check_profit_sweep_when_flat()
 
             # 6. Closed 5m bar boundaries -> Entry & DCA evaluation
-            if closed_5m_symbols and not self.risk_manager.is_in_cooldown(ts):
+            trading_live = trade_start_ms is None or ts >= trade_start_ms
+            if trading_live and closed_5m_symbols and not self.risk_manager.is_in_cooldown(ts):
                 for sym in closed_5m_symbols:
                     c5_idx = idx_5m[sym]
                     if c5_idx < 0:
@@ -936,6 +810,8 @@ class HedgeBacktestEngine:
                         tf_4h[sym], idx_4h[sym], self.config.strategy
                     )
                     for leg in (pos.long_leg, pos.short_leg):
+                        if (sym, leg.side) in pending_entries:
+                            continue
                         u_pnl_now = total_unrealized_pnl()
                         equity_now = cash + u_pnl_now
                         allocated_eq = equity_now * self.config.symbols[sym].allocation
@@ -965,37 +841,31 @@ class HedgeBacktestEngine:
                             gated_intent, _ = _run_async(
                                 active_gate.evaluate_order(intent, entry_ctx)
                             )
-                            if gated_intent is None:
+                            final = apply_gate_result(self.strategy, sym, intent, gated_intent)
+                            if final is None:
                                 continue
-                            if gated_intent.qty != intent.qty:
-                                rounded = self.strategy.round_qty(sym, gated_intent.qty)
-                                if rounded <= 0.0:
-                                    continue
-                                intent = gated_intent.model_copy(update={"qty": rounded})
-                            else:
-                                intent = gated_intent
+                            intent = final
 
-                        fill_px = (
-                            intent.limit_price
-                            if intent.limit_price is not None and intent.limit_price > 0.0
-                            else mark_prices[sym]
-                        )
-                        execute_open(sym, leg, intent, fill_px, ts)
+                        fill_px = limit_or(intent.limit_price, mark_prices[sym])
+                        pending_entries.placed += 1
+                        if conservative and intent.is_maker:
+                            pending_entries.place(sym, leg.side, intent, fill_px, ts, leg.layers)
+                        else:
+                            execute_open(sym, leg, intent, fill_px, ts)
 
             # 7. Equity curve & drawdown update
             check_profit_sweep_when_flat()
             u_pnl_end = total_unrealized_pnl()
-            if ps_enabled:
-                equity_end = reserve_base + vault_swept_total + cash + u_pnl_end - total_capital_injected
-            else:
-                equity_end = cash + u_pnl_end
+            equity_end = wallet.account_equity(cash, u_pnl_end)
+            if not trading_live:
+                continue
             peak_equity = max(peak_equity, equity_end)
             if peak_equity > 0.0:
                 dd_pct = ((peak_equity - equity_end) / peak_equity) * 100.0
                 max_drawdown_pct = max(max_drawdown_pct, dd_pct)
             equity_curve.append((ts, equity_end))
 
-        base_cap = reserve_base if ps_enabled else initial_capital
+        base_cap = wallet.reserve_base if ps_enabled else initial_capital
         final_equity = equity_curve[-1][1] if equity_curve else base_cap
         total_return_pct = (
             ((final_equity - base_cap) / base_cap) * 100.0
@@ -1003,10 +873,13 @@ class HedgeBacktestEngine:
             else 0.0
         )
 
+        # Partial unwinds realize losses on the opposite leg: they count as closes
+        # (losing ones), otherwise the win rate hides every hedge-unwind loss.
         closing_actions = {
             OrderAction.CLOSE_TP,
             OrderAction.TIME_EXIT,
             OrderAction.CIRCUIT_BREAKER,
+            OrderAction.PARTIAL_UNWIND,
         }
         closing_trade_list = [t for t in trades if t.action in closing_actions]
         winning_closes = sum(1 for t in closing_trade_list if t.realized_pnl > 0.0)
@@ -1033,8 +906,12 @@ class HedgeBacktestEngine:
             trades=trades,
             equity_curve=equity_curve,
             layer_distribution=dict(sorted(layer_distribution.items())),
-            sweep_count=sweep_count,
-            vault_swept_total=vault_swept_total,
-            blowup_count=blowup_count,
-            total_capital_injected=total_capital_injected,
+            sweep_count=wallet.sweep_count,
+            vault_swept_total=wallet.vault_swept_total,
+            blowup_count=wallet.blowup_count,
+            total_capital_injected=wallet.total_capital_injected,
+            fill_model=self.config.backtest.fill_model,
+            entry_orders_placed=pending_entries.placed,
+            entry_orders_expired=pending_entries.expired,
+            tp_touch_no_fill=tp_touch_no_fill,
         )
