@@ -21,3 +21,13 @@ python -m src.analysis.edge --config config/settings_sweep_aggressive.yaml --fet
 | `null_block_1m` | 1분마다 수익률 부호를 무작위로 뒤집은 가격(변동성은 같고 추세·자기상관은 없음)으로 같은 엔진 백테스트 | 실제 손익이 귀무 분포보다 확실히 큼 |
 | `null_block_1440m` | 하루 단위로 부호를 뒤집음(하루 안의 구조는 유지, 며칠짜리 추세 방향만 제거) | `1m`과의 차이 = 하루 안 평균회귀의 기여, 실제와의 차이 = 장기 추세 방향(운)의 기여 |
 | `ev_decomposition` | 익절(단계별)·부분 상계·청산/서킷브레이커·수수료·펀딩별 손익 | 이익이 어디서 나고 어디로 새는지 |
+
+## 다른 도구
+
+| 명령 | 하는 일 | 자동 실행 |
+|:--|:--|:--|
+| `python -m src.analysis.edge_search` | 2020~2026 1분봉에서 평균회귀 규칙 204개를 사전등록 기준으로 탐색 (탐색 2020-01~2024-11, 검증 2024-12~2026-11) | `.github/workflows/edge-search.yml` |
+| `python -m src.analysis.compare_variants` | 설정 변형(스윕 목표, 부분 상계 단계)을 연도별 실데이터와 방향 무작위 데이터에서 대조 | `.github/workflows/variants.yml` |
+| `python -m src.analysis.strategy_search` | 10개 종목 일봉으로 펀딩비 캐리, 추세추종, 종목 간 모멘텀 13개 후보를 사전등록 검증 | `.github/workflows/strategy-search.yml` |
+
+세 워크플로 모두 `claude/**` 브랜치에서 해당 파일이 바뀌면 GitHub Actions가 바이낸스 공개 데이터(data.binance.vision)로 실행하고 결과 JSON을 `reports/`에 커밋합니다. Bybit API는 GitHub 러너에서도 막혀 있습니다. 검증 구간 2024-12~2026-11은 이미 위 규칙군 판정에 썼으므로, 같은 규칙군을 다시 맞추는 데 쓰면 표본 외 검증이 아니게 됩니다.

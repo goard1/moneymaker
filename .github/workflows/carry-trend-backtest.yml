@@ -1,0 +1,46 @@
+name: Carry + trend bot backtest
+
+# Backtests the bot's own order logic (src/carry_trend) on Binance daily data
+# 2020-01..2026-11 at 1x/2x/3x leverage and commits the reports to the branch.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths:
+      - "src/carry_trend/**"
+      - ".github/workflows/carry-trend-backtest.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: carry-trend-backtest-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backtest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - uses: actions/cache@v4
+        with:
+          path: data_cache/daily
+          key: binance-daily-2020-01-2026-11-v1
+      - name: Backtest at 1x, 2x, 3x
+        run: |
+          for L in 1 2 3; do
+            python -m src.carry_trend.runner backtest --leverage $L --output reports/carry_trend_${L}x.json
+          done
+      - name: Commit reports to branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          git add -f reports/carry_trend_*.json
+          git commit -m "chore(carry_trend): bot backtest reports [skip ci]" || exit 0
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
