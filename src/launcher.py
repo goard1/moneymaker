@@ -500,22 +500,27 @@ def _run_launcher() -> int:
 
     if preset == "3":
         print()
+        print("  [AI 장세 스위칭 리스크 옵션]")
+        print("    1. 기본 1.0배 (6대 무기 · 최고 복리, 권장)")
+        print("    2. 변동성+DD 브레이크 안전형 (최악 1일 손실 절반 축소 · MDD 방어)")
+        sub_opt = input("  옵션 선택 [Enter=1]: ").strip() or "1"
+        use_dd_brake = sub_opt == "2"
+        state_file = "logs/ai_regime_safe_paper_state.json" if use_dd_brake else "logs/ai_regime_paper_state.json"
+        print()
         print("========================================================")
         print("  모드      : AI 장세 스위칭 A+B 하이브리드 (안전 페이퍼 검증)")
-        print("  엔진      : Rolling-240d ML + 실시간 뉴스/공포탐욕 LLM 오케스트레이터")
-        print("  상태 파일 : logs/ai_regime_paper_state.json")
+        print("  엔진      : Rolling-240d ML (6대 무기) + 실시간 뉴스/공포탐욕 LLM")
+        print("  리스크    :", "변동성+DD 브레이크 안전형" if use_dd_brake else "기본 1.0배 (최고 복리)")
+        print("  상태 파일 :", state_file)
         print("  AI 모드   :", os.getenv("MONEYMAKER_AI_MODE", "gemini"))
         print("  중지 방법 : Ctrl + C")
         print("========================================================")
         print()
         try:
-            return runner_main([
-                "ai-regime",
-                "--state",
-                "logs/ai_regime_paper_state.json",
-                "--capital",
-                "10000",
-            ])
+            ar_args = ["ai-regime", "--state", state_file, "--capital", "10000"]
+            if use_dd_brake:
+                ar_args.append("--dd-brake")
+            return runner_main(ar_args)
         except KeyboardInterrupt:
             print("\n[안내] 사용자 요청으로 AI 장세 스위칭을 종료합니다.")
             return 0

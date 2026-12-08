@@ -48,9 +48,10 @@ public class MainActivity extends AppCompatActivity {
     private static final String[] PRESET_LABELS = {
             "공격형 (2.0배 스윕 · 1회차 AI 뉴스 게이트)",
             "방어형 (L2 부분 언와인드 · 1회차 AI 뉴스 게이트)",
-            "AI 장세 스위칭 (A+B 하이브리드 · 페이퍼 검증)"
+            "AI 장세 스위칭 (A+B 하이브리드 · 기본 1배 페이퍼)",
+            "AI 장세 스위칭 (변동성+DD 브레이크 안전형 페이퍼)"
     };
-    private static final String[] PRESET_VALUES = {"preset1", "defensive", "ai_regime"};
+    private static final String[] PRESET_VALUES = {"preset1", "defensive", "ai_regime", "ai_regime_safe"};
 
     private static final String[] COMP_LABELS = {
             "90/10 래칫 복리 (상한 없음 · 청산 시 남은 자산 10%)",

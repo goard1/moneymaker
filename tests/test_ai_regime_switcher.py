@@ -138,9 +138,25 @@ def test_paper_engine_rebalance_mtm_emergency_cash_and_reload(tmp_path: Path) ->
     assert eng2.rebalance_count == 2
 
 
+def test_dd_brake_leverage_scaling(tmp_path: Path) -> None:
+    eng = AIRegimePaperEngine(state_path=tmp_path / "dd.json", initial_capital=10_000.0)
+    # Disabled -> always 1.0
+    assert eng.compute_effective_leverage(realized_ann_vol=0.30, dd_brake=False) == 1.0
+    # Enabled at peak, vol=0.60 -> 1.0x
+    assert eng.compute_effective_leverage(realized_ann_vol=0.60, dd_brake=True, vol_target=0.60, max_leverage=2.5) == 1.0
+    # Enabled at -20% drawdown -> 0.65x brake
+    eng.peak_equity = 10_000.0
+    eng.equity = 8_000.0
+    assert eng.compute_effective_leverage(realized_ann_vol=0.60, dd_brake=True, vol_target=0.60, max_leverage=2.5) == pytest.approx(0.65)
+    # Enabled at -30% drawdown -> 0.40x brake
+    eng.equity = 7_000.0
+    assert eng.compute_effective_leverage(realized_ann_vol=0.60, dd_brake=True, vol_target=0.60, max_leverage=2.5) == pytest.approx(0.40)
+
+
 def test_runner_cli_accepts_ai_regime() -> None:
     parser = build_parser()
-    args = parser.parse_args(["ai-regime", "--capital", "5000", "--poll-seconds", "60"])
+    args = parser.parse_args(["ai-regime", "--capital", "5000", "--poll-seconds", "60", "--dd-brake"])
     assert args.command == "ai-regime"
     assert args.capital == 5000.0
     assert args.poll_seconds == 60
+    assert args.dd_brake is True

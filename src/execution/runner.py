@@ -1631,6 +1631,9 @@ def build_parser() -> argparse.ArgumentParser:
     ar.add_argument("--capital", type=float, default=10_000.0, help="Initial virtual capital in USDT")
     ar.add_argument("--poll-seconds", type=int, default=300, help="Polling interval in seconds (default: 300)")
     ar.add_argument("--duration", type=float, default=None, help="Optional run duration in seconds")
+    ar.add_argument("--dd-brake", action="store_true", help="Enable VolTarget 60% + Drawdown Brake safety scaling")
+    ar.add_argument("--vol-target", type=float, default=0.60, help="Annualized target volatility when --dd-brake is on")
+    ar.add_argument("--max-leverage", type=float, default=2.5, help="Max dynamic leverage when --dd-brake is on")
 
     return parser
 
@@ -1663,6 +1666,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 initial_capital=args.capital,
                 poll_seconds=args.poll_seconds,
                 duration=args.duration,
+                dd_brake=args.dd_brake,
+                vol_target=args.vol_target,
+                max_leverage=args.max_leverage,
             )
         )
 

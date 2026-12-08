@@ -214,7 +214,9 @@ def _bot_watchdog_loop() -> None:
 
             net = os.getenv("MONEYMAKER_NETWORK", "demo").strip().lower()
             preset = os.getenv("MONEYMAKER_PRESET", "preset1").strip().lower()
-            if preset == "ai_regime":
+            if preset == "ai_regime_safe":
+                cli_args = ["ai-regime", "--state", "logs/ai_regime_safe_paper_state.json", "--capital", "10000", "--dd-brake"]
+            elif preset == "ai_regime":
                 cli_args = ["ai-regime", "--state", "logs/ai_regime_paper_state.json", "--capital", "10000"]
             else:
                 if preset in ("defensive", "preset2"):

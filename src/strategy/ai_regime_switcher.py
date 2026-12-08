@@ -495,11 +495,33 @@ class AIRegimePaperEngine:
             self.max_drawdown_pct = max(self.max_drawdown_pct, dd)
         return pnl
 
+    def compute_effective_leverage(
+        self,
+        realized_ann_vol: float | None = None,
+        dd_brake: bool = False,
+        vol_target: float = 0.60,
+        max_leverage: float = 2.5,
+    ) -> float:
+        """Compute dynamic leverage multiplier when dd_brake is enabled; 1.0x when disabled."""
+        if not dd_brake:
+            return 1.0
+        lev = 1.0
+        if realized_ann_vol is not None and realized_ann_vol > 0.05:
+            lev = min(max_leverage, max(0.4, vol_target / realized_ann_vol))
+        if self.peak_equity > 0:
+            cur_dd = (self.peak_equity - self.equity) / self.peak_equity
+            if cur_dd > 0.25:
+                lev *= 0.40
+            elif cur_dd > 0.15:
+                lev *= 0.65
+        return round(lev, 4)
+
     def step(
         self,
         decision: RegimeDecision,
         prices: dict[str, float],
         force_rebalance: bool = False,
+        leverage_scale: float = 1.0,
     ) -> bool:
         """Mark to market and rebalance if interval elapsed or EXTREME_RISK cash-out triggered."""
         self.mark_to_market(prices)
@@ -507,16 +529,22 @@ class AIRegimePaperEngine:
         is_emergency_cash = decision.llm_decision == "REJECT" and bool(self.positions_qty)
         due = (self.last_rebalance_ms == 0) or ((now_ms - self.last_rebalance_ms) >= self.rebalance_interval_ms)
 
+        scaled_weights = (
+            {s: round(w * leverage_scale, 4) for s, w in decision.final_weights.items() if abs(w * leverage_scale) > 1e-4}
+            if leverage_scale != 1.0
+            else dict(decision.final_weights)
+        )
+
         rebalanced = False
         if force_rebalance or is_emergency_cash or due:
             fee_usd = 0.0
             new_pos: dict[str, float] = {}
-            all_syms = set(self.positions_qty.keys()) | set(decision.final_weights.keys())
+            all_syms = set(self.positions_qty.keys()) | set(scaled_weights.keys())
             for sym in all_syms:
                 px = prices.get(sym) or self.last_prices.get(sym)
                 if not px or px <= 0:
                     continue
-                target_w = decision.final_weights.get(sym, 0.0)
+                target_w = scaled_weights.get(sym, 0.0)
                 target_q = (self.equity * target_w) / px if abs(target_w) > 1e-4 else 0.0
                 old_q = self.positions_qty.get(sym, 0.0)
                 delta_notional = abs(target_q - old_q) * px
@@ -538,7 +566,8 @@ class AIRegimePaperEngine:
             "top_specialist": decision.top_specialist,
             "specialist_scores": decision.specialist_scores,
             "specialist_alloc": decision.specialist_alloc,
-            "final_weights": decision.final_weights,
+            "leverage_scale": leverage_scale,
+            "final_weights": scaled_weights,
             "fear_greed": f"{decision.fear_greed_value} ({decision.fear_greed_label})",
             "llm_decision": decision.llm_decision,
             "llm_regime": decision.llm_regime,
@@ -551,7 +580,8 @@ class AIRegimePaperEngine:
                 "equity": round(self.equity, 2),
                 "top": decision.top_specialist,
                 "llm": decision.llm_decision,
-                "weights": decision.final_weights,
+                "lev": leverage_scale,
+                "weights": scaled_weights,
             })
         self.save()
         return rebalanced
@@ -563,6 +593,9 @@ async def run_ai_regime_paper_loop(
     poll_seconds: int = 300,
     duration: float | None = None,
     ai_config: AIGateConfig | None = None,
+    dd_brake: bool = False,
+    vol_target: float = 0.60,
+    max_leverage: float = 2.5,
 ) -> int:
     """Run the live A+B Hybrid AI Regime-Switching Paper Trading loop."""
     engine = AIRegimePaperEngine(state_path=state_path, initial_capital=initial_capital)
@@ -587,8 +620,9 @@ async def run_ai_regime_paper_loop(
         base_url = "https://api.bybit.com"
 
     logger.info(
-        "Starting A+B Hybrid AI Regime-Switching Paper Engine | equity=$%.2f | state=%s | LLM=%s",
+        "Starting A+B Hybrid AI Regime-Switching Paper Engine | equity=$%.2f | dd_brake=%s | state=%s | LLM=%s",
         engine.equity,
+        dd_brake,
         state_path,
         reviewer.provider_name if reviewer else "OFF (Pure A-Plan ML)",
     )
@@ -619,6 +653,18 @@ async def run_ai_regime_paper_loop(
                 news_headlines=headlines,
             )
 
+            btc_c = closes.get("BTCUSDT")
+            rv_ann: float | None = None
+            if btc_c is not None and len(btc_c) >= 22:
+                r20 = btc_c[-20:] / np.maximum(btc_c[-21:-1], 1e-12) - 1.0
+                rv_ann = float(np.std(r20, ddof=1)) * math.sqrt(365)
+            eff_lev = engine.compute_effective_leverage(
+                realized_ann_vol=rv_ann,
+                dd_brake=dd_brake,
+                vol_target=vol_target,
+                max_leverage=max_leverage,
+            )
+
             decision = RegimeDecision(
                 timestamp_ms=utc_now_ms(),
                 top_specialist=top_spec,
@@ -635,7 +681,7 @@ async def run_ai_regime_paper_loop(
                 llm_multiplier=llm_mult,
                 llm_reason=llm_reason,
             )
-            rebalanced = engine.step(decision, prices)
+            rebalanced = engine.step(decision, prices, leverage_scale=eff_lev)
             ret_pct = (engine.equity / engine.initial_capital - 1.0) * 100.0
             logger.info(
                 "[AI-REGIME] Equity=$%.2f (%+.2f%%, MDD=%.1f%%) | A-Plan=%s | LLM=%s/%s (%.1fx) | FnG=%s | Rebal=%s | Pos=%d",
