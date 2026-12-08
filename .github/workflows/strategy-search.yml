@@ -1,0 +1,46 @@
+name: Strategy search (daily, pre-registered)
+
+# Runs src.analysis.strategy_search on Binance daily data 2020-01..2026-11 and commits
+# the JSON report back to the branch (the cloud dev environment has no exchange access).
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths:
+      - "src/analysis/strategy_search.py"
+      - ".github/workflows/strategy-search.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: strategy-search-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  search:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - uses: actions/cache@v4
+        with:
+          path: data_cache/daily
+          key: binance-daily-2020-01-2026-11-v1
+      - run: python -m src.analysis.strategy_search --output reports/strategy_search.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: strategy-search
+          path: reports/strategy_search.json
+      - name: Commit report to branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          git add -f reports/strategy_search.json
+          git commit -m "chore(analysis): daily pre-registered strategy search report [skip ci]" || exit 0
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
