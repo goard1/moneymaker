@@ -1,0 +1,30 @@
+name: SuperBlend reproduction (verification branch only)
+
+on:
+  push:
+    branches: ["claude/verify-superblend-1796700745"]
+    paths:
+      - "research/**"
+      - ".github/workflows/superblend-check.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: python -m research.superblend_check --output reports/superblend_check.json
+      - name: Commit report to this verification branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          git add -f reports/superblend_check.json
+          git commit -m "chore: superblend reproduction report [skip ci]" || exit 0
+          git push origin "HEAD:${GITHUB_REF_NAME}"
