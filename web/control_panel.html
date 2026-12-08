@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Moneymaker GUI 설정 &amp; 제어 센터</title>
+<style>
+  :root {
+    --bg: #0b0e14;
+    --card: #131722;
+    --card-border: #232a3b;
+    --input-bg: #0f131d;
+    --text: #e2e8f0;
+    --muted: #8b98b0;
+    --primary: #2962ff;
+    --primary-hover: #1e53e5;
+    --green: #089981;
+    --red: #f23645;
+    --amber: #f59e0b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans KR", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+    min-height: 100vh;
+  }
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: rgba(19, 23, 34, 0.94);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--card-border);
+    padding: 12px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .brand h1 {
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: -0.3px;
+  }
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: #1e2433;
+    color: var(--muted);
+    border: 1px solid var(--card-border);
+  }
+  .status-pill.running {
+    background: rgba(8, 153, 129, 0.16);
+    color: #34d399;
+    border-color: rgba(8, 153, 129, 0.45);
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #64748b;
+  }
+  .status-pill.running .dot {
+    background: #34d399;
+    box-shadow: 0 0 8px #34d399;
+  }
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  button, .btn-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 700;
+    border: 1px solid transparent;
+    cursor: pointer;
+    text-decoration: none;
+    transition: all 0.15s ease;
+    color: #fff;
+  }
+  .btn-primary { background: var(--primary); }
+  .btn-primary:hover { background: var(--primary-hover); }
+  .btn-green { background: var(--green); }
+  .btn-green:hover { filter: brightness(1.1); }
+  .btn-red { background: var(--red); }
+  .btn-red:hover { filter: brightness(1.1); }
+  .btn-ghost {
+    background: #1b2232;
+    border-color: var(--card-border);
+    color: var(--text);
+  }
+  .btn-ghost:hover { background: #252f44; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  .container {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 18px 20px 40px;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+  @media (max-width: 860px) {
+    .grid { grid-template-columns: 1fr; }
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--card-border);
+    border-radius: 12px;
+    padding: 18px;
+  }
+  .card-title {
+    font-size: 14px;
+    font-weight: 800;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .card-sub {
+    font-size: 11.5px;
+    color: var(--muted);
+    font-weight: 500;
+  }
+  .field {
+    margin-bottom: 12px;
+  }
+  .field label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 600;
+    color: #cbd5e1;
+    margin-bottom: 5px;
+  }
+  .key-badge {
+    font-size: 11px;
+    font-weight: 700;
+    color: #34d399;
+  }
+  .key-badge.empty { color: #f59e0b; }
+  input[type="text"], input[type="password"], select {
+    width: 100%;
+    background: var(--input-bg);
+    border: 1px solid var(--card-border);
+    color: var(--text);
+    padding: 9px 11px;
+    border-radius: 8px;
+    font-size: 13px;
+    outline: none;
+  }
+  input:focus, select:focus {
+    border-color: var(--primary);
+  }
+  .radio-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .radio-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--card-border);
+    border-radius: 9px;
+    background: var(--input-bg);
+    cursor: pointer;
+    transition: border-color 0.15s;
+  }
+  .radio-card:hover { border-color: #3b4b6b; }
+  .radio-card.selected {
+    border-color: var(--primary);
+    background: rgba(41, 98, 255, 0.10);
+  }
+  .radio-card input { margin-top: 3px; accent-color: var(--primary); }
+  .radio-title { font-size: 13px; font-weight: 700; color: #f1f5f9; }
+  .radio-desc { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+
+  .warn-box {
+    background: rgba(242, 54, 69, 0.12);
+    border: 1px solid rgba(242, 54, 69, 0.45);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 12px;
+    color: #fca5a5;
+    margin-top: 8px;
+    display: none;
+  }
+  .warn-box label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: #fecaca;
+    font-weight: 700;
+    margin-top: 6px;
+    cursor: pointer;
+  }
+  .row-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .log-card {
+    margin-top: 16px;
+  }
+  .log-box {
+    background: #07090e;
+    border: 1px solid var(--card-border);
+    border-radius: 8px;
+    padding: 12px;
+    height: 280px;
+    overflow-y: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11.8px;
+    color: #cbd5e1;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+  .toast {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    padding: 11px 16px;
+    border-radius: 9px;
+    font-size: 13px;
+    font-weight: 700;
+    background: #1e293b;
+    border: 1px solid #334155;
+    color: #fff;
+    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.45);
+    opacity: 0;
+    transform: translateY(10px);
+    transition: all 0.2s ease;
+    pointer-events: none;
+    z-index: 50;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .toast.ok { background: #065f46; border-color: #10b981; }
+  .toast.err { background: #7f1d1d; border-color: #ef4444; }
+  .hint-link {
+    color: #60a5fa;
+    font-size: 11.5px;
+    text-decoration: none;
+  }
+  .hint-link:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">
+      <h1>⚙️ Moneymaker GUI 제어 센터</h1>
+      <div id="statusPill" class="status-pill">
+        <span class="dot"></span>
+        <span id="statusText">중지됨</span>
+      </div>
+    </div>
+    <div class="actions">
+      <a href="/" class="btn-link btn-ghost">📈 슈퍼차트</a>
+      <button id="saveBtn" class="btn-primary" onclick="saveSettings()">💾 설정 저장</button>
+      <button id="startBtn" class="btn-green" onclick="startBot()">▶ 봇 시작</button>
+      <button id="stopBtn" class="btn-red" onclick="stopBot()" disabled>⏹ 봇 중지</button>
+    </div>
+  </div>
+
+  <div class="container">
+    <div class="grid">
+      <!-- 1. Network & Bybit API -->
+      <div class="card">
+        <div class="card-title">
+          <span>1. 네트워크 &amp; Bybit API 키</span>
+          <span class="card-sub">.env 안전 저장</span>
+        </div>
+        <div class="field">
+          <label for="networkSelect">거래소 네트워크</label>
+          <select id="networkSelect" onchange="onNetworkChange()">
+            <option value="demo">Bybit Demo Trading (가상자금 · 권장)</option>
+            <option value="testnet">Bybit Testnet (테스트넷)</option>
+            <option value="paper">로컬 페이퍼 트레이딩 (API 키 불필요)</option>
+            <option value="mainnet">⚠️ Bybit Mainnet (실거래 · 실제 USDT)</option>
+          </select>
+          <div id="mainnetWarn" class="warn-box">
+            ⚠️ <strong>실거래(Mainnet) 경고:</strong> 실제 USDT 자금으로 주문이 체결됩니다. 전체 시드의 10%만 넣은 격리 서브계정 사용을 강력 권장합니다.
+            <label>
+              <input type="checkbox" id="confirmMainnet">
+              실거래 리스크를 이해했으며 Mainnet 실행에 동의합니다.
+            </label>
+          </div>
+        </div>
+        <div class="field">
+          <label for="bybitKey">
+            <span>Bybit API Key</span>
+            <span id="bybitKeyBadge" class="key-badge empty">미설정</span>
+          </label>
+          <input type="password" id="bybitKey" placeholder="새 키 입력 (비워두면 기존 키 유지)" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="bybitSecret">
+            <span>Bybit API Secret</span>
+            <span id="bybitSecretBadge" class="key-badge empty">미설정</span>
+          </label>
+          <input type="password" id="bybitSecret" placeholder="새 시크릿 입력 (비워두면 기존 유지)" autocomplete="off">
+        </div>
+      </div>
+
+      <!-- 2. Strategy Selection -->
+      <div class="card">
+        <div class="card-title">
+          <span>2. 전략 선택</span>
+          <span class="card-sub">v2.9.1 전체 모드 지원</span>
+        </div>
+        <div class="radio-list" id="presetList">
+          <label class="radio-card" data-val="aggressive">
+            <input type="radio" name="preset" value="aggressive">
+            <div>
+              <div class="radio-title">공격형 (2.0배 스윕 · 1회차 AI 뉴스 게이트)</div>
+              <div class="radio-desc">90/10 래칫 복리 · 15분 주기 AI 뉴스/장세 역추세 차단</div>
+            </div>
+          </label>
+          <label class="radio-card" data-val="defensive">
+            <input type="radio" name="preset" value="defensive">
+            <div>
+              <div class="radio-title">방어형 (L2 부분 언와인드 · 1회차 AI 뉴스 게이트)</div>
+              <div class="radio-desc">L2부터 반대쪽 익절 수익으로 물린 포지션 자동 축소 · 최저 MDD</div>
+            </div>
+          </label>
+          <label class="radio-card" data-val="ai_regime">
+            <input type="radio" name="preset" value="ai_regime">
+            <div>
+              <div class="radio-title">AI 장세 스위칭 (A+B 하이브리드 · 6대 무기 1배 페이퍼)</div>
+              <div class="radio-desc">Rolling-240d ML + 실시간 뉴스/공포탐욕 LLM · 27종 검증 연 +28.1%</div>
+            </div>
+          </label>
+          <label class="radio-card" data-val="ai_regime_safe">
+            <input type="radio" name="preset" value="ai_regime_safe">
+            <div>
+              <div class="radio-title">AI 장세 스위칭 (변동성+DD 브레이크 안전형 페이퍼)</div>
+              <div class="radio-desc">6대 무기 + 최악 1일 손실 절반 축소 · -15%/-25% 자동 감속</div>
+            </div>
+          </label>
+        </div>
+      </div>
+
+      <!-- 3. AI Engine & Keys -->
+      <div class="card">
+        <div class="card-title">
+          <span>3. AI 보조 엔진 &amp; API 키</span>
+          <a class="hint-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">무료 Gemini 키 발급 ↗</a>
+        </div>
+        <div class="row-2">
+          <div class="field">
+            <label for="aiModeSelect">AI 모드</label>
+            <select id="aiModeSelect" onchange="onAiModeChange()">
+              <option value="gemini">무료 Google Gemini AI (권장)</option>
+              <option value="local">무료 로컬 정량 AI (키 불필요)</option>
+              <option value="openai">OpenAI GPT</option>
+              <option value="claude">Anthropic Claude</option>
+              <option value="off">AI 끄기 (순수 퀀트)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="aiModelInput">AI 모델명</label>
+            <input type="text" id="aiModelInput" placeholder="gemini-flash-lite-latest">
+          </div>
+        </div>
+        <div class="field" id="geminiKeyWrap">
+          <label for="geminiKey">
+            <span>Gemini API Key</span>
+            <span id="geminiKeyBadge" class="key-badge empty">미설정</span>
+          </label>
+          <input type="password" id="geminiKey" placeholder="AIza... (비워두면 기존 키 유지)" autocomplete="off">
+        </div>
+        <div class="field" id="openaiKeyWrap" style="display:none">
+          <label for="openaiKey">
+            <span>OpenAI API Key</span>
+            <span id="openaiKeyBadge" class="key-badge empty">미설정</span>
+          </label>
+          <input type="password" id="openaiKey" placeholder="sk-... (비워두면 기존 키 유지)" autocomplete="off">
+        </div>
+        <div class="field" id="anthropicKeyWrap" style="display:none">
+          <label for="anthropicKey">
+            <span>Anthropic Claude API Key</span>
+            <span id="anthropicKeyBadge" class="key-badge empty">미설정</span>
+          </label>
+          <input type="password" id="anthropicKey" placeholder="sk-ant-... (비워두면 기존 키 유지)" autocomplete="off">
+        </div>
+      </div>
+
+      <!-- 4. Profit-Sweep Auto Vault Transfer -->
+      <div class="card">
+        <div class="card-title">
+          <span>4. 자동 금고 격리 이체 (Profit-Sweep)</span>
+          <span class="card-sub">목표 수익 도달 시 자동 격리</span>
+        </div>
+        <div class="row-2">
+          <div class="field">
+            <label for="autoSweepSelect">자동 이체 방식</label>
+            <select id="autoSweepSelect" onchange="onSweepChange()">
+              <option value="false">OFF (수동 이체 안내만)</option>
+              <option value="internal">같은 계좌 내 격리 (UNIFIED → FUND)</option>
+              <option value="universal">서브계정 → 메인계정 자동 이체</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="sweepToAccount">입금 지갑</label>
+            <select id="sweepToAccount">
+              <option value="FUND">FUND (펀딩/금고 지갑 · 권장)</option>
+              <option value="UNIFIED">UNIFIED (통합거래 지갑)</option>
+            </select>
+          </div>
+        </div>
+        <div class="row-2" id="uidFieldsWrap" style="display:none">
+          <div class="field">
+            <label for="subUidInput">서브계정 UID</label>
+            <input type="text" id="subUidInput" placeholder="예: 123456789">
+          </div>
+          <div class="field">
+            <label for="mainUidInput">메인계정 UID</label>
+            <input type="text" id="mainUidInput" placeholder="예: 987654321">
+          </div>
+        </div>
+        <div style="margin-top:8px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span class="card-sub">서킷브레이커 쿨다운으로 진입이 멈췄을 때 수동 해제:</span>
+          <button class="btn-ghost" style="padding:6px 10px; font-size:12px;" onclick="resetCooldown()">🔄 쿨다운 초기화</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live Log Viewer -->
+    <div class="card log-card">
+      <div class="card-title">
+        <span>📟 실시간 봇 실행 로그</span>
+        <span id="uptimeInfo" class="card-sub">대기 중</span>
+      </div>
+      <div id="logBox" class="log-box">설정을 저장한 뒤 상단의 [▶ 봇 시작] 버튼을 누르면 실시간 로그가 여기에 표시됩니다.</div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+<script>
+  function showToast(msg, type) {
+    const el = document.getElementById("toast");
+    el.textContent = msg;
+    el.className = "toast show " + (type || "");
+    clearTimeout(window._toastTimer);
+    window._toastTimer = setTimeout(() => { el.className = "toast"; }, 3200);
+  }
+
+  function updatePresetCards() {
+    const val = document.querySelector('input[name="preset"]:checked')?.value || "aggressive";
+    document.querySelectorAll(".radio-card").forEach(c => {
+      c.classList.toggle("selected", c.dataset.val === val);
+    });
+  }
+
+  document.querySelectorAll('input[name="preset"]').forEach(r => {
+    r.addEventListener("change", updatePresetCards);
+  });
+
+  function onNetworkChange() {
+    const net = document.getElementById("networkSelect").value;
+    document.getElementById("mainnetWarn").style.display = (net === "mainnet") ? "block" : "none";
+  }
+
+  function onAiModeChange() {
+    const mode = document.getElementById("aiModeSelect").value;
+    document.getElementById("geminiKeyWrap").style.display = (mode === "gemini") ? "block" : "none";
+    document.getElementById("openaiKeyWrap").style.display = (mode === "openai") ? "block" : "none";
+    document.getElementById("anthropicKeyWrap").style.display = (mode === "claude") ? "block" : "none";
+  }
+
+  function onSweepChange() {
+    const mode = document.getElementById("autoSweepSelect").value;
+    document.getElementById("uidFieldsWrap").style.display = (mode === "universal") ? "grid" : "none";
+  }
+
+  function setBadge(id, isSet, masked) {
+    const el = document.getElementById(id);
+    if (isSet) {
+      el.textContent = "설정됨 (" + masked + ")";
+      el.className = "key-badge";
+    } else {
+      el.textContent = "미설정";
+      el.className = "key-badge empty";
+    }
+  }
+
+  function applySettingsToForm(s) {
+    document.getElementById("networkSelect").value = s.network || "demo";
+    const radio = document.querySelector('input[name="preset"][value="' + (s.preset || "aggressive") + '"]');
+    if (radio) radio.checked = true;
+    updatePresetCards();
+
+    document.getElementById("aiModeSelect").value = s.ai_mode || "gemini";
+    document.getElementById("aiModelInput").value = s.ai_model || "gemini-flash-lite-latest";
+    document.getElementById("autoSweepSelect").value = s.auto_sweep_transfer || "false";
+    document.getElementById("sweepToAccount").value = s.sweep_to_account || "FUND";
+    document.getElementById("subUidInput").value = s.sub_uid || "";
+    document.getElementById("mainUidInput").value = s.main_uid || "";
+
+    const sec = s.secrets || {};
+    setBadge("bybitKeyBadge", sec.bybit_api_key_set, sec.bybit_api_key_masked);
+    setBadge("bybitSecretBadge", sec.bybit_api_secret_set, sec.bybit_api_secret_masked);
+    setBadge("geminiKeyBadge", sec.gemini_api_key_set, sec.gemini_api_key_masked);
+    setBadge("openaiKeyBadge", sec.openai_api_key_set, sec.openai_api_key_masked);
+    setBadge("anthropicKeyBadge", sec.anthropic_api_key_set, sec.anthropic_api_key_masked);
+
+    onNetworkChange();
+    onAiModeChange();
+    onSweepChange();
+  }
+
+  async function loadSettings() {
+    try {
+      const res = await fetch("/api/settings");
+      const data = await res.json();
+      if (res.ok) applySettingsToForm(data);
+    } catch (e) {
+      showToast("설정 불러오기 실패: " + e, "err");
+    }
+  }
+
+  async function saveSettings(silent) {
+    const payload = {
+      network: document.getElementById("networkSelect").value,
+      preset: document.querySelector('input[name="preset"]:checked')?.value || "aggressive",
+      ai_mode: document.getElementById("aiModeSelect").value,
+      ai_model: document.getElementById("aiModelInput").value.trim(),
+      auto_sweep_transfer: document.getElementById("autoSweepSelect").value,
+      sweep_to_account: document.getElementById("sweepToAccount").value,
+      sub_uid: document.getElementById("subUidInput").value.trim(),
+      main_uid: document.getElementById("mainUidInput").value.trim(),
+      bybit_api_key: document.getElementById("bybitKey").value.trim(),
+      bybit_api_secret: document.getElementById("bybitSecret").value.trim(),
+      gemini_api_key: document.getElementById("geminiKey").value.trim(),
+      openai_api_key: document.getElementById("openaiKey").value.trim(),
+      anthropic_api_key: document.getElementById("anthropicKey").value.trim(),
+    };
+    const res = await fetch("/api/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.error || "설정 저장 실패", "err");
+      return false;
+    }
+    ["bybitKey", "bybitSecret", "geminiKey", "openaiKey", "anthropicKey"].forEach(id => {
+      document.getElementById(id).value = "";
+    });
+    applySettingsToForm(data);
+    if (!silent) showToast("✅ 설정이 .env에 안전하게 저장되었습니다.", "ok");
+    return true;
+  }
+
+  async function startBot() {
+    const ok = await saveSettings(true);
+    if (!ok) return;
+    const confirmMainnet = document.getElementById("confirmMainnet").checked;
+    const res = await fetch("/api/bot/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confirm_mainnet: confirmMainnet }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.error || "봇 시작 실패", "err");
+      return;
+    }
+    showToast("🚀 봇이 시작되었습니다!", "ok");
+    renderStatus(data);
+  }
+
+  async function stopBot() {
+    const res = await fetch("/api/bot/stop", { method: "POST" });
+    const data = await res.json();
+    if (res.ok) {
+      showToast("⏹ 봇이 중지되었습니다.", "ok");
+      renderStatus(data);
+    }
+  }
+
+  async function resetCooldown() {
+    const res = await fetch("/api/bot/reset_cooldown", { method: "POST" });
+    const data = await res.json();
+    if (res.ok) showToast("🔄 " + (data.message || "쿨다운 초기화 완료"), "ok");
+    else showToast(data.error || "초기화 실패", "err");
+  }
+
+  function renderStatus(st) {
+    const pill = document.getElementById("statusPill");
+    const txt = document.getElementById("statusText");
+    const up = document.getElementById("uptimeInfo");
+    const startBtn = document.getElementById("startBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    if (st.running) {
+      pill.className = "status-pill running";
+      txt.textContent = "실행 중 (" + (st.active_strategy || "") + " · " + (st.active_network || "") + ")";
+      const mins = Math.floor((st.uptime_seconds || 0) / 60);
+      const secs = (st.uptime_seconds || 0) % 60;
+      up.textContent = "PID " + st.pid + " · 가동 " + mins + "분 " + secs + "초";
+      startBtn.disabled = true;
+      stopBtn.disabled = false;
+    } else {
+      pill.className = "status-pill";
+      txt.textContent = "중지됨";
+      up.textContent = "대기 중";
+      startBtn.disabled = false;
+      stopBtn.disabled = true;
+    }
+    if (st.logs && st.logs.length > 0) {
+      const box = document.getElementById("logBox");
+      const atBottom = (box.scrollHeight - box.scrollTop - box.clientHeight) < 40;
+      box.textContent = st.logs.join("\n");
+      if (atBottom) box.scrollTop = box.scrollHeight;
+    }
+  }
+
+  async function pollStatus() {
+    try {
+      const res = await fetch("/api/bot/status");
+      if (res.ok) renderStatus(await res.json());
+    } catch (_) {}
+  }
+
+  loadSettings();
+  pollStatus();
+  setInterval(pollStatus, 2000);
+</script>
+</body>
+</html>

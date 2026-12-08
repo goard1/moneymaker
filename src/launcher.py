@@ -426,32 +426,57 @@ def _run_launcher() -> int:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
 
+    if len(sys.argv) >= 2 and sys.argv[1] == "--run-bot":
+        return runner_main(sys.argv[2:])
+
+    direct_gui = "--gui" in sys.argv[1:]
+
     print("========================================================")
     print("  🚀 MONEYMAKER ALL-IN-ONE LAUNCHER")
-    print("  - Supercharts + Grok Desk + Mobile + Trading Bot 통합")
+    print("  - Supercharts + Grok Desk + GUI 제어센터 + Trading Bot")
     print("========================================================")
     _print_env_status(env_path)
-    run_first_time_setup_if_needed(env_path)
+    if not direct_gui:
+        run_first_time_setup_if_needed(env_path)
 
     # LAN bind keeps the phone monitor working; set MONEYMAKER_CHART_HOST=127.0.0.1 for local-only.
     # Remote clients can only read; POSTs from the LAN need MONEYMAKER_CHART_TOKEN.
     chart_host = os.getenv("MONEYMAKER_CHART_HOST", "").strip() or "0.0.0.0"
     server = start_chart_server_thread(app_root, res_root, host=chart_host, port=8765)
+    print("[GUI 설정 ] 웹 제어 센터         : http://127.0.0.1:8765/control")
+
+    if direct_gui:
+        try:
+            webbrowser.open("http://127.0.0.1:8765/control")
+        except Exception:
+            pass
+        print("\n웹 GUI 제어 센터가 열렸습니다. 브라우저에서 API 키·전략 설정 및 봇 시작/중지를 조작하세요.")
+        print("서버를 종료하려면 Ctrl + C 를 누르세요.")
+        try:
+            threading.Event().wait()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            if server is not None:
+                server.shutdown()
+        return 0
+
     try:
-        webbrowser.open("http://127.0.0.1:8765")
+        webbrowser.open("http://127.0.0.1:8765/control")
     except Exception:
         pass
 
     while True:
         print()
         print("[1] 실행 네트워크 / 모드 선택:")
-        print("  1. Bybit Demo Trading  (api-demo.bybit.com)    [가상자금·실제시세, 권장]")
+        print("  0. 웹 GUI 설정·제어센터 (권장)                 [브라우저에서 API키·전략·시작/중지 전부 설정]")
+        print("  1. Bybit Demo Trading  (api-demo.bybit.com)    [가상자금·실제시세]")
         print("  2. Bybit Testnet       (api-testnet.bybit.com) [테스트넷]")
         print("  3. Bybit Mainnet       (api.bybit.com)         [⚠️ 실거래 - 실제 자금]")
         print("  4. 로컬 페이퍼 트레이딩                        [API 키 불필요, 100% 무료]")
         print("  5. 차트 + 그록데스크만 실행                    [봇 꺼둠]")
         print("  S. 초기 설정 마법사 (.env Bybit 키 / 무료 AI 재설정)")
-        mode = input("번호 입력 [Enter=1]: ").strip().upper() or "1"
+        mode = input("번호 입력 [Enter=0]: ").strip().upper() or "0"
 
         if mode == "S":
             net_pick = input("  Bybit 키를 새로 입력할까요? [y/N]: ").strip().lower()
@@ -477,8 +502,12 @@ def _run_launcher() -> int:
             continue
         break
 
-    if mode == "5":
-        print("\n차트 서버만 실행 중입니다. 종료하려면 Ctrl + C 를 누르세요.")
+    if mode in ("0", "5"):
+        if mode == "0":
+            print("\n웹 GUI 제어 센터(http://127.0.0.1:8765/control)에서 모든 설정과 봇 시작/중지를 조작하세요.")
+        else:
+            print("\n차트 서버만 실행 중입니다.")
+        print("종료하려면 Ctrl + C 를 누르세요.")
         try:
             threading.Event().wait()
         except KeyboardInterrupt:

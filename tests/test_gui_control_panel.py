@@ -1,0 +1,126 @@
+"""Unit and HTTP integration tests for the Web GUI Control Center & BotProcessController."""
+
+from __future__ import annotations
+
+import json
+import threading
+import urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+from src.execution.bot_controller import BotProcessController
+from src.execution.chart_server import make_handler
+
+
+def test_bot_controller_save_mask_and_preserve_secrets(tmp_path: Path) -> None:
+    ctrl = BotProcessController(tmp_path)
+
+    # Save initial settings + secrets
+    st = ctrl.save_settings({
+        "network": "demo",
+        "preset": "ai_regime_safe",
+        "ai_mode": "gemini",
+        "ai_model": "gemini-flash-lite-latest",
+        "auto_sweep_transfer": "internal",
+        "sweep_to_account": "FUND",
+        "bybit_api_key": "BYBIT_KEY_12345678",
+        "bybit_api_secret": "BYBIT_SEC_87654321",
+        "gemini_api_key": "AIzaSy_SECRET_KEY_9999",
+    })
+    assert st["network"] == "demo"
+    assert st["preset"] == "ai_regime_safe"
+    assert st["auto_sweep_transfer"] == "internal"
+    assert st["secrets"]["bybit_api_key_set"] is True
+    assert "12345678" not in st["secrets"]["bybit_api_key_masked"]
+    assert st["secrets"]["gemini_api_key_set"] is True
+
+    # Saving again with blank secret fields must preserve existing keys
+    st2 = ctrl.save_settings({
+        "network": "paper",
+        "preset": "defensive",
+        "ai_mode": "local",
+        "bybit_api_key": "",
+        "bybit_api_secret": "",
+        "gemini_api_key": "",
+    })
+    assert st2["network"] == "paper"
+    assert st2["preset"] == "defensive"
+    assert st2["secrets"]["bybit_api_key_set"] is True
+    assert st2["secrets"]["gemini_api_key_set"] is True
+
+
+def test_bot_controller_runner_args_and_safety_guards(tmp_path: Path) -> None:
+    ctrl = BotProcessController(tmp_path)
+
+    assert ctrl.build_runner_args({"preset": "ai_regime", "network": "demo"}) == [
+        "ai-regime", "--state", "logs/ai_regime_paper_state.json", "--capital", "10000"
+    ]
+    assert ctrl.build_runner_args({"preset": "ai_regime_safe", "network": "mainnet"}) == [
+        "ai-regime", "--state", "logs/ai_regime_safe_paper_state.json", "--capital", "10000", "--dd-brake"
+    ]
+    assert ctrl.build_runner_args({"preset": "aggressive", "network": "mainnet"}) == [
+        "live", "--config", "config/settings_sweep_aggressive.yaml", "--confirm-live", "--mainnet"
+    ]
+    assert ctrl.build_runner_args({"preset": "defensive", "network": "paper"}) == [
+        "paper", "--config", "config/settings_sweep_defensive.yaml", "--state", "paper_state.json"
+    ]
+
+    # Mainnet start without confirmation must be rejected
+    ctrl.save_settings({"network": "mainnet", "preset": "aggressive", "bybit_api_key": "KEY_12345678", "bybit_api_secret": "SEC_12345678"})
+    with pytest.raises(ValueError, match="Mainnet"):
+        ctrl.start_bot(confirm_mainnet=False)
+
+
+def test_bot_controller_reset_cooldown(tmp_path: Path) -> None:
+    state_file = tmp_path / "live_state.json"
+    state_file.write_text(json.dumps({
+        "equity": 9113.05,
+        "risk_state": {"peak_equity": 100000.0, "cooldown_until_ms": 9999999999999},
+    }))
+    ctrl = BotProcessController(tmp_path)
+    res = ctrl.reset_cooldown()
+    assert res["ok"] is True
+    reloaded = json.loads(state_file.read_text())
+    assert reloaded["risk_state"]["cooldown_until_ms"] is None
+    assert reloaded["risk_state"]["peak_equity"] == pytest.approx(9113.05)
+
+
+def test_chart_server_control_panel_http_endpoints(tmp_path: Path) -> None:
+    web_dir = tmp_path / "web"
+    web_dir.mkdir()
+    (web_dir / "diagonal_trendline_chart.html").write_text("<html>chart</html>", encoding="utf-8")
+    (web_dir / "control_panel.html").write_text("<html>control_panel</html>", encoding="utf-8")
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(tmp_path, web_dir / "diagonal_trendline_chart.html"))
+    port = server.server_address[1]
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    try:
+        # 1. GET /control
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/control", timeout=5) as r:
+            assert r.status == 200
+            assert "control_panel" in r.read().decode("utf-8")
+
+        # 2. POST /api/settings
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/settings",
+            data=json.dumps({"network": "demo", "preset": "ai_regime", "ai_mode": "local"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=5) as r:
+            assert r.status == 200
+            data = json.loads(r.read().decode("utf-8"))
+            assert data["preset"] == "ai_regime"
+            assert data["ai_mode"] == "local"
+
+        # 3. GET /api/bot/status
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/bot/status", timeout=5) as r:
+            assert r.status == 200
+            st = json.loads(r.read().decode("utf-8"))
+            assert st["running"] is False
+    finally:
+        server.shutdown()
+        server.server_close()

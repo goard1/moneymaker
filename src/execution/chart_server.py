@@ -698,9 +698,32 @@ def fetch_recent_1m_candles(symbol: str, days: int) -> list[Any]:
 
 
 def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
+    from src.execution.bot_controller import BotProcessController
+
+    bot_controller = BotProcessController(root)
+
     class ChartHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
             return
+
+        def _send_json(self, status: HTTPStatus, obj: Any) -> None:
+            payload = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def _read_json_body(self) -> dict[str, Any]:
+            try:
+                length = int(self.headers.get("Content-Length", "0") or "0")
+                raw = self.rfile.read(length) if length > 0 else b"{}"
+                parsed = json.loads(raw.decode("utf-8") or "{}")
+                return parsed if isinstance(parsed, dict) else {}
+            except Exception:
+                return {}
 
         def _client_is_loopback(self) -> bool:
             return _is_loopback_host(str(self.client_address[0]) if self.client_address else "")
@@ -763,6 +786,38 @@ def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
             if not allowed:
                 self.send_error(HTTPStatus.FORBIDDEN, why)
                 return
+            if self.path.startswith("/api/settings"):
+                try:
+                    updated = bot_controller.save_settings(self._read_json_body())
+                    self._send_json(HTTPStatus.OK, updated)
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                except Exception as exc:
+                    self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
+                return
+
+            if self.path.startswith("/api/bot/start"):
+                body = self._read_json_body()
+                try:
+                    st = bot_controller.start_bot(confirm_mainnet=bool(body.get("confirm_mainnet", False)))
+                    self._send_json(HTTPStatus.OK, st)
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                except Exception as exc:
+                    self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
+                return
+
+            if self.path.startswith("/api/bot/stop"):
+                self._send_json(HTTPStatus.OK, bot_controller.stop_bot())
+                return
+
+            if self.path.startswith("/api/bot/reset_cooldown"):
+                try:
+                    self._send_json(HTTPStatus.OK, bot_controller.reset_cooldown())
+                except Exception as exc:
+                    self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
+                return
+
             if self.path.startswith("/api/reset_history"):
                 try:
                     length = int(self.headers.get("Content-Length", "0") or "0")
@@ -989,6 +1044,14 @@ def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
                 self.wfile.write(payload)
                 return
 
+            if self.path.startswith("/api/settings"):
+                self._send_json(HTTPStatus.OK, bot_controller.get_settings())
+                return
+
+            if self.path.startswith("/api/bot/status"):
+                self._send_json(HTTPStatus.OK, bot_controller.get_status())
+                return
+
             if self.path.startswith("/api/logs"):
                 payload = json.dumps(load_recent_logs(root), ensure_ascii=False).encode("utf-8")
                 self.send_response(HTTPStatus.OK)
@@ -998,6 +1061,22 @@ def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
                 self.send_header("Content-Length", str(len(payload)))
                 self.end_headers()
                 self.wfile.write(payload)
+                return
+
+            if self.path in ("/control", "/settings", "/gui", "/control_panel.html"):
+                ctrl_path = root / "web" / "control_panel.html"
+                if not ctrl_path.exists():
+                    ctrl_path = html_path.parent / "control_panel.html"
+                if not ctrl_path.exists():
+                    self.send_error(HTTPStatus.NOT_FOUND, "Control panel HTML not found")
+                    return
+                body = ctrl_path.read_bytes()
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
                 return
 
             if self.path in ("/mobile", "/m", "/mobile_monitor.html"):
