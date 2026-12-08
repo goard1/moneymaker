@@ -234,6 +234,12 @@ def main() -> None:  # pragma: no cover - CLI glue
             "perp_fee": PERP_FEE, "spot_fee": SPOT_FEE, "target_vol": TARGET_VOL,
         },
         "results": run_protocol(streams),
+        # Post-selection, informational: equal-weight blends of carry with the
+        # trend sleeves that passed discovery (daily rebalanced, half capital each).
+        "blends": run_protocol({
+            f"blend_carry_btc+{t}": 0.5 * streams["carry_btc_always"].fillna(0.0) + 0.5 * streams[t].fillna(0.0)
+            for t in ("tsmom_20_lo", "tsmom_60_lo", "tsmom_120_lo")
+        }),
         "funding_apr_by_year": {
             str(y): {c: float(g[c].sum()) for c in funding.columns}
             for y, g in funding.groupby(funding.index.year)
