@@ -391,6 +391,35 @@ class AIReviewGate:
             self._record_shadow_if_needed(intent, context, block_decision)
             return None, block_decision
 
+        # Layer-1 counter-trend news & regime gate (0ms latency using cached periodic AI verdict)
+        if self.config.block_countertrend_l1 and intent.target_layer == 1:
+            is_ct_l1 = (
+                (active_regime == MarketRegime.UPTREND and intent.side == Side.SHORT)
+                or (active_regime == MarketRegime.DOWNTREND and intent.side == Side.LONG)
+            )
+            if is_ct_l1:
+                cached_reason = cached.reason if cached is not None else f"rule 1h {active_regime.value}"
+                l1_decision = AIDecision(
+                    decision=AIDecisionType.REJECT,
+                    size_multiplier=0.0,
+                    regime=active_regime,
+                    confidence=1.0,
+                    reason=(
+                        f"L1 counter-trend {intent.side.value} blocked by AI "
+                        f"{active_regime.value} news/regime: {cached_reason}"
+                    ),
+                    latency_ms=0.0,
+                    provider=cached.provider if cached is not None else self.reviewer.provider_name,
+                    is_fallback=cached.is_fallback if cached is not None else False,
+                )
+                self.desk.cost_tracker.record_saved("local_veto", self.config.model)
+                self.desk.record_ticket(
+                    intent, context, 0.0, 0.0, 0.0, True,
+                    "REJECTED_L1_REGIME", False, 0.0, l1_decision.reason,
+                )
+                self._record_shadow_if_needed(intent, context, l1_decision)
+                return None, l1_decision
+
         if not intent.requires_ai_review:
             return intent, None
 

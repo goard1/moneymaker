@@ -90,8 +90,9 @@ ai_gate:
   provider: "gemini"
   model: "gemini-flash-lite-latest"
   timeout_seconds: 5.0
-  regime_refresh_minutes: 30
+  regime_refresh_minutes: 15
   ai_required_from_layer: 3
   require_ai_on_countertrend: true
+  block_countertrend_l1: true
   fail_safe_on_error: "REJECT"
   shadow_mode: false

@@ -307,6 +307,10 @@ class AIGateConfig(BaseModel):
     regime_refresh_minutes: int = 30
     ai_required_from_layer: int = 3
     require_ai_on_countertrend: bool = True
+    # When True, Layer-1 entries are gated at 0ms latency against the periodic AI
+    # news & market-regime verdict (UPTREND blocks L1 SHORT, DOWNTREND blocks L1 LONG,
+    # EXTREME_RISK blocks both).
+    block_countertrend_l1: bool = False
     fail_safe_on_error: AIDecisionType = AIDecisionType.REJECT
     # Only controls shadow LOGGING of REJECT/REDUCE decisions. AI REJECT always blocks the entry.
     shadow_mode: bool = True
@@ -321,9 +325,9 @@ class AIGateConfig(BaseModel):
     symbol_cooldown_seconds: int = 180
     # Background AI calls (periodic regime checks) have their OWN quota and never
     # count against the entry-review limits above (max_calls_*, daily_budget_usd).
-    background_max_calls_per_hour: int = 4
-    background_max_calls_per_day: int = 48
-    background_budget_usd: float = 0.10
+    background_max_calls_per_hour: int = 8
+    background_max_calls_per_day: int = 96
+    background_budget_usd: float = 0.15
     # One quick retry of an entry review after a transient provider error
     # (e.g. 429 rate limit), if enough of timeout_seconds is left.
     entry_review_retry: bool = True

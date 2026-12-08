@@ -846,3 +846,101 @@ def test_cooldown_reuses_prior_reject_decision_on_tick_move(tmp_path: Path) -> N
     assert dec2 is not None and dec2.decision == AIDecisionType.REJECT
     assert len(reviewer.entry_calls) == 1
 
+
+def test_l1_countertrend_news_regime_gate(tmp_path: Path) -> None:
+    """When block_countertrend_l1=True, cached periodic AI news/regime blocks counter-trend L1 at 0ms latency."""
+    t0 = 1_700_000_000_000
+
+    # 1. AI detects bullish news/UPTREND -> blocks L1 SHORT, allows L1 LONG, 0 LLM entry calls
+    up_regime = AIDecision(
+        decision=AIDecisionType.APPROVE,
+        size_multiplier=1.0,
+        regime=MarketRegime.UPTREND,
+        confidence=0.9,
+        reason="Spot ETF inflow surge",
+    )
+    reviewer = MockAIReviewer(regime_decision=up_regime)
+    gate = _priority_gate(tmp_path, reviewer, block_countertrend_l1=True, regime_refresh_minutes=15)
+    ctx = _make_context(regime=MarketRegime.RANGE, timestamp_ms=t0)
+    asyncio.run(gate.refresh_regime_if_needed("BTCUSDT", ctx))
+
+    out_short, dec_short = asyncio.run(
+        gate.evaluate_order(_make_intent(side=Side.SHORT, target_layer=1, requires_ai_review=False), ctx)
+    )
+    out_long, dec_long = asyncio.run(
+        gate.evaluate_order(_make_intent(side=Side.LONG, target_layer=1, requires_ai_review=False), ctx)
+    )
+    assert out_short is None
+    assert dec_short is not None and dec_short.decision == AIDecisionType.REJECT
+    assert "L1 counter-trend SHORT blocked" in dec_short.reason
+    assert out_long is not None and dec_long is None
+    assert len(reviewer.entry_calls) == 0  # 0 extra LLM calls on L1!
+
+    # 2. AI detects bearish news/DOWNTREND -> blocks L1 LONG, allows L1 SHORT, never blocks exits
+    down_regime = AIDecision(
+        decision=AIDecisionType.APPROVE,
+        size_multiplier=1.0,
+        regime=MarketRegime.DOWNTREND,
+        confidence=0.9,
+        reason="Hawkish FOMC selloff",
+    )
+    reviewer_dn = MockAIReviewer(regime_decision=down_regime)
+    gate_dn = _priority_gate(tmp_path, reviewer_dn, block_countertrend_l1=True, regime_refresh_minutes=15)
+    asyncio.run(gate_dn.refresh_regime_if_needed("BTCUSDT", ctx))
+
+    out_long2, dec_long2 = asyncio.run(
+        gate_dn.evaluate_order(_make_intent(side=Side.LONG, target_layer=1, requires_ai_review=False), ctx)
+    )
+    out_short2, dec_short2 = asyncio.run(
+        gate_dn.evaluate_order(_make_intent(side=Side.SHORT, target_layer=1, requires_ai_review=False), ctx)
+    )
+    out_tp, dec_tp = asyncio.run(
+        gate_dn.evaluate_order(
+            _make_intent(side=Side.LONG, action=OrderAction.CLOSE_TP, target_layer=1, requires_ai_review=False),
+            ctx,
+        )
+    )
+    assert out_long2 is None and dec_long2 is not None and dec_long2.decision == AIDecisionType.REJECT
+    assert out_short2 is not None and dec_short2 is None
+    assert out_tp is not None and dec_tp is None
+    assert len(reviewer_dn.entry_calls) == 0
+
+    # 3. AI detects RANGE -> allows both L1 LONG and L1 SHORT
+    rng_regime = AIDecision(
+        decision=AIDecisionType.APPROVE,
+        size_multiplier=1.0,
+        regime=MarketRegime.RANGE,
+        confidence=0.8,
+        reason="Balanced sideways market",
+    )
+    reviewer_rng = MockAIReviewer(regime_decision=rng_regime)
+    gate_rng = _priority_gate(tmp_path, reviewer_rng, block_countertrend_l1=True, regime_refresh_minutes=15)
+    asyncio.run(gate_rng.refresh_regime_if_needed("BTCUSDT", ctx))
+    out_l3, _ = asyncio.run(
+        gate_rng.evaluate_order(_make_intent(side=Side.LONG, target_layer=1, requires_ai_review=False), ctx)
+    )
+    out_s3, _ = asyncio.run(
+        gate_rng.evaluate_order(_make_intent(side=Side.SHORT, target_layer=1, requires_ai_review=False), ctx)
+    )
+    assert out_l3 is not None and out_s3 is not None
+
+
+def test_l1_countertrend_gate_disabled_by_default(tmp_path: Path) -> None:
+    """When block_countertrend_l1=False (default), UPTREND does not block L1 SHORT."""
+    up_regime = AIDecision(
+        decision=AIDecisionType.APPROVE,
+        size_multiplier=1.0,
+        regime=MarketRegime.UPTREND,
+        confidence=0.9,
+        reason="Rally",
+    )
+    reviewer = MockAIReviewer(regime_decision=up_regime)
+    gate = _priority_gate(tmp_path, reviewer, block_countertrend_l1=False)
+    ctx = _make_context(regime=MarketRegime.UPTREND, timestamp_ms=1_700_000_000_000)
+    asyncio.run(gate.refresh_regime_if_needed("BTCUSDT", ctx))
+    out_short, dec_short = asyncio.run(
+        gate.evaluate_order(_make_intent(side=Side.SHORT, target_layer=1, requires_ai_review=False), ctx)
+    )
+    assert out_short is not None and dec_short is None
+
+

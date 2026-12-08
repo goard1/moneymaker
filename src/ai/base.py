@@ -146,10 +146,14 @@ def build_review_prompts(
     """Build concise, structured ``(system_prompt, user_prompt)`` from MarketContext."""
     if mode == "regime":
         task_instruction = (
-            "Task: Assess the overall market regime and tail-risk environment. "
-            "Set regime to EXTREME_RISK and decision to REJECT if there are severe macro shocks, "
-            "cascading liquidations, or flash-crash anomalies; otherwise set regime to "
-            "RANGE, UPTREND, or DOWNTREND and decision to APPROVE."
+            "Task: Assess the overall market regime, live news headlines, and tail-risk environment "
+            "(this verdict directly gates Layer-1 entries). "
+            "Set regime to EXTREME_RISK and decision to REJECT if news or market data show severe macro/crypto "
+            "shocks (FOMC/CPI surprise, exchange hack, depeg, delisting, cascading liquidations, flash crash). "
+            "Set regime to UPTREND if strong bullish news catalysts or sustained bullish momentum make "
+            "counter-trend SHORT entries dangerous; set regime to DOWNTREND if strong bearish news catalysts "
+            "or sustained selloff make counter-trend LONG entries dangerous; otherwise set regime to RANGE "
+            "and decision to APPROVE."
         )
     else:
         task_instruction = (
