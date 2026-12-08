@@ -219,6 +219,23 @@ def run_protocol(streams: dict[str, pd.Series]) -> dict[str, Any]:
     return rows
 
 
+def leverage_table(r: pd.Series, levels: tuple[float, ...] = (1, 2, 3, 4, 5, 6, 8)) -> dict[str, Any]:
+    """Metrics of ``L * r`` per period; ``ruined`` = some day lost >= 100% of equity."""
+    split = pd.Timestamp(DISC_END + "-01") + pd.offsets.MonthBegin(1)
+    live = r[r.ne(0).cumsum() > 0]
+    out: dict[str, Any] = {}
+    for lev in levels:
+        lr = (lev * live).clip(lower=-1.0)
+        row = {}
+        for name, part in (("all", lr), ("discovery", lr[lr.index < split]), ("holdout", lr[lr.index >= split])):
+            m = metrics(part)
+            m["ruined"] = bool((part <= -1.0).any())
+            m["worst_day"] = float(part.min()) if len(part) else float("nan")
+            row[name] = m
+        out[f"{lev:g}x"] = row
+    return out
+
+
 def main() -> None:  # pragma: no cover - CLI glue
     ap = argparse.ArgumentParser(description="Pre-registered daily strategy search")
     ap.add_argument("--cache-dir", default="data_cache/daily")
@@ -240,6 +257,11 @@ def main() -> None:  # pragma: no cover - CLI glue
             f"blend_carry_btc+{t}": 0.5 * streams["carry_btc_always"].fillna(0.0) + 0.5 * streams[t].fillna(0.0)
             for t in ("tsmom_20_lo", "tsmom_60_lo", "tsmom_120_lo")
         }),
+        # Informational: the 50/50 carry + 60d trend blend scaled by leverage L
+        # (daily-rebalanced, financing ignored). Shows the return/drawdown trade-off.
+        "leverage_table": leverage_table(
+            0.5 * streams["carry_btc_always"].fillna(0.0) + 0.5 * streams["tsmom_60_lo"].fillna(0.0)
+        ),
         "funding_apr_by_year": {
             str(y): {c: float(g[c].sum()) for c in funding.columns}
             for y, g in funding.groupby(funding.index.year)

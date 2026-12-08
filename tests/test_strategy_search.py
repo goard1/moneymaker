@@ -55,3 +55,12 @@ def test_protocol_reports_and_selects() -> None:
     rows = ss.run_protocol(streams)
     assert rows["carry"]["selected"]  # constant positive carry is perfectly steady
     assert set(rows["x"]) == {"discovery", "holdout", "positive_years", "selected"}
+
+
+def test_leverage_table_scales_and_flags_ruin() -> None:
+    idx = pd.date_range("2020-01-01", periods=2000, freq="D")
+    r = pd.Series(0.001, index=idx)
+    r.iloc[1500] = -0.3
+    t = ss.leverage_table(r, levels=(1, 4))
+    assert not t["1x"]["all"]["ruined"] and t["4x"]["all"]["ruined"]
+    assert t["4x"]["discovery"]["ann_return"] > t["1x"]["discovery"]["ann_return"]
