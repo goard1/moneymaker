@@ -139,3 +139,25 @@ def test_binance_vision_parsers_handle_header_and_microseconds() -> None:
     f = parse_funding([["calc_time", "funding_interval_hours", "last_funding_rate"],
                        ["1733011200005", "8", "0.0001"]], "BTCUSDT")
     assert f == [{"symbol": "BTCUSDT", "timestamp_ms": 1733011200000, "funding_rate": 0.0001}]
+
+
+def test_compare_variants_applies_edits_and_pairs(candles) -> None:
+    import copy
+
+    from src.analysis.compare_variants import VARIANTS, paired, run_one
+
+    cfg = _cfg()
+    for name, edits in VARIANTS.items():
+        c = copy.deepcopy(cfg)
+        for e in edits:
+            e(c)
+        if name == "sweep_1300":
+            assert c.risk.profit_sweep.sweep_target == 1300.0
+            assert cfg.risk.profit_sweep.sweep_target != 1300.0
+        if name == "unwind_from_L2":
+            assert c.strategy.partial_unwind_min_opp_layer == 2
+    r = run_one(cfg, {"BTCUSDT": candles}, {})
+    assert set(r) == {"profit", "mdd_pct", "blowups", "fees", "vault"}
+    rows = [{"baseline": {"profit": 0.0}, "x": {"profit": d}} for d in (1.0, 2.0, 3.0)]
+    p = paired(rows, "x", "profit")
+    assert p["mean_diff"] == 2.0 and p["n"] == 3
