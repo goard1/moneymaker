@@ -63,4 +63,5 @@ def test_leverage_table_scales_and_flags_ruin() -> None:
     r.iloc[1500] = -0.3
     t = ss.leverage_table(r, levels=(1, 4))
     assert not t["1x"]["all"]["ruined"] and t["4x"]["all"]["ruined"]
-    assert t["4x"]["discovery"]["ann_return"] > t["1x"]["discovery"]["ann_return"]
+    assert t["4x"]["holdout"]["ann_return"] > t["1x"]["holdout"]["ann_return"]
+    assert t["4x"]["discovery"]["ann_return"] == -1.0
