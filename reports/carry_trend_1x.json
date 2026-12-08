@@ -16,6 +16,7 @@
   "carry_share": 0.5,
   "trend_share": 0.5,
   "leverage": 1.0,
+  "max_spot_frac": 0.95,
   "trend_lookback": 60,
   "vol_window": 20,
   "target_vol": 0.4,
