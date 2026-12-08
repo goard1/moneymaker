@@ -38,6 +38,7 @@ from typing import Any, Callable
 import numpy as np
 import pandas as pd
 
+from src.carry_trend.targets import trend_weights
 from src.data.binance_vision import _download_zip_csv, months, parse_funding
 
 logger = logging.getLogger(__name__)
@@ -124,16 +125,9 @@ def carry_returns(funding: pd.DataFrame, active: pd.DataFrame) -> pd.Series:
 
 
 def tsmom_returns(close: pd.DataFrame, funding: pd.DataFrame, lookback: int, long_only: bool) -> pd.Series:
+    # Same weight function the live bot uses (src/carry_trend/targets.py)
+    w = trend_weights(close, lookback, 20, TARGET_VOL, MAX_LEV_PER_COIN, MIN_HISTORY, long_only)
     ret = close.pct_change(fill_method=None)
-    signal = np.sign(close / close.shift(lookback) - 1.0)
-    if long_only:
-        signal = signal.clip(lower=0.0)
-    vol = ret.rolling(20, min_periods=20).std() * math.sqrt(365)
-    size = (TARGET_VOL / vol).clip(upper=MAX_LEV_PER_COIN)
-    elig = _eligible(close)
-    pos = (signal * size).where(elig).fillna(0.0)
-    n = elig.sum(axis=1).replace(0, np.nan)
-    w = pos.div(n, axis=0).fillna(0.0)          # equal risk budget per eligible coin
     w_prev = w.shift(1).fillna(0.0)             # decided at close t-1, earns day t
     pnl = (w_prev * ret.fillna(0.0)).sum(axis=1) - (w_prev * funding).sum(axis=1)
     cost = w.diff().abs().sum(axis=1).fillna(0.0) * PERP_FEE
