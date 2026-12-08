@@ -1625,6 +1625,13 @@ def build_parser() -> argparse.ArgumentParser:
     lv.add_argument("--mainnet", action="store_true", help="Force Bybit mainnet (overrides testnet config)")
     lv.add_argument("--duration", type=float, default=None, help="Optional run duration in seconds")
 
+    # ai-regime subcommand (A+B Hybrid ML + LLM Regime Switching Paper Mode)
+    ar = sub.add_parser("ai-regime", help="Run A+B Hybrid AI Regime-Switching paper trading loop")
+    ar.add_argument("--state", type=str, default="logs/ai_regime_paper_state.json", help="State JSON path")
+    ar.add_argument("--capital", type=float, default=10_000.0, help="Initial virtual capital in USDT")
+    ar.add_argument("--poll-seconds", type=int, default=300, help="Polling interval in seconds (default: 300)")
+    ar.add_argument("--duration", type=float, default=None, help="Optional run duration in seconds")
+
     return parser
 
 
@@ -1647,6 +1654,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     if args.command == "live":
         return asyncio.run(run_live_command(args))
+    if args.command == "ai-regime":
+        from src.strategy.ai_regime_switcher import run_ai_regime_paper_loop
+
+        return asyncio.run(
+            run_ai_regime_paper_loop(
+                state_path=args.state,
+                initial_capital=args.capital,
+                poll_seconds=args.poll_seconds,
+                duration=args.duration,
+            )
+        )
 
     parser.print_help()
     return 1

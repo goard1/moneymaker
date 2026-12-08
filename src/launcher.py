@@ -492,17 +492,43 @@ def _run_launcher() -> int:
     run_ai_setup_wizard(env_path)
 
     print()
-    print("[2] 전략 성향 선택 (90/10 상한해제 복리 · 청산 시 남은 자산 10% · 하한 $1,000 자동 적용):")
-    print("  1. 공격형 (2.0배 스윕 · 장기 수익 극대화, 권장)")
-    print("  2. 방어형 (L2 부분 언와인드 · 하락장 폭파 0회 · 최저 MDD)")
+    print("[2] 전략 성향 선택:")
+    print("  1. 공격형 (2.0배 스윕 · 1회차 AI 뉴스/장세 게이트 · 장기 수익 극대화)")
+    print("  2. 방어형 (L2 부분 언와인드 · 1회차 AI 뉴스/장세 게이트 · 최저 MDD)")
+    print("  3. AI 장세 스위칭 (A+B 하이브리드 · ML+뉴스 자동 전략 전환 · 페이퍼 검증)")
     preset = input("번호 입력 [Enter=1]: ").strip() or "1"
+
+    if preset == "3":
+        print()
+        print("========================================================")
+        print("  모드      : AI 장세 스위칭 A+B 하이브리드 (안전 페이퍼 검증)")
+        print("  엔진      : Rolling-240d ML + 실시간 뉴스/공포탐욕 LLM 오케스트레이터")
+        print("  상태 파일 : logs/ai_regime_paper_state.json")
+        print("  AI 모드   :", os.getenv("MONEYMAKER_AI_MODE", "gemini"))
+        print("  중지 방법 : Ctrl + C")
+        print("========================================================")
+        print()
+        try:
+            return runner_main([
+                "ai-regime",
+                "--state",
+                "logs/ai_regime_paper_state.json",
+                "--capital",
+                "10000",
+            ])
+        except KeyboardInterrupt:
+            print("\n[안내] 사용자 요청으로 AI 장세 스위칭을 종료합니다.")
+            return 0
+        finally:
+            if server is not None:
+                server.shutdown()
 
     if preset == "2":
         config_path = "config/settings_sweep_defensive.yaml"
-        style_label = "방어형 (L2 부분 언와인드 · 최저 MDD)"
+        style_label = "방어형 (L2 부분 언와인드 · 1회차 AI 게이트)"
     else:
         config_path = "config/settings_sweep_aggressive.yaml"
-        style_label = "공격형 (2.0배 스윕 · 수익 극대화)"
+        style_label = "공격형 (2.0배 스윕 · 1회차 AI 게이트)"
 
     comp_label = "90/10 래칫 복리 (상한 없음 · 청산 시 남은 자산 10% · 하한 $1,000)"
     os.environ["MONEYMAKER_COMPOUND_MODE"] = "ratchet"
