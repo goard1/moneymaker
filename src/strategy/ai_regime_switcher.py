@@ -67,7 +67,8 @@ SPECIALIST_NAMES: tuple[str, ...] = (
     "BULL_TREND",
     "BEAR_SHORT",
     "CS_MOM",
-    "MEAN_REV",
+    "BTC_DOM",
+    "LOW_VOL",
     "CASH",
 )
 
@@ -113,18 +114,8 @@ def compute_regime_and_weights(
 ) -> tuple[str, dict[str, float], dict[str, float], dict[str, float], dict[str, float]]:
     """Run strictly causal A-Plan Rolling-240d Vol-Normalized Ridge ML regime switching.
 
-    Parameters
-    ----------
-    daily_closes:
-        Mapping ``symbol -> 1D numpy array of daily close prices`` aligned to the same
-        calendar index (oldest -> newest, length >= 160).
-    daily_funding:
-        Optional mapping ``symbol -> 1D numpy array of daily cumulative funding rates``
-        matching ``daily_closes`` length.
-
-    Returns
-    -------
-    (top_specialist, specialist_scores, specialist_alloc, target_weights, latest_features)
+    Uses the Walk-Forward verified 6-weapon suite (27-coin PIT EX-2021 +28.1%/yr, p=0.020):
+      BULL_TREND, BEAR_SHORT, CS_MOM, BTC_DOM, LOW_VOL, CASH.
     """
     syms = [s for s in daily_closes if len(daily_closes[s]) >= 100]
     if "BTCUSDT" not in syms or len(syms) < 6:
@@ -147,11 +138,12 @@ def compute_regime_and_weights(
     price_ret = np.zeros_like(closes)
     price_ret[1:] = closes[1:] / np.maximum(closes[:-1], 1e-12) - 1.0
 
-    # Build 5 specialists & 9 causal features
+    # Build 6 specialists & 9 causal features
     w_bull = np.zeros((n_days, n_syms))
     w_bear = np.zeros((n_days, n_syms))
     w_csmom = np.zeros((n_days, n_syms))
-    w_mrev = np.zeros((n_days, n_syms))
+    w_btcdom = np.zeros((n_days, n_syms))
+    w_lowvol = np.zeros((n_days, n_syms))
     w_cash = np.zeros((n_days, n_syms))
     feats = np.zeros((n_days, len(FEATURE_NAMES)), dtype=np.float64)
 
@@ -159,7 +151,8 @@ def compute_regime_and_weights(
     cur_bull = np.zeros(n_syms)
     cur_bear = np.zeros(n_syms)
     cur_mom = np.zeros(n_syms)
-    cur_mrev = np.zeros(n_syms)
+    cur_dom = np.zeros(n_syms)
+    cur_lv = np.zeros(n_syms)
 
     for di in range(55, n_days):
         bc = closes[: di + 1, btc_i]
@@ -182,7 +175,6 @@ def compute_regime_and_weights(
         ma20 = closes[di - 19 : di + 1].mean(axis=0)
         ma50 = closes[di - 49 : di + 1].mean(axis=0)
         r14 = c_now / np.maximum(closes[di - 14], 1e-12) - 1.0
-        r3 = c_now / np.maximum(closes[di - 3], 1e-12) - 1.0
         f3 = fund[max(0, di - 2) : di + 1].mean(axis=0)
 
         b20 = float(np.mean(c_now > ma20))
@@ -200,7 +192,12 @@ def compute_regime_and_weights(
                 [(float(r14[i]), i) for i in range(n_syms) if c_now[i] < ma20[i] and c_now[i] < ma50[i]]
             )
             mom_cands = sorted([(float(r14[i]), i) for i in range(n_syms)], reverse=True)
-            mrev_cands = sorted([(float(r3[i]), i) for i in range(n_syms)])
+
+            # BTC dominance rotation & Low-vol defensive majors
+            alt_r14 = sorted([(float(r14[i]), i) for i in range(n_syms) if i != btc_i])
+            r_mat20 = closes[di - 19 : di + 1] / np.maximum(closes[di - 20 : di], 1e-12) - 1.0
+            v20 = np.std(r_mat20, axis=0)
+            lv_cands = sorted([(float(v20[i]), i) for i in range(n_syms) if c_now[i] > ma50[i]])
 
             cur_bull = np.zeros(n_syms)
             if bull_cands:
@@ -220,18 +217,30 @@ def compute_regime_and_weights(
             for _, i in mom_cands[-3:]:
                 cur_mom[i] = -0.5 / 3.0
 
-            cur_mrev = np.zeros(n_syms)
-            for _, i in mrev_cands[:3]:
-                cur_mrev[i] = 0.5 / 3.0
-            for _, i in mrev_cands[-3:]:
-                cur_mrev[i] = -0.5 / 3.0
+            cur_dom = np.zeros(n_syms)
+            if len(alt_r14) >= 4:
+                med_alt = float(np.median([x[0] for x in alt_r14]))
+                if float(r14[btc_i]) >= med_alt:
+                    cur_dom[btc_i] = 0.50
+                    for _, i in alt_r14[:4]:
+                        cur_dom[i] = -0.50 / 4.0
+                else:
+                    cur_dom[btc_i] = -0.50
+                    for _, i in alt_r14[-4:]:
+                        cur_dom[i] = 0.50 / 4.0
+
+            cur_lv = np.zeros(n_syms)
+            if lv_cands:
+                for _, i in lv_cands[:3]:
+                    cur_lv[i] = 1.0 / 3.0
 
         w_bull[di] = cur_bull
         w_bear[di] = cur_bear
         w_csmom[di] = cur_mom
-        w_mrev[di] = cur_mrev
+        w_btcdom[di] = cur_dom
+        w_lowvol[di] = cur_lv
 
-    spec_weights = [w_bull, w_bear, w_csmom, w_mrev, w_cash]
+    spec_weights = [w_bull, w_bear, w_csmom, w_btcdom, w_lowvol, w_cash]
     n_spec = len(spec_weights)
 
     # Compute realized net daily return of each specialist

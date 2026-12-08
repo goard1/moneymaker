@@ -46,8 +46,8 @@ def _synthetic_daily_closes(n_days: int = 260, seed: int = 7) -> dict[str, np.nd
 def test_compute_regime_and_weights_causal_output() -> None:
     closes = _synthetic_daily_closes(260)
     top, scores, alloc, weights, feats = compute_regime_and_weights(closes)
-    assert top in ("BULL_TREND", "BEAR_SHORT", "CS_MOM", "MEAN_REV", "CASH")
-    assert set(scores.keys()) == {"BULL_TREND", "BEAR_SHORT", "CS_MOM", "MEAN_REV", "CASH"}
+    assert top in ("BULL_TREND", "BEAR_SHORT", "CS_MOM", "BTC_DOM", "LOW_VOL", "CASH")
+    assert set(scores.keys()) == {"BULL_TREND", "BEAR_SHORT", "CS_MOM", "BTC_DOM", "LOW_VOL", "CASH"}
     assert abs(sum(alloc.values()) - 1.0) < 1e-2
     assert len(feats) == 9
     # Gross exposure must be bounded near <= 1.05x
