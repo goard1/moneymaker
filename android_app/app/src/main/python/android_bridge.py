@@ -214,11 +214,12 @@ def _bot_watchdog_loop() -> None:
 
             net = os.getenv("MONEYMAKER_NETWORK", "demo").strip().lower()
             preset = os.getenv("MONEYMAKER_PRESET", "preset1").strip().lower()
-            cfg = (
-                "config/settings_sweep_active.yaml"
-                if preset == "preset3"
-                else "config/settings_sweep_aggressive.yaml"
-            )
+            if preset in ("defensive", "preset2"):
+                cfg = "config/settings_sweep_defensive.yaml"
+            elif preset == "preset3":
+                cfg = "config/settings_sweep_active.yaml"
+            else:
+                cfg = "config/settings_sweep_aggressive.yaml"
             if net == "paper":
                 cli_args = ["paper", "--config", cfg, "--state", "paper_state.json"]
             else:

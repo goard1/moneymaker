@@ -46,10 +46,10 @@ public class MainActivity extends AppCompatActivity {
     private static final String[] NET_VALUES = {"demo", "testnet", "mainnet", "paper"};
 
     private static final String[] PRESET_LABELS = {
-            "Preset 1 공격형 (RSI 38/62 · 실시장 1위 권장)",
-            "Preset 3 적극형 (RSI 46/54 · 횡보장 전용)"
+            "공격형 (2.0배 스윕 · 장기 수익 극대화, 권장)",
+            "방어형 (L2 부분 언와인드 · 하락장 폭파 0회)"
     };
-    private static final String[] PRESET_VALUES = {"preset1", "preset3"};
+    private static final String[] PRESET_VALUES = {"preset1", "defensive"};
 
     private static final String[] COMP_LABELS = {
             "90/10 래칫 복리 (상한 없음 · 청산 시 남은 자산 10%)",

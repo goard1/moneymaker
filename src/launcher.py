@@ -458,6 +458,21 @@ def _run_launcher() -> int:
             if net_pick == "y":
                 run_bybit_key_wizard(env_path, "Bybit API")
             run_ai_setup_wizard(env_path)
+            cur_xfer = (os.getenv("BYBIT_AUTO_SWEEP_TRANSFER") or "false").strip().lower()
+            cur_on = cur_xfer in ("internal", "inter", "same_uid", "universal", "sub_to_main", "main", "true", "1", "yes")
+            xfer_ans = input(
+                f"  자동 금고 격리 (UNIFIED → FUND) 를 켤까요? (현재: {'ON' if cur_on else 'OFF'}) [y/N/Enter=유지]: "
+            ).strip().lower()
+            if xfer_ans == "y":
+                upsert_env_vars(env_path, {
+                    "BYBIT_AUTO_SWEEP_TRANSFER": "internal",
+                    "BYBIT_SWEEP_TO_ACCOUNT": "FUND",
+                })
+                os.environ["BYBIT_AUTO_SWEEP_TRANSFER"] = "internal"
+                os.environ["BYBIT_SWEEP_TO_ACCOUNT"] = "FUND"
+            elif xfer_ans == "n":
+                upsert_env_vars(env_path, {"BYBIT_AUTO_SWEEP_TRANSFER": "false"})
+                os.environ["BYBIT_AUTO_SWEEP_TRANSFER"] = "false"
             _print_env_status(env_path)
             continue
         break
@@ -477,48 +492,35 @@ def _run_launcher() -> int:
     run_ai_setup_wizard(env_path)
 
     print()
-    print("[2] 전략 프리셋 선택 (L3+ AI 게이트 실제 차단 ON):")
-    print("  1. Profit Sweep 공격형      - RSI 38/62 · ATR 0.60 [실시장 검증 1위, 권장]")
-    print("  2. Sweet Spot 안정형        - 5분봉 저배율")
-    print("  3. Profit Sweep 적극 진입형 - RSI 46/54 · ATR 0.00 [횡보장 전용 고회전]")
+    print("[2] 전략 성향 선택 (90/10 상한해제 복리 · 청산 시 남은 자산 10% · 하한 $1,000 자동 적용):")
+    print("  1. 공격형 (2.0배 스윕 · 장기 수익 극대화, 권장)")
+    print("  2. 방어형 (L2 부분 언와인드 · 하락장 폭파 0회 · 최저 MDD)")
     preset = input("번호 입력 [Enter=1]: ").strip() or "1"
 
-    cfg_map = {
-        "1": "config/settings_sweep_aggressive.yaml",
-        "2": "config/settings_5m_active.yaml",
-        "3": "config/settings_sweep_active.yaml",
-    }
-    config_path = cfg_map.get(preset, "config/settings_sweep_aggressive.yaml")
+    if preset == "2":
+        config_path = "config/settings_sweep_defensive.yaml"
+        style_label = "방어형 (L2 부분 언와인드 · 최저 MDD)"
+    else:
+        config_path = "config/settings_sweep_aggressive.yaml"
+        style_label = "공격형 (2.0배 스윕 · 수익 극대화)"
 
-    print()
-    print("========================================================")
-    print("  [3] 복리 방식 선택 (계좌 분리 유지 · 최소 $1,000 1발 시작 가능)")
-    print("========================================================")
-    print("  1. [기본/추천] 90/10 래칫 복리 (초기 $1,000부터 바로 복리 · 상한 없음)")
-    print("     · 수익의 90%는 금고 격리, 10%만 계속 지갑에 추가 ($1,000→$1,100→$1,210→$1,331...)")
-    print("     · 청산/폭파 시 당한 금액 제외 남은 총자산의 10%로 자동 리셋 (최소 하한 $1,000)")
-    print("  2. [대자본형] 계단식 10% 복리 (총 자본 $10,000 돌파 후 가동)")
-    print("     · $10,000 모일 때까지는 $1,000 고정, 이후 총 자본의 10%씩 자동 증액")
-    print("  3. [초보수형] 고정 $1,000 (복리 OFF)")
-    print("     · $2,000 도달 시 초과 수익 100% 금고 격리 · 항상 $1,000 유지")
-    print("  --------------------------------------------------------")
-    print("  💡 [$1,000 1발 시작 팁] 첫 $2,000 달성 시 수익 90%($900)를 Funding(금고) 계좌로")
-    print("     이체하고 $1,100만 남겨두면, 이후 원금 리스크 없이 안전하게 복리 증식됩니다.")
-    comp_pick = input("번호 입력 [Enter=1]: ").strip() or "1"
-    comp_map = {
-        "1": ("ratchet", "90/10 래칫 복리 (10% 지속 재투자 · 상한 없음 · 청산 시 남은 자산 10% 리셋)"),
-        "2": ("step10", "계단식 10% 복리 ($10,000+ 이후 10% 자동 증액)"),
-        "3": ("fixed", "고정 $1,000 (복리 OFF)"),
-    }
-    comp_env, comp_label = comp_map.get(comp_pick, comp_map["1"])
-    os.environ["MONEYMAKER_COMPOUND_MODE"] = comp_env
+    comp_label = "90/10 래칫 복리 (상한 없음 · 청산 시 남은 자산 10% · 하한 $1,000)"
+    os.environ["MONEYMAKER_COMPOUND_MODE"] = "ratchet"
+
+    cur_xfer = (os.getenv("BYBIT_AUTO_SWEEP_TRANSFER") or "false").strip().lower()
+    if cur_xfer in ("universal", "sub_to_main", "main", "true", "1", "yes"):
+        auto_xfer_label = "ON (서브→메인 FUND 자동 격리)"
+    elif cur_xfer in ("internal", "inter", "same_uid"):
+        auto_xfer_label = "ON (같은 계좌 UNIFIED→FUND 자동 격리)"
+    else:
+        auto_xfer_label = "OFF (S 메뉴에서 변경 가능)"
 
     try:
         if mode == "4":
             print()
             print("========================================================")
             print("  모드      : 로컬 페이퍼 트레이딩 (무료)")
-            print(f"  설정 파일 : {config_path}")
+            print(f"  전략 성향 : {style_label} ({config_path})")
             print(f"  복리 방식 : {comp_label}")
             print("  중지 방법 : Ctrl + C")
             print("========================================================")
@@ -554,6 +556,7 @@ def _run_launcher() -> int:
             net_label = "Bybit Demo Trading"
             os.environ["BYBIT_TESTNET"] = "true"
             os.environ["BYBIT_BASE_URL"] = "https://api-demo.bybit.com"
+            auto_xfer_label = "OFF (Demo에서는 거래소 정책상 미지원)"
 
         if not (is_real_secret(os.getenv("BYBIT_API_KEY")) and is_real_secret(os.getenv("BYBIT_API_SECRET"))):
             ok = run_bybit_key_wizard(env_path, net_label)
@@ -562,39 +565,10 @@ def _run_launcher() -> int:
                 input("Enter를 눌러 종료하세요...")
                 return 1
 
-        # [4] Auto Vault Isolation Toggle (UNIFIED -> FUND) for Testnet / Mainnet
-        auto_xfer_label = "OFF (Demo에서는 거래소 정책상 미지원)"
-        if mode in ("2", "3"):
-            cur_xfer = (os.getenv("BYBIT_AUTO_SWEEP_TRANSFER") or "false").strip().lower()
-            cur_is_on = cur_xfer in ("internal", "inter", "same_uid", "universal", "sub_to_main", "main", "true", "1", "yes")
-            default_pick = "1" if cur_is_on else "2"
-            print()
-            print("========================================================")
-            print("  [4] 자동 금고 격리 (같은 계좌 내 UNIFIED → FUND)")
-            print("========================================================")
-            print(f"  현재 설정 : {'ON (' + cur_xfer + ')' if cur_is_on else 'OFF'}")
-            print("  1. ON  - 목표 도달 시 수익 90%를 같은 계좌 FUND 금고로 자동 이체")
-            print("           (Bybit API 키에 'Account Transfer' 권한 체크 필요)")
-            print("  2. OFF - 수동 이체 안내만 표시")
-            xfer_pick = input(f"번호 입력 [Enter={default_pick}]: ").strip() or default_pick
-            if xfer_pick == "1":
-                new_xfer = "universal" if cur_xfer in ("universal", "sub_to_main", "main") else "internal"
-                upsert_env_vars(env_path, {
-                    "BYBIT_AUTO_SWEEP_TRANSFER": new_xfer,
-                    "BYBIT_SWEEP_TO_ACCOUNT": (os.getenv("BYBIT_SWEEP_TO_ACCOUNT") or "FUND").strip().upper(),
-                })
-                os.environ["BYBIT_AUTO_SWEEP_TRANSFER"] = new_xfer
-                os.environ["BYBIT_SWEEP_TO_ACCOUNT"] = (os.getenv("BYBIT_SWEEP_TO_ACCOUNT") or "FUND").strip().upper()
-                auto_xfer_label = f"ON ({'서브→메인' if new_xfer == 'universal' else '같은 계좌 UNIFIED→FUND'} 자동 격리)"
-            else:
-                upsert_env_vars(env_path, {"BYBIT_AUTO_SWEEP_TRANSFER": "false"})
-                os.environ["BYBIT_AUTO_SWEEP_TRANSFER"] = "false"
-                auto_xfer_label = "OFF (수동 이체 안내)"
-
         print()
         print("========================================================")
         print(f"  네트워크  : {net_label} ({os.environ['BYBIT_BASE_URL']})")
-        print(f"  설정 파일 : {config_path}")
+        print(f"  전략 성향 : {style_label} ({config_path})")
         print(f"  복리 방식 : {comp_label}")
         print(f"  자동 격리 : {auto_xfer_label}")
         print(f"  AI 모드   : {os.getenv('MONEYMAKER_AI_MODE', 'gemini')}")
