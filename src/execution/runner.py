@@ -895,6 +895,28 @@ async def run_live_command(args: argparse.Namespace) -> int:
                         live_sweep.sweep_count,
                         live_sweep.blowup_count,
                     )
+                    # If the previous session suffered a blowup and saved a stale pre-blowup
+                    # peak_equity while no cooldown is active, re-anchor peak_equity to init_eq
+                    # so the new Profit-Sweep cycle does not instantly lock into CB cooldown.
+                    has_saved_open = any(
+                        float(((p_d or {}).get("long_leg") or {}).get("qty") or 0.0) > 0.0
+                        or float(((p_d or {}).get("short_leg") or {}).get("qty") or 0.0) > 0.0
+                        for p_d in (prev_state.get("positions") or {}).values()
+                    )
+                    cb_denom = min(peak_equity, active_wallet_unit) if active_wallet_unit > 0 else peak_equity
+                    cb_thresh = config.risk.circuit_breaker_dd_pct * cb_denom
+                    if (
+                        not saved_risk
+                        and not has_saved_open
+                        and live_sweep.blowup_count > 0
+                        and (peak_equity - init_eq) >= cb_thresh
+                    ):
+                        logger.warning(
+                            "Resetting stale pre-blowup peak_equity ($%.2f -> $%.2f) for clean new Profit-Sweep cycle",
+                            peak_equity,
+                            init_eq,
+                        )
+                        peak_equity = max(init_eq, 1.0)
                 for s_name, p_dict in (prev_state.get("positions") or {}).items():
                     for lk, sd_name in (("long_leg", "LONG"), ("short_leg", "SHORT")):
                         ld = p_dict.get(lk) or {}
@@ -1212,6 +1234,8 @@ async def run_live_command(args: argparse.Namespace) -> int:
                                 live_sweep.vault_swept_total,
                             )
                     elif sw_event == "blowup":
+                        # Start the resized next Profit-Sweep cycle from a clean peak_equity anchor
+                        peak_equity = max(total_equity, 1.0)
                         logger.warning(
                             "[PROFIT-SWEEP BLOWUP #%d] Equity dropped to $%.2f -> "
                             "resized next active wallet_unit=$%.2f (remaining vault=$%.2f)",
@@ -1244,6 +1268,7 @@ async def run_live_command(args: argparse.Namespace) -> int:
                 # With Profit-Sweep the bot only risks active_wallet_unit, so both realized
                 # drawdown from peak_equity and unrealized loss are scaled against active_wallet_unit.
                 cb_risk_unit = active_wallet_unit if ps_cfg.enabled else None
+                was_in_cooldown = risk_manager.is_in_cooldown(now_ms)
                 if risk_manager.check_circuit_breaker(
                     total_equity,
                     peak_equity,
@@ -1252,13 +1277,19 @@ async def run_live_command(args: argparse.Namespace) -> int:
                     risk_unit_equity=cb_risk_unit,
                 ):
                     has_any_open = any(p.long_leg.is_open or p.short_leg.is_open for p in pos_map.values())
-                    if has_any_open:
+                    if not was_in_cooldown:
                         logger.critical(
-                            "CIRCUIT BREAKER TRIGGERED! equity=%.2f peak=%.2f uPnL=%.2f -> closing all positions!",
+                            "CIRCUIT BREAKER TRIGGERED! equity=%.2f peak=%.2f uPnL=%.2f open=%s -> pausing %.1fh",
                             total_equity,
                             peak_equity,
                             u_pnl_total,
+                            has_any_open,
+                            config.risk.circuit_breaker_cooldown_hours,
                         )
+                        # Always reset peak_equity on a new CB trigger (even if flat) so
+                        # cooldown expiration does not immediately re-trigger CB forever.
+                        peak_equity = max(total_equity, 1.0)
+                    if has_any_open:
                         for o in normalized_open_orders:
                             o_sym = str(o.get("symbol", ""))
                             o_link = str(o.get("orderLinkId", ""))
@@ -1300,7 +1331,14 @@ async def run_live_command(args: argparse.Namespace) -> int:
                     sweep_state=_current_sweep_dict(),
                 )
 
-                if not risk_manager.is_in_cooldown(now_ms):
+                if risk_manager.is_in_cooldown(now_ms):
+                    rem_min = max(0.0, ((risk_manager.cooldown_until_ms or now_ms) - now_ms) / 60_000.0)
+                    if (now_ms // 300_000) != ((now_ms - int(poll_sleep * 1000)) // 300_000):
+                        logger.info(
+                            "Circuit-breaker cooldown active (%.1f min remaining) — entries paused",
+                            rem_min,
+                        )
+                else:
                     for sym in config.symbols:
                         c5 = await _get_cached_klines(sym, "5m", 12 * 3_600_000, 15_000, now_ms)
                         c1h_raw = await _get_cached_klines(sym, "1h", 180 * 3_600_000, 300_000, now_ms)
