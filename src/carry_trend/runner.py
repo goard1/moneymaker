@@ -264,7 +264,7 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - CLI glue
     load_dotenv()
     ap = argparse.ArgumentParser(description="Carry + trend portfolio bot")
     ap.add_argument("mode", choices=["backtest", "paper", "live"])
-    ap.add_argument("--leverage", type=float, default=None, help="default 2.0")
+    ap.add_argument("--leverage", type=float, default=None, help="default 3.0")
     ap.add_argument("--lookback", type=int, default=None, help="trend lookback days (validated: 20, 60)")
     ap.add_argument("--capital", type=float, default=10_000.0, help="paper starting capital")
     ap.add_argument("--state", default="data/carry_trend_paper.json")

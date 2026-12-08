@@ -19,8 +19,8 @@ echo   - 중지 방법: 이 창에서 Ctrl + C
 echo ========================================================
 echo.
 
-set "LEV=2"
-set /p "LEV=레버리지 1/2/3 [Enter=2]: "
+set "LEV=3"
+set /p "LEV=레버리지 1/2/3 [Enter=3]: "
 
 ".venv\Scripts\python.exe" -m src.carry_trend.runner paper --capital 10000 --leverage %LEV% --loop
 

@@ -31,7 +31,7 @@ def _params(**kw) -> CarryTrendParams:
 def test_target_book_nets_btc_perp_and_scales_with_leverage() -> None:
     close, _ = _data()
     t1 = target_book(close, _params(leverage=1.0))
-    t2 = target_book(close, _params(leverage=2.0))
+    t2 = target_book(close, _params(leverage=2.0, max_spot_frac=10.0))
     assert t1["spot"]["BTCUSDT"] == pytest.approx(0.5)
     assert t2["spot"]["BTCUSDT"] == pytest.approx(1.0)
     for s in t1["perp"]:
@@ -135,3 +135,10 @@ def test_live_step_dry_run_sends_nothing(monkeypatch) -> None:
     assert res["orders"] and sent == []
     res = asyncio.run(runner.live_step(_params(leverage=2.0), testnet=True, dry_run=False, base_url=None))
     assert sent[0] == "mode" and len(sent) == 1 + len(res["orders"])
+
+
+def test_carry_capped_by_spot_cash_at_high_leverage() -> None:
+    close, _ = _data()
+    t = target_book(close, _params(leverage=3.0))
+    assert t["spot"]["BTCUSDT"] == pytest.approx(0.95)
+    assert CarryTrendParams().leverage == 3.0
