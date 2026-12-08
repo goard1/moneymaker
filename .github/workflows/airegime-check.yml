@@ -1,0 +1,30 @@
+name: AI regime reproduction (verification branch only)
+
+on:
+  push:
+    branches: ["claude/verify-airegime-1796716668"]
+    paths:
+      - "research/**"
+      - ".github/workflows/airegime-check.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: python -m research.ai_regime_check --output reports/ai_regime_check.json
+      - name: Commit report to this verification branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          git add -f reports/ai_regime_check.json
+          git commit -m "chore: ai regime reproduction report [skip ci]" || exit 0
+          git push origin "HEAD:${GITHUB_REF_NAME}"
