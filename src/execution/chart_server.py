@@ -726,7 +726,20 @@ def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
                 return {}
 
         def _client_is_loopback(self) -> bool:
-            return _is_loopback_host(str(self.client_address[0]) if self.client_address else "")
+            client_ip = str(self.client_address[0]) if self.client_address else ""
+            if _is_loopback_host(client_ip):
+                return True
+            try:
+                import socket
+
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                    s.connect(("8.8.8.8", 80))
+                    own_ip = str(s.getsockname()[0])
+                if client_ip == own_ip:
+                    return True
+            except Exception:
+                pass
+            return False
 
         def _is_trusted_origin(self) -> bool:
             origin = (self.headers.get("Origin") or "").strip()

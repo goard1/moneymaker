@@ -453,8 +453,9 @@ def _run_launcher() -> int:
     # Remote clients can only read; POSTs from the LAN need MONEYMAKER_CHART_TOKEN.
     chart_host = os.getenv("MONEYMAKER_CHART_HOST", "").strip() or "0.0.0.0"
     server, chart_port = start_chart_server_thread(app_root, res_root, host=chart_host, port=8765)
-    chart_url = f"http://127.0.0.1:{chart_port}/"
-    control_url = f"http://127.0.0.1:{chart_port}/control"
+    browser_host = _get_local_ip() if chart_host in ("0.0.0.0", "") else chart_host
+    chart_url = f"http://{browser_host}:{chart_port}/"
+    control_url = f"http://{browser_host}:{chart_port}/control"
     print(f"[웹 GUI   ] 차트 & 우측상단 제어 : {chart_url}")
     print(f"[제어 센터] 전체 설정 페이지     : {control_url}")
 
