@@ -174,24 +174,35 @@ def start_chart_server_thread(
     res_root: Path,
     host: str = "0.0.0.0",
     port: int = 8765,
-) -> ThreadingHTTPServer | None:
+) -> tuple[ThreadingHTTPServer | None, int]:
     """Start Supercharts + Grok Desk + Mobile Monitor HTTP server in background."""
     html_path = app_root / "web" / "diagonal_trendline_chart.html"
     if not html_path.exists():
         html_path = res_root / "web" / "diagonal_trendline_chart.html"
 
-    try:
-        server = ThreadingHTTPServer((host, port), make_handler(app_root, html_path))
-    except OSError:
-        print(f"[차트 서버] 이미 http://127.0.0.1:{port} 에서 실행 중입니다.")
-        return None
+    server: ThreadingHTTPServer | None = None
+    bound_port = port
+    for candidate in range(port, port + 10):
+        try:
+            server = ThreadingHTTPServer((host, candidate), make_handler(app_root, html_path))
+            bound_port = candidate
+            break
+        except OSError:
+            continue
+
+    if server is None:
+        print(f"[차트 서버] 포트 {port}~{port+9} 가 모두 사용 중입니다.")
+        return None, port
+
+    if bound_port != port:
+        print(f"[차트 서버] 기본 포트 {port} 사용 중 → {bound_port} 포트로 자동 전환했습니다.")
 
     thread = threading.Thread(target=server.serve_forever, name="ChartServer", daemon=True)
     thread.start()
     local_ip = _get_local_ip()
-    print(f"[차트 서버] PC 차트 & 그록데스크 : http://127.0.0.1:{port}")
-    print(f"[모바일   ] 폰 실시간 모니터     : http://{local_ip}:{port}/mobile")
-    return server
+    print(f"[차트 서버] PC 차트 & 그록데스크 : http://127.0.0.1:{bound_port}")
+    print(f"[모바일   ] 폰 실시간 모니터     : http://{local_ip}:{bound_port}/mobile")
+    return server, bound_port
 
 
 def _print_env_status(env_path: Path) -> None:
@@ -442,12 +453,13 @@ def _run_launcher() -> int:
     # LAN bind keeps the phone monitor working; set MONEYMAKER_CHART_HOST=127.0.0.1 for local-only.
     # Remote clients can only read; POSTs from the LAN need MONEYMAKER_CHART_TOKEN.
     chart_host = os.getenv("MONEYMAKER_CHART_HOST", "").strip() or "0.0.0.0"
-    server = start_chart_server_thread(app_root, res_root, host=chart_host, port=8765)
-    print("[GUI 설정 ] 웹 제어 센터         : http://127.0.0.1:8765/control")
+    server, chart_port = start_chart_server_thread(app_root, res_root, host=chart_host, port=8765)
+    control_url = f"http://127.0.0.1:{chart_port}/control"
+    print(f"[GUI 설정 ] 웹 제어 센터         : {control_url}")
 
     if direct_gui:
         try:
-            webbrowser.open("http://127.0.0.1:8765/control")
+            webbrowser.open(control_url)
         except Exception:
             pass
         print("\n웹 GUI 제어 센터가 열렸습니다. 브라우저에서 API 키·전략 설정 및 봇 시작/중지를 조작하세요.")
@@ -462,7 +474,7 @@ def _run_launcher() -> int:
         return 0
 
     try:
-        webbrowser.open("http://127.0.0.1:8765/control")
+        webbrowser.open(control_url)
     except Exception:
         pass
 
