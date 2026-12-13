@@ -172,29 +172,67 @@ def analyze_topdown_candles(
         aligned = "NONE"
         verdict = "주간·일간·4H 방향 불일치 — 성급한 진입 자제 (관망)"
 
-    # Build actionable R:R 1:3 setup if aligned LONG or SHORT
+    # Build actionable R:R setup + explicit entry/exit timing when aligned or watching
     setup: dict[str, Any] | None = None
     px = h1["close"] or h4["close"]
-    if px > 0 and aligned in ("LONG", "SHORT"):
-        if aligned == "LONG":
+    if px > 0 and aligned in ("LONG", "SHORT", "WATCH_LONG", "WATCH_SHORT"):
+        side = "LONG" if aligned in ("LONG", "WATCH_LONG") else "SHORT"
+        is_full_align = aligned in ("LONG", "SHORT")
+        if side == "LONG":
             sl_px = min(h4["swing_low"], h1["swing_low"]) * 0.997
             risk = max(px - sl_px, px * 0.005)
-            tp_px = px + risk * 3.0
+            tp2_px = px + risk * 2.0
+            tp3_px = px + risk * 3.0
             candle_ok = h1["candle_signal"] == "BULL_CANDLE"
+            zone_lo, zone_hi = h4["zone_low"], h4["zone_high"]
+            rev_word = "양봉 반전 캔들"
+            break_exit = f"4H 스윙 저점({round(h4['swing_low'], 4)}) 하향 이탈 시 조기 청산"
         else:
             sl_px = max(h4["swing_high"], h1["swing_high"]) * 1.003
             risk = max(sl_px - px, px * 0.005)
-            tp_px = px - risk * 3.0
+            tp2_px = px - risk * 2.0
+            tp3_px = px - risk * 3.0
             candle_ok = h1["candle_signal"] == "BEAR_CANDLE"
+            zone_lo, zone_hi = h4["zone_low"], h4["zone_high"]
+            rev_word = "음봉 반전 캔들"
+            break_exit = f"4H 스윙 고점({round(h4['swing_high'], 4)}) 상향 돌파 시 조기 청산"
+
+        retest_ok = h4["break_retest"] != "NONE" or d["break_retest"] != "NONE"
+        if is_full_align and retest_ok and candle_ok:
+            entry_status = "READY_NOW"
+            when_to_enter = f"지금 진입 조건 충족! ({zone_lo}~{zone_hi} 매물대 리테스트 + 1H {rev_word} 확인)"
+        elif is_full_align and retest_ok:
+            entry_status = "WAIT_CANDLE"
+            when_to_enter = f"리테스트 존({zone_lo}~{zone_hi}) 도달 — 1H {rev_word} 마감 확인 후 진입"
+        elif is_full_align:
+            entry_status = "WAIT_RETEST"
+            when_to_enter = f"주간·일간·4H 방향 일치 완료 — 매물대({zone_lo}~{zone_hi}) 되돌림 + 1H {rev_word} 시 진입"
+        else:
+            entry_status = "WAIT_4H"
+            when_to_enter = f"4H가 {'상승' if side == 'LONG' else '하락'} 전환·돌파한 뒤, 매물대({zone_lo}~{zone_hi}) 되돌림 시 진입"
+
+        when_to_exit = (
+            f"1차 익절(1:2): {round(tp2_px, 4)} (50% 청산·본절 이동) / "
+            f"최종 익절(1:3): {round(tp3_px, 4)} / "
+            f"손절: {round(sl_px, 4)} (-{round((risk / px) * 100.0, 2)}%) / {break_exit}"
+        )
 
         setup = {
-            "side": aligned,
+            "side": side,
+            "is_full_align": is_full_align,
             "entry": round(px, 6),
+            "entry_zone_low": round(zone_lo, 6),
+            "entry_zone_high": round(zone_hi, 6),
             "stop_loss": round(sl_px, 6),
-            "take_profit_3r": round(tp_px, 6),
+            "take_profit_2r": round(tp2_px, 6),
+            "take_profit_3r": round(tp3_px, 6),
             "risk_pct": round((risk / px) * 100.0, 2),
             "entry_candle_confirmed": candle_ok,
-            "retest_confirmed": h4["break_retest"] != "NONE" or d["break_retest"] != "NONE",
+            "retest_confirmed": retest_ok,
+            "entry_status": entry_status,
+            "when_to_enter": when_to_enter,
+            "when_to_exit": when_to_exit,
+            "structure_exit_rule": break_exit,
         }
 
     return {

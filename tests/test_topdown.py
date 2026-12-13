@@ -37,7 +37,8 @@ def test_topdown_aligned_uptrend_and_downtrend() -> None:
     assert res_up["aligned"] == "LONG"
     assert res_up["setup"] is not None
     assert res_up["setup"]["side"] == "LONG"
-    assert res_up["setup"]["take_profit_3r"] > res_up["setup"]["entry"] > res_up["setup"]["stop_loss"]
+    assert res_up["setup"]["take_profit_3r"] > res_up["setup"]["take_profit_2r"] > res_up["setup"]["entry"] > res_up["setup"]["stop_loss"]
+    assert res_up["setup"]["when_to_enter"] and res_up["setup"]["when_to_exit"]
 
     w_dn = _make_trend_bars(30, 200.0, -2.0, 0.5)
     d_dn = _make_trend_bars(40, 180.0, -1.2, 0.4)
@@ -48,7 +49,8 @@ def test_topdown_aligned_uptrend_and_downtrend() -> None:
     assert res_dn["aligned"] == "SHORT"
     assert res_dn["setup"] is not None
     assert res_dn["setup"]["side"] == "SHORT"
-    assert res_dn["setup"]["take_profit_3r"] < res_dn["setup"]["entry"] < res_dn["setup"]["stop_loss"]
+    assert res_dn["setup"]["take_profit_3r"] < res_dn["setup"]["take_profit_2r"] < res_dn["setup"]["entry"] < res_dn["setup"]["stop_loss"]
+    assert res_dn["setup"]["when_to_enter"] and res_dn["setup"]["when_to_exit"]
 
 
 def test_topdown_mixed_alignment_returns_none() -> None:
