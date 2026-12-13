@@ -297,6 +297,9 @@ class BotProcessController:
             rc = proc.poll()
             with self._lock:
                 self._logs.append(f"[GUI] 봇 프로세스 종료 (exit_code={rc})")
+                if rc not in (None, 0) and self._proc is proc:
+                    last_line = self._logs[-2] if len(self._logs) >= 2 else ""
+                    self._last_error = f"봇 비정상 종료 (code={rc}): {last_line}"
 
     def start_bot(self, confirm_mainnet: bool = False) -> dict[str, Any]:
         with self._lock:

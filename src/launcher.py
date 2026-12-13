@@ -183,6 +183,17 @@ def start_chart_server_thread(
     server: ThreadingHTTPServer | None = None
     bound_port = port
     for candidate in range(port, port + 10):
+        # On Windows, SO_REUSEADDR allows 0.0.0.0:port to bind even when another
+        # process holds 127.0.0.1:port. Probe 127.0.0.1 first so both 127.0.0.1
+        # and LAN IP always hit our newly started Moneymaker server.
+        in_use_loopback = False
+        try:
+            with socket.create_connection(("127.0.0.1", candidate), timeout=0.15):
+                in_use_loopback = True
+        except OSError:
+            pass
+        if in_use_loopback:
+            continue
         try:
             server = ThreadingHTTPServer((host, candidate), make_handler(app_root, html_path))
             bound_port = candidate
@@ -453,10 +464,13 @@ def _run_launcher() -> int:
     # Remote clients can only read; POSTs from the LAN need MONEYMAKER_CHART_TOKEN.
     chart_host = os.getenv("MONEYMAKER_CHART_HOST", "").strip() or "0.0.0.0"
     server, chart_port = start_chart_server_thread(app_root, res_root, host=chart_host, port=8765)
-    browser_host = _get_local_ip() if chart_host in ("0.0.0.0", "") else chart_host
-    chart_url = f"http://{browser_host}:{chart_port}/"
-    control_url = f"http://{browser_host}:{chart_port}/control"
-    print(f"[웹 GUI   ] 차트 & 우측상단 제어 : {chart_url}")
+    lan_ip = _get_local_ip()
+    chart_url = f"http://127.0.0.1:{chart_port}/"
+    lan_url = f"http://{lan_ip}:{chart_port}/"
+    control_url = f"http://127.0.0.1:{chart_port}/control"
+    print(f"[웹 GUI   ] 차트 (로컬)          : {chart_url}")
+    if lan_ip != "127.0.0.1":
+        print(f"[웹 GUI   ] 차트 (내부망 IP)     : {lan_url}")
     print(f"[제어 센터] 전체 설정 페이지     : {control_url}")
 
     if not use_cli:
