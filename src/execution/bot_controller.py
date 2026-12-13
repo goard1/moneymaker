@@ -244,9 +244,27 @@ class BotProcessController:
             if val:
                 updates[env_key] = val
 
+        was_running = False
         with self._lock:
+            proc = self._proc
+            if proc is not None and proc.poll() is None:
+                was_running = True
+                self._logs.append("[GUI] 설정 변경으로 실행 중인 봇을 자동 정지합니다...")
+                try:
+                    proc.terminate()
+                    proc.wait(timeout=5.0)
+                except Exception:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+                self._proc = None
+                self._started_at = None
             _upsert_env(self.env_path, updates)
-        return self.get_settings()
+
+        res = self.get_settings()
+        res["stopped_for_edit"] = was_running
+        return res
 
     def build_runner_args(self, settings: dict[str, Any]) -> list[str]:
         preset = settings["preset"]

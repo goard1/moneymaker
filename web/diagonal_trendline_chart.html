@@ -136,7 +136,8 @@
       <button id="btnAiAskModal" class="px-2.5 py-1 rounded font-semibold bg-gradient-to-r from-[#2962FF] to-[#8B5CF6] text-white hover:opacity-90 transition-opacity" title="현재 차트 값과 함께 AI에게 질문하기">✨ AI</button>
 
       <button id="btnScrollGrokDesk" class="px-2 py-1 rounded font-semibold bg-[#131722] border border-[#2A2E39] hover:border-[#8B5CF6] text-[#A78BFA] transition-colors" title="아래 그록데스크 비주얼 화면으로 이동">⚡ 데스크 ↓</button>
-      <a href="/control" class="px-2 py-1 rounded font-semibold bg-[#2962FF]/20 border border-[#2962FF] hover:bg-[#2962FF] text-[#93C5FD] hover:text-white transition-colors" title="API 키 · 전략 · 봇 시작/중지 GUI 설정">⚙️ GUI 설정</a>
+      <button id="btnTopBotToggle" class="px-2.5 py-1 rounded font-semibold bg-[#089981] hover:bg-[#07846f] text-white transition-colors" title="봇 시작 / 중지">▶ 봇 시작</button>
+      <button id="btnBotCtrlModal" class="px-2 py-1 rounded font-semibold bg-[#2962FF]/20 border border-[#2962FF] hover:bg-[#2962FF] text-[#93C5FD] hover:text-white transition-colors" title="네트워크 · API 키 · 전략 · 자동금고 설정">⚙️ 봇 설정</button>
 
       <button id="btnScrollDailyPnl" class="px-2 py-1 rounded font-semibold bg-[#131722] border border-[#2A2E39] hover:border-[#089981] text-[#34D399] transition-colors" title="일별 수익률 · 체결 내역 · 실시간 상세 로그 보기">📅 수익·로그 ↓</button>
       <button id="btnScrollTopDown" class="px-2 py-1 rounded font-semibold bg-[#131722] border border-[#2A2E39] hover:border-[#38BDF8] text-[#38BDF8] transition-colors" title="주간·일간·4H·1H 탑다운 돌파 되돌림 분석기 보기">🎯 탑다운 ↓</button>
@@ -898,6 +899,183 @@
       <div class="bg-[#131722] border border-[#2A2E39] rounded-xl p-4 text-xs text-[#787B86]">4H 이하(1H) 분석 대기 중...</div>
     </div>
   </section>
+
+  <!-- BOT SETTINGS & CONTROL MODAL (Top-Right Menu) -->
+  <div id="botCtrlModal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-start justify-center pt-10 px-4 overflow-y-auto">
+    <div class="w-full max-w-2xl bg-[#131722] border border-[#2A2E39] rounded-xl shadow-2xl overflow-hidden text-xs mb-10">
+      <div class="flex items-center justify-between px-4 py-3 border-b border-[#2A2E39] bg-[#1E222D]">
+        <div class="flex items-center gap-2.5">
+          <span class="font-extrabold text-sm text-white">⚙️ 봇 설정 및 제어</span>
+          <span id="bcModalStatusPill" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#131722] border border-[#2A2E39] text-[#9CA3AF]">중지됨</span>
+        </div>
+        <button id="closeBotCtrlModal" class="px-2 py-0.5 text-[#787B86] hover:text-white text-sm">✕</button>
+      </div>
+
+      <div class="p-4 space-y-4 max-h-[75vh] overflow-y-auto tv-scroll">
+        <div class="px-3 py-2 rounded-lg bg-[#2962FF]/10 border border-[#2962FF]/40 text-[#93C5FD] text-[11px]">
+          ※ 설정을 수정해 <strong>[💾 설정 저장]</strong>을 누르면 실행 중이던 봇은 안전하게 자동 정지됩니다. 변경된 설정으로 돌리려면 <strong>[▶ 봇 시작]</strong>을 다시 눌러 주세요.
+        </div>
+
+        <!-- 1. Network & Bybit API -->
+        <div class="bg-[#0B0F17] border border-[#2A2E39] rounded-lg p-3.5 space-y-2.5">
+          <div class="font-bold text-white text-xs">1. 네트워크 &amp; Bybit API 키</div>
+          <div>
+            <label class="block text-[11px] text-[#9CA3AF] mb-1">거래소 네트워크</label>
+            <select id="bcNetwork" class="w-full px-2.5 py-1.5 rounded bg-[#131722] border border-[#2A2E39] text-white">
+              <option value="demo">Bybit Demo Trading (가상자금 · 권장)</option>
+              <option value="testnet">Bybit Testnet (테스트넷)</option>
+              <option value="paper">로컬 페이퍼 트레이딩 (API 키 불필요)</option>
+              <option value="mainnet">⚠️ Bybit Mainnet (실거래 · 실제 USDT)</option>
+            </select>
+            <div id="bcMainnetWarn" class="hidden mt-2 p-2.5 rounded bg-[#F23645]/15 border border-[#F23645]/50 text-[#FCA5A5] text-[11px]">
+              ⚠️ <strong>실거래(Mainnet) 경고:</strong> 실제 USDT 자금으로 주문이 체결됩니다. 격리 서브계정(10% 시드) 사용을 권장합니다.
+              <label class="flex items-center gap-2 mt-1.5 font-bold text-[#FECACA] cursor-pointer">
+                <input type="checkbox" id="bcConfirmMainnet" class="accent-[#F23645]">
+                실거래 리스크를 이해했으며 Mainnet 실행에 동의합니다.
+              </label>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label class="flex justify-between text-[11px] text-[#9CA3AF] mb-1">
+                <span>Bybit API Key</span>
+                <span id="bcBybitKeyBadge" class="text-[#F59E0B] font-bold">미설정</span>
+              </label>
+              <input id="bcBybitKey" type="password" placeholder="새 키 (비워두면 기존 유지)" autocomplete="off" class="w-full px-2.5 py-1.5 rounded bg-[#131722] border border-[#2A2E39] text-white" />
+            </div>
+            <div>
+              <label class="flex justify-between text-[11px] text-[#9CA3AF] mb-1">
+                <span>Bybit API Secret</span>
+                <span id="bcBybitSecretBadge" class="text-[#F59E0B] font-bold">미설정</span>
+              </label>
+              <input id="bcBybitSecret" type="password" placeholder="새 시크릿 (비워두면 기존 유지)" autocomplete="off" class="w-full px-2.5 py-1.5 rounded bg-[#131722] border border-[#2A2E39] text-white" />
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. Strategy Preset -->
+        <div class="bg-[#0B0F17] border border-[#2A2E39] rounded-lg p-3.5 space-y-2">
+          <div class="font-bold text-white text-xs">2. 전략 선택</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <label class="flex items-start gap-2 p-2.5 rounded border border-[#2A2E39] bg-[#131722] cursor-pointer hover:border-[#2962FF]">
+              <input type="radio" name="bcPreset" value="aggressive" class="mt-0.5 accent-[#2962FF]">
+              <div>
+                <div class="font-bold text-white">공격형 (2.0배 스윕)</div>
+                <div class="text-[10px] text-[#787B86]">90/10 래칫 복리 · 1회차 AI 뉴스 게이트</div>
+              </div>
+            </label>
+            <label class="flex items-start gap-2 p-2.5 rounded border border-[#2A2E39] bg-[#131722] cursor-pointer hover:border-[#2962FF]">
+              <input type="radio" name="bcPreset" value="defensive" class="mt-0.5 accent-[#2962FF]">
+              <div>
+                <div class="font-bold text-white">방어형 (L2 언와인드)</div>
+                <div class="text-[10px] text-[#787B86]">L2부터 수익으로 원금 축소 · 1회차 AI 게이트</div>
+              </div>
+            </label>
+            <label class="flex items-start gap-2 p-2.5 rounded border border-[#2A2E39] bg-[#131722] cursor-pointer hover:border-[#2962FF]">
+              <input type="radio" name="bcPreset" value="ai_regime" class="mt-0.5 accent-[#2962FF]">
+              <div>
+                <div class="font-bold text-white">AI 장세 스위칭 (1배 페이퍼)</div>
+                <div class="text-[10px] text-[#787B86]">6대 무기 ML + 뉴스/공포탐욕 LLM</div>
+              </div>
+            </label>
+            <label class="flex items-start gap-2 p-2.5 rounded border border-[#2A2E39] bg-[#131722] cursor-pointer hover:border-[#2962FF]">
+              <input type="radio" name="bcPreset" value="ai_regime_safe" class="mt-0.5 accent-[#2962FF]">
+              <div>
+                <div class="font-bold text-white">AI 장세 스위칭 (DD 브레이크)</div>
+                <div class="text-[10px] text-[#787B86]">변동성 조절 + -15%/-25% 자동 감속</div>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <!-- 3. AI Engine & Keys -->
+        <div class="bg-[#0B0F17] border border-[#2A2E39] rounded-lg p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-white text-xs">3. AI 보조 엔진 &amp; API 키</span>
+            <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="text-[11px] text-[#60A5FA] hover:underline">무료 Gemini 키 발급 ↗</a>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[11px] text-[#9CA3AF] mb-1">AI 모드</label>
+              <select id="bcAiMode" class="w-full px-2.5 py-1.5 rounded bg-[#131722] border border-[#2A2E39] text-white">
+                <option value="gemini">무료 Google Gemini AI (권장)</option>
+                <option value="local">무료 로컬 정량 AI (키 불필요)</option>
+                <option value="openai">OpenAI GPT</option>
+                <option value="claude">Anthropic Claude</option>
+                <option value="off">AI 끄기 (순수 퀀트)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] text-[#9CA3AF] mb-1">AI 모델명</label>
+              <input id="bcAiModel" type="text" placeholder="gemini-flash-lite-latest" class="w-full px-2.5 py-1.5 rounded bg-[#131722] border border-[#2A2E39] text-white" />
+            </div>
+          </div>
+          <div id="bcGeminiWrap">
+            <label class="flex justify-between text-[11px] text-[#9CA3AF] mb-1">
+              <span>Gemini API Key</span>
+              <span id="bcGeminiBadge" class="text-[#F59E0B] font-bold">미설정</span>
+            </label>
+            <input id="bcGeminiKey" type="password" placeholder="AIza... (비워두면 기존 유지)" autocomplete="off" class="w-full px-2.5 py-1.5 rounded bg-[#131722] border border-[#2A2E39] text-white" />
+          </div>
+          <div id="bcOpenaiWrap" class="hidden">
+            <label class="flex justify-between text-[11px] text-[#9CA3AF] mb-1">
+              <span>OpenAI API Key</span>
+              <span id="bcOpenaiBadge" class="text-[#F59E0B] font-bold">미설정</span>
+            </label>
+            <input id="bcOpenaiKey" type="password" placeholder="sk-... (비워두면 기존 유지)" autocomplete="off" class="w-full px-2.5 py-1.5 rounded bg-[#131722] border border-[#2A2E39] text-white" />
+          </div>
+          <div id="bcClaudeWrap" class="hidden">
+            <label class="flex justify-between text-[11px] text-[#9CA3AF] mb-1">
+              <span>Anthropic Claude API Key</span>
+              <span id="bcClaudeBadge" class="text-[#F59E0B] font-bold">미설정</span>
+            </label>
+            <input id="bcClaudeKey" type="password" placeholder="sk-ant-... (비워두면 기존 유지)" autocomplete="off" class="w-full px-2.5 py-1.5 rounded bg-[#131722] border border-[#2A2E39] text-white" />
+          </div>
+        </div>
+
+        <!-- 4. Auto Vault Transfer & Cooldown Reset -->
+        <div class="bg-[#0B0F17] border border-[#2A2E39] rounded-lg p-3.5 space-y-2.5">
+          <div class="font-bold text-white text-xs">4. 자동 금고 격리 &amp; 쿨다운</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[11px] text-[#9CA3AF] mb-1">자동 이체 방식</label>
+              <select id="bcAutoSweep" class="w-full px-2.5 py-1.5 rounded bg-[#131722] border border-[#2A2E39] text-white">
+                <option value="false">OFF (수동 이체 안내만)</option>
+                <option value="internal">같은 계좌 내 격리 (UNIFIED → FUND)</option>
+                <option value="universal">서브계정 → 메인계정 자동 이체</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] text-[#9CA3AF] mb-1">입금 지갑</label>
+              <select id="bcSweepTo" class="w-full px-2.5 py-1.5 rounded bg-[#131722] border border-[#2A2E39] text-white">
+                <option value="FUND">FUND (펀딩/금고 지갑)</option>
+                <option value="UNIFIED">UNIFIED (통합거래 지갑)</option>
+              </select>
+            </div>
+          </div>
+          <div id="bcUidWrap" class="hidden grid grid-cols-2 gap-2.5">
+            <input id="bcSubUid" type="text" placeholder="서브계정 UID" class="px-2.5 py-1.5 rounded bg-[#131722] border border-[#2A2E39] text-white" />
+            <input id="bcMainUid" type="text" placeholder="메인계정 UID" class="px-2.5 py-1.5 rounded bg-[#131722] border border-[#2A2E39] text-white" />
+          </div>
+          <div class="flex items-center justify-between pt-1">
+            <span class="text-[11px] text-[#787B86]">서킷브레이커 쿨다운으로 거래가 멈췄을 때:</span>
+            <button id="bcResetCooldown" class="px-2.5 py-1 rounded bg-[#1E222D] border border-[#2A2E39] hover:border-[#F59E0B] text-[#FBBF24] font-semibold">🔄 쿨다운 초기화</button>
+          </div>
+        </div>
+
+        <div id="bcModalMsg" class="hidden px-3 py-2 rounded-lg text-xs font-bold"></div>
+      </div>
+
+      <div class="flex items-center justify-between px-4 py-3 border-t border-[#2A2E39] bg-[#1E222D] gap-2 flex-wrap">
+        <a href="/control" class="text-[11px] text-[#787B86] hover:text-white underline">전체 화면 제어센터로 열기 ↗</a>
+        <div class="flex items-center gap-2">
+          <button id="bcSaveBtn" class="px-3.5 py-1.5 rounded-lg font-bold bg-[#2962FF] hover:bg-[#1E53E5] text-white">💾 설정 저장 (수정 시 봇 정지)</button>
+          <button id="bcStartBtn" class="px-3.5 py-1.5 rounded-lg font-bold bg-[#089981] hover:bg-[#07846f] text-white">▶ 봇 시작</button>
+          <button id="bcStopBtn" class="px-3.5 py-1.5 rounded-lg font-bold bg-[#F23645] hover:bg-[#d92b3a] text-white hidden">⏹ 봇 중지</button>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- SYMBOL SEARCH MODAL (TradingView Style) -->
   <div id="symbolModal" class="hidden fixed inset-0 z-50 bg-black/60 flex items-start justify-center pt-20 px-4">
@@ -5155,6 +5333,189 @@ document.querySelectorAll(".td-sym-btn").forEach(btn => {
 });
 document.getElementById("btnTdRefresh")?.addEventListener("click", () => loadTopDownAnalysis(_tdActiveSym));
 setTimeout(() => loadTopDownAnalysis(typeof state !== "undefined" ? state.symbol : "BTCUSDT"), 1200);
+
+// ==================== TOP-RIGHT BOT CONTROL & SETTINGS MODAL ====================
+let _bcRunning = false;
+
+function _bcShowMsg(text, ok) {
+  const el = document.getElementById("bcModalMsg");
+  if (!el) return;
+  el.textContent = text;
+  el.className = "px-3 py-2 rounded-lg text-xs font-bold " + (ok
+    ? "bg-[#089981]/20 border border-[#089981]/50 text-[#34D399]"
+    : "bg-[#F23645]/20 border border-[#F23645]/50 text-[#F87171]");
+}
+
+function _bcSetBadge(id, isSet, masked) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (isSet) {
+    el.textContent = "설정됨 (" + masked + ")";
+    el.className = "text-[#34D399] font-bold";
+  } else {
+    el.textContent = "미설정";
+    el.className = "text-[#F59E0B] font-bold";
+  }
+}
+
+function _bcSyncVisibility() {
+  const net = document.getElementById("bcNetwork")?.value || "demo";
+  document.getElementById("bcMainnetWarn")?.classList.toggle("hidden", net !== "mainnet");
+  const ai = document.getElementById("bcAiMode")?.value || "gemini";
+  document.getElementById("bcGeminiWrap")?.classList.toggle("hidden", ai !== "gemini");
+  document.getElementById("bcOpenaiWrap")?.classList.toggle("hidden", ai !== "openai");
+  document.getElementById("bcClaudeWrap")?.classList.toggle("hidden", ai !== "claude");
+  const sw = document.getElementById("bcAutoSweep")?.value || "false";
+  document.getElementById("bcUidWrap")?.classList.toggle("hidden", sw !== "universal");
+}
+
+function _bcApplySettings(s) {
+  if (document.getElementById("bcNetwork")) document.getElementById("bcNetwork").value = s.network || "demo";
+  const r = document.querySelector(`input[name="bcPreset"][value="${s.preset || "aggressive"}"]`);
+  if (r) r.checked = true;
+  if (document.getElementById("bcAiMode")) document.getElementById("bcAiMode").value = s.ai_mode || "gemini";
+  if (document.getElementById("bcAiModel")) document.getElementById("bcAiModel").value = s.ai_model || "gemini-flash-lite-latest";
+  if (document.getElementById("bcAutoSweep")) document.getElementById("bcAutoSweep").value = s.auto_sweep_transfer || "false";
+  if (document.getElementById("bcSweepTo")) document.getElementById("bcSweepTo").value = s.sweep_to_account || "FUND";
+  if (document.getElementById("bcSubUid")) document.getElementById("bcSubUid").value = s.sub_uid || "";
+  if (document.getElementById("bcMainUid")) document.getElementById("bcMainUid").value = s.main_uid || "";
+  const sec = s.secrets || {};
+  _bcSetBadge("bcBybitKeyBadge", sec.bybit_api_key_set, sec.bybit_api_key_masked);
+  _bcSetBadge("bcBybitSecretBadge", sec.bybit_api_secret_set, sec.bybit_api_secret_masked);
+  _bcSetBadge("bcGeminiBadge", sec.gemini_api_key_set, sec.gemini_api_key_masked);
+  _bcSetBadge("bcOpenaiBadge", sec.openai_api_key_set, sec.openai_api_key_masked);
+  _bcSetBadge("bcClaudeBadge", sec.anthropic_api_key_set, sec.anthropic_api_key_masked);
+  _bcSyncVisibility();
+}
+
+function _bcRenderStatus(st) {
+  _bcRunning = Boolean(st && st.running);
+  const topBtn = document.getElementById("btnTopBotToggle");
+  const pill = document.getElementById("bcModalStatusPill");
+  const startBtn = document.getElementById("bcStartBtn");
+  const stopBtn = document.getElementById("bcStopBtn");
+  if (topBtn) {
+    if (_bcRunning) {
+      topBtn.textContent = "⏹ 봇 중지";
+      topBtn.className = "px-2.5 py-1 rounded font-semibold bg-[#F23645] hover:bg-[#d92b3a] text-white transition-colors";
+    } else {
+      topBtn.textContent = "▶ 봇 시작";
+      topBtn.className = "px-2.5 py-1 rounded font-semibold bg-[#089981] hover:bg-[#07846f] text-white transition-colors";
+    }
+  }
+  if (pill) {
+    pill.textContent = _bcRunning ? `실행 중 (${st.active_strategy || ""} · ${st.active_network || ""})` : "중지됨";
+    pill.className = _bcRunning
+      ? "px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#089981]/20 border border-[#089981]/50 text-[#34D399]"
+      : "px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#131722] border border-[#2A2E39] text-[#9CA3AF]";
+  }
+  startBtn?.classList.toggle("hidden", _bcRunning);
+  stopBtn?.classList.toggle("hidden", !_bcRunning);
+}
+
+async function _bcLoadSettings() {
+  try {
+    const res = await fetch("/api/settings");
+    if (res.ok) _bcApplySettings(await res.json());
+  } catch (_) {}
+}
+
+async function _bcPollStatus() {
+  try {
+    const res = await fetch("/api/bot/status");
+    if (res.ok) _bcRenderStatus(await res.json());
+  } catch (_) {}
+}
+
+async function _bcSaveSettings() {
+  const payload = {
+    network: document.getElementById("bcNetwork")?.value || "demo",
+    preset: document.querySelector('input[name="bcPreset"]:checked')?.value || "aggressive",
+    ai_mode: document.getElementById("bcAiMode")?.value || "gemini",
+    ai_model: (document.getElementById("bcAiModel")?.value || "").trim(),
+    auto_sweep_transfer: document.getElementById("bcAutoSweep")?.value || "false",
+    sweep_to_account: document.getElementById("bcSweepTo")?.value || "FUND",
+    sub_uid: (document.getElementById("bcSubUid")?.value || "").trim(),
+    main_uid: (document.getElementById("bcMainUid")?.value || "").trim(),
+    bybit_api_key: (document.getElementById("bcBybitKey")?.value || "").trim(),
+    bybit_api_secret: (document.getElementById("bcBybitSecret")?.value || "").trim(),
+    gemini_api_key: (document.getElementById("bcGeminiKey")?.value || "").trim(),
+    openai_api_key: (document.getElementById("bcOpenaiKey")?.value || "").trim(),
+    anthropic_api_key: (document.getElementById("bcClaudeKey")?.value || "").trim(),
+  };
+  const res = await fetch("/api/settings", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    _bcShowMsg(data.error || "설정 저장 실패", false);
+    return false;
+  }
+  ["bcBybitKey", "bcBybitSecret", "bcGeminiKey", "bcOpenaiKey", "bcClaudeKey"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = "";
+  });
+  _bcApplySettings(data);
+  await _bcPollStatus();
+  if (data.stopped_for_edit) {
+    _bcShowMsg("⚙️ 설정이 변경되어 봇이 자동 정지되었습니다. [▶ 봇 시작]을 눌러 다시 실행하세요.", true);
+  } else {
+    _bcShowMsg("✅ 설정이 저장되었습니다. [▶ 봇 시작]을 눌러 실행하세요.", true);
+  }
+  return true;
+}
+
+async function _bcStartBot() {
+  const confirmMainnet = Boolean(document.getElementById("bcConfirmMainnet")?.checked);
+  const res = await fetch("/api/bot/start", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ confirm_mainnet: confirmMainnet }),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    document.getElementById("botCtrlModal")?.classList.remove("hidden");
+    await _bcLoadSettings();
+    _bcShowMsg(data.error || "봇 시작 실패 — 설정을 확인하세요.", false);
+    return;
+  }
+  _bcRenderStatus(data);
+  _bcShowMsg("🚀 봇이 시작되었습니다!", true);
+}
+
+async function _bcStopBot() {
+  const res = await fetch("/api/bot/stop", { method: "POST" });
+  if (res.ok) {
+    _bcRenderStatus(await res.json());
+    _bcShowMsg("⏹ 봇이 중지되었습니다.", true);
+  }
+}
+
+document.getElementById("btnBotCtrlModal")?.addEventListener("click", async () => {
+  document.getElementById("botCtrlModal")?.classList.remove("hidden");
+  document.getElementById("bcModalMsg")?.classList.add("hidden");
+  await _bcLoadSettings();
+  await _bcPollStatus();
+});
+document.getElementById("closeBotCtrlModal")?.addEventListener("click", () => {
+  document.getElementById("botCtrlModal")?.classList.add("hidden");
+});
+document.getElementById("bcNetwork")?.addEventListener("change", _bcSyncVisibility);
+document.getElementById("bcAiMode")?.addEventListener("change", _bcSyncVisibility);
+document.getElementById("bcAutoSweep")?.addEventListener("change", _bcSyncVisibility);
+document.getElementById("bcSaveBtn")?.addEventListener("click", _bcSaveSettings);
+document.getElementById("bcStartBtn")?.addEventListener("click", _bcStartBot);
+document.getElementById("bcStopBtn")?.addEventListener("click", _bcStopBot);
+document.getElementById("btnTopBotToggle")?.addEventListener("click", () => (_bcRunning ? _bcStopBot() : _bcStartBot()));
+document.getElementById("bcResetCooldown")?.addEventListener("click", async () => {
+  const res = await fetch("/api/bot/reset_cooldown", { method: "POST" });
+  const d = await res.json();
+  _bcShowMsg(d.message || d.error || "완료", res.ok);
+});
+_bcPollStatus();
+setInterval(_bcPollStatus, 2500);
 
 // ==================== DAILY PNL & DETAILED LOGS CONTROLLER ====================
 let _dpActiveTab = "trades";

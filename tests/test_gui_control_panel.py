@@ -124,3 +124,20 @@ def test_chart_server_control_panel_http_endpoints(tmp_path: Path) -> None:
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_save_settings_stops_running_bot(tmp_path: Path) -> None:
+    class _FakeProc:
+        pid = 99999
+        def poll(self):
+            return None
+        def terminate(self):
+            self.terminated = True
+        def wait(self, timeout=None):
+            return 0
+
+    ctrl = BotProcessController(tmp_path)
+    ctrl._proc = _FakeProc()  # type: ignore[assignment]
+    res = ctrl.save_settings({"network": "paper", "preset": "defensive", "ai_mode": "local"})
+    assert res["stopped_for_edit"] is True
+    assert ctrl.get_status()["running"] is False

@@ -440,30 +440,32 @@ def _run_launcher() -> int:
     if len(sys.argv) >= 2 and sys.argv[1] == "--run-bot":
         return runner_main(sys.argv[2:])
 
+    use_cli = "--cli" in sys.argv[1:]
     direct_gui = "--gui" in sys.argv[1:]
 
     print("========================================================")
     print("  🚀 MONEYMAKER ALL-IN-ONE LAUNCHER")
-    print("  - Supercharts + Grok Desk + GUI 제어센터 + Trading Bot")
+    print("  - 차트 · AI · 봇 설정/제어 통합 실행")
     print("========================================================")
     _print_env_status(env_path)
-    if not direct_gui:
-        run_first_time_setup_if_needed(env_path)
 
     # LAN bind keeps the phone monitor working; set MONEYMAKER_CHART_HOST=127.0.0.1 for local-only.
     # Remote clients can only read; POSTs from the LAN need MONEYMAKER_CHART_TOKEN.
     chart_host = os.getenv("MONEYMAKER_CHART_HOST", "").strip() or "0.0.0.0"
     server, chart_port = start_chart_server_thread(app_root, res_root, host=chart_host, port=8765)
+    chart_url = f"http://127.0.0.1:{chart_port}/"
     control_url = f"http://127.0.0.1:{chart_port}/control"
-    print(f"[GUI 설정 ] 웹 제어 센터         : {control_url}")
+    print(f"[웹 GUI   ] 차트 & 우측상단 제어 : {chart_url}")
+    print(f"[제어 센터] 전체 설정 페이지     : {control_url}")
 
-    if direct_gui:
+    if not use_cli:
+        target_url = control_url if direct_gui else chart_url
         try:
-            webbrowser.open(control_url)
+            webbrowser.open(target_url)
         except Exception:
             pass
-        print("\n웹 GUI 제어 센터가 열렸습니다. 브라우저에서 API 키·전략 설정 및 봇 시작/중지를 조작하세요.")
-        print("서버를 종료하려면 Ctrl + C 를 누르세요.")
+        print("\n브라우저에서 차트가 열렸습니다. 우측 상단 [⚙️ 봇 설정] · [▶ 봇 시작] 버튼으로 조작하세요.")
+        print("프로그램을 종료하려면 Ctrl + C 를 누르세요.")
         try:
             threading.Event().wait()
         except KeyboardInterrupt:
@@ -473,8 +475,9 @@ def _run_launcher() -> int:
                 server.shutdown()
         return 0
 
+    run_first_time_setup_if_needed(env_path)
     try:
-        webbrowser.open(control_url)
+        webbrowser.open(chart_url)
     except Exception:
         pass
 
