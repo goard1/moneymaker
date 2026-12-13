@@ -1052,6 +1052,18 @@ def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
                 self._send_json(HTTPStatus.OK, bot_controller.get_status())
                 return
 
+            if self.path.startswith("/api/topdown"):
+                from src.analysis.topdown import fetch_topdown_analysis
+
+                qs = parse_qs(urlparse(self.path).query)
+                sym = (qs.get("symbol") or ["BTCUSDT"])[0].strip().upper() or "BTCUSDT"
+                try:
+                    result = fetch_topdown_analysis(sym)
+                    self._send_json(HTTPStatus.OK, result)
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_GATEWAY, {"error": str(exc), "symbol": sym})
+                return
+
             if self.path.startswith("/api/logs"):
                 payload = json.dumps(load_recent_logs(root), ensure_ascii=False).encode("utf-8")
                 self.send_response(HTTPStatus.OK)

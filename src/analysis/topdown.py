@@ -1,0 +1,233 @@
+"""Top-Down Multi-Timeframe Break & Retest Analyzer (Weekly -> Daily -> 4H -> 1H).
+
+Implements the exact 4-step price-action workflow:
+  1. Weekly (W): Primary macro trend (HH/HL uptrend vs LH/LL downtrend) & key S/R zone.
+  2. Daily (D): Pullback / internal trend into the weekly broken zone.
+  3. 4-Hour (4H): Structural break / alignment with Weekly + Daily direction.
+  4. Sub-4H (1H): Retest entry candle confirmation with tight SL & 1:3 R:R target.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import httpx
+
+
+def _find_swings(bars: list[dict[str, float]], left: int = 2, right: int = 2) -> tuple[list[tuple[int, float]], list[tuple[int, float]]]:
+    """Return (swing_highs, swing_lows) as lists of (index, price)."""
+    highs: list[tuple[int, float]] = []
+    lows: list[tuple[int, float]] = []
+    n = len(bars)
+    if n < left + right + 1:
+        return highs, lows
+    for i in range(left, n - right):
+        hi = bars[i]["high"]
+        lo = bars[i]["low"]
+        if all(hi >= bars[j]["high"] for j in range(i - left, i + right + 1) if j != i):
+            highs.append((i, hi))
+        if all(lo <= bars[j]["low"] for j in range(i - left, i + right + 1) if j != i):
+            lows.append((i, lo))
+    return highs, lows
+
+
+def _ema(values: list[float], period: int) -> float:
+    if not values:
+        return 0.0
+    k = 2.0 / (period + 1.0)
+    e = values[0]
+    for v in values[1:]:
+        e = v * k + e * (1.0 - k)
+    return e
+
+
+def _analyze_tf(bars: list[dict[str, float]], label: str) -> dict[str, Any]:
+    """Analyze a single timeframe for trend direction, key S/R zone, break & retest, and entry candle."""
+    if len(bars) < 12:
+        return {
+            "label": label,
+            "trend": "RANGE",
+            "trend_kr": "데이터 부족",
+            "color": "gray",
+            "close": 0.0,
+            "zone_low": 0.0,
+            "zone_high": 0.0,
+            "break_retest": "NONE",
+            "note": "캔들 데이터 부족",
+        }
+
+    closes = [b["close"] for b in bars]
+    last = bars[-1]
+    close = last["close"]
+    ema20 = _ema(closes[-40:], 20)
+    ema50 = _ema(closes[-80:], 50)
+    sh, sl = _find_swings(bars, left=2, right=2)
+
+    # Trend via swing structure + EMA confirmation
+    struct_score = 0
+    if len(sh) >= 2:
+        struct_score += 1 if sh[-1][1] > sh[-2][1] else -1
+    if len(sl) >= 2:
+        struct_score += 1 if sl[-1][1] > sl[-2][1] else -1
+    if len(sh) < 2 or len(sl) < 2:
+        ref_idx = max(0, len(bars) - 20)
+        if close > bars[ref_idx]["close"] * 1.01:
+            struct_score += 1
+        elif close < bars[ref_idx]["close"] * 0.99:
+            struct_score -= 1
+    if close > ema20 and ema20 >= ema50 * 0.995:
+        struct_score += 1
+    elif close < ema20 and ema20 <= ema50 * 1.005:
+        struct_score -= 1
+
+    if struct_score >= 2:
+        trend = "UPTREND"
+        trend_kr = "상승 추세 (업 트렌드)"
+        color = "blue"
+    elif struct_score <= -2:
+        trend = "DOWNTREND"
+        trend_kr = "하락 추세 (다운 트렌드)"
+        color = "red"
+    else:
+        trend = "RANGE"
+        trend_kr = "횡보 / 전환 중"
+        color = "gray"
+
+    # Key broken S/R zone from recent swings
+    prev_res = sh[-2][1] if len(sh) >= 2 else max(b["high"] for b in bars[-20:-1])
+    prev_sup = sl[-2][1] if len(sl) >= 2 else min(b["low"] for b in bars[-20:-1])
+    tol = max(close * 0.008, (last["high"] - last["low"]) * 0.6)
+
+    break_retest = "NONE"
+    zone_mid = prev_res if trend == "UPTREND" else prev_sup
+    if trend == "UPTREND":
+        # Broke above prev_res recently, now pulling back near prev_res
+        recent_high = max(b["high"] for b in bars[-8:])
+        if recent_high > prev_res and abs(close - prev_res) <= tol * 1.8 and close >= prev_res - tol:
+            break_retest = "BULL_RETEST"
+            zone_mid = prev_res
+    elif trend == "DOWNTREND":
+        # Broke below prev_sup recently, now bouncing back near prev_sup
+        recent_low = min(b["low"] for b in bars[-8:])
+        if recent_low < prev_sup and abs(close - prev_sup) <= tol * 1.8 and close <= prev_sup + tol:
+            break_retest = "BEAR_RETEST"
+            zone_mid = prev_sup
+
+    # Entry candle check (for 1H / sub-4H)
+    body = last["close"] - last["open"]
+    rng = max(last["high"] - last["low"], 1e-12)
+    upper_wick = last["high"] - max(last["open"], last["close"])
+    lower_wick = min(last["open"], last["close"]) - last["low"]
+    candle_signal = "NEUTRAL"
+    if body > 0 and (body / rng >= 0.45 or lower_wick / rng >= 0.45):
+        candle_signal = "BULL_CANDLE"
+    elif body < 0 and (abs(body) / rng >= 0.45 or upper_wick / rng >= 0.45):
+        candle_signal = "BEAR_CANDLE"
+
+    note_map = {
+        "BULL_RETEST": "저항 돌파 후 지지 리테스트 구간",
+        "BEAR_RETEST": "지지 이탈 후 저항 리테스트 구간",
+        "NONE": "추세 진행 중 (돌파·되돌림 대기)",
+    }
+    return {
+        "label": label,
+        "trend": trend,
+        "trend_kr": trend_kr,
+        "color": color,
+        "close": round(close, 6),
+        "zone_low": round(zone_mid - tol * 0.4, 6),
+        "zone_high": round(zone_mid + tol * 0.4, 6),
+        "swing_high": round(sh[-1][1], 6) if sh else round(prev_res, 6),
+        "swing_low": round(sl[-1][1], 6) if sl else round(prev_sup, 6),
+        "break_retest": break_retest,
+        "candle_signal": candle_signal,
+        "note": note_map[break_retest],
+    }
+
+
+def analyze_topdown_candles(
+    symbol: str,
+    w_bars: list[dict[str, float]],
+    d_bars: list[dict[str, float]],
+    h4_bars: list[dict[str, float]],
+    h1_bars: list[dict[str, float]],
+) -> dict[str, Any]:
+    """Evaluate Top-Down alignment across Weekly, Daily, 4H, and 1H candles."""
+    w = _analyze_tf(w_bars, "주간 (Weekly)")
+    d = _analyze_tf(d_bars, "일간 (Daily)")
+    h4 = _analyze_tf(h4_bars, "4시간 (4H)")
+    h1 = _analyze_tf(h1_bars, "4H 이하 (1H)")
+
+    higher_trends = (w["trend"], d["trend"], h4["trend"])
+    if higher_trends == ("UPTREND", "UPTREND", "UPTREND"):
+        aligned = "LONG"
+        verdict = "주간·일간·4H 상승 일치 (매수/롱 유리)"
+    elif higher_trends == ("DOWNTREND", "DOWNTREND", "DOWNTREND"):
+        aligned = "SHORT"
+        verdict = "주간·일간·4H 하락 일치 (매도/숏 유리)"
+    elif w["trend"] == d["trend"] and w["trend"] in ("UPTREND", "DOWNTREND"):
+        aligned = f"WATCH_{'LONG' if w['trend'] == 'UPTREND' else 'SHORT'}"
+        verdict = f"주간·일간 {w['trend_kr']} 일치 · 4H 방향 전환 대기"
+    else:
+        aligned = "NONE"
+        verdict = "주간·일간·4H 방향 불일치 — 성급한 진입 자제 (관망)"
+
+    # Build actionable R:R 1:3 setup if aligned LONG or SHORT
+    setup: dict[str, Any] | None = None
+    px = h1["close"] or h4["close"]
+    if px > 0 and aligned in ("LONG", "SHORT"):
+        if aligned == "LONG":
+            sl_px = min(h4["swing_low"], h1["swing_low"]) * 0.997
+            risk = max(px - sl_px, px * 0.005)
+            tp_px = px + risk * 3.0
+            candle_ok = h1["candle_signal"] == "BULL_CANDLE"
+        else:
+            sl_px = max(h4["swing_high"], h1["swing_high"]) * 1.003
+            risk = max(sl_px - px, px * 0.005)
+            tp_px = px - risk * 3.0
+            candle_ok = h1["candle_signal"] == "BEAR_CANDLE"
+
+        setup = {
+            "side": aligned,
+            "entry": round(px, 6),
+            "stop_loss": round(sl_px, 6),
+            "take_profit_3r": round(tp_px, 6),
+            "risk_pct": round((risk / px) * 100.0, 2),
+            "entry_candle_confirmed": candle_ok,
+            "retest_confirmed": h4["break_retest"] != "NONE" or d["break_retest"] != "NONE",
+        }
+
+    return {
+        "symbol": symbol,
+        "aligned": aligned,
+        "verdict": verdict,
+        "setup": setup,
+        "timeframes": {"W": w, "D": d, "4H": h4, "1H": h1},
+    }
+
+
+def fetch_topdown_analysis(symbol: str = "BTCUSDT") -> dict[str, Any]:
+    """Fetch Weekly, Daily, 4H, and 1H klines from Bybit public V5 API and run Top-Down analysis."""
+    sym = symbol.upper().strip() or "BTCUSDT"
+    specs = (("W", "60"), ("D", "90"), ("240", "120"), ("60", "120"))
+    buckets: dict[str, list[dict[str, float]]] = {}
+    with httpx.Client(base_url="https://api.bybit.com", timeout=8.0) as client:
+        for interval, limit in specs:
+            resp = client.get(
+                "/v5/market/kline",
+                params={"category": "linear", "symbol": sym, "interval": interval, "limit": limit},
+            )
+            rows = resp.json().get("result", {}).get("list", [])
+            # Bybit returns newest first -> reverse to chronological
+            bars = [
+                {
+                    "ts": float(r[0]),
+                    "open": float(r[1]),
+                    "high": float(r[2]),
+                    "low": float(r[3]),
+                    "close": float(r[4]),
+                }
+                for r in reversed(rows)
+            ]
+            buckets[interval] = bars
+    return analyze_topdown_candles(sym, buckets["W"], buckets["D"], buckets["240"], buckets["60"])
