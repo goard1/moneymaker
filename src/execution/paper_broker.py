@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -940,9 +941,27 @@ class PaperBroker:
             "positions": {sym: pos.model_dump(mode="json") for sym, pos in self.positions.items()},
             "trades": [t.model_dump(mode="json") for t in self.trades],
         }
+        encoded = json.dumps(payload, indent=2)
         tmp_target = target.with_suffix(target.suffix + ".tmp")
-        tmp_target.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-        os.replace(tmp_target, target)
+        for attempt in range(5):
+            try:
+                tmp_target.write_text(encoded, encoding="utf-8")
+                os.replace(tmp_target, target)
+                return target
+            except PermissionError:
+                if attempt < 4:
+                    time.sleep(0.05 * (attempt + 1))
+                else:
+                    try:
+                        target.write_text(encoded, encoding="utf-8")
+                    except PermissionError:
+                        pass
+                    finally:
+                        try:
+                            if tmp_target.exists():
+                                tmp_target.unlink()
+                        except OSError:
+                            pass
         return target
 
     def load_state(self, path: str | Path) -> None:

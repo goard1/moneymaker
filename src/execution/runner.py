@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import sys
+import time
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -771,9 +772,27 @@ async def run_live_command(args: argparse.Namespace) -> int:
             "risk_state": dict(risk_state or {}),
         }
         state_path.parent.mkdir(parents=True, exist_ok=True)
+        encoded = json.dumps(payload, indent=2)
         tmp_path = state_path.with_suffix(state_path.suffix + ".tmp")
-        tmp_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-        os.replace(tmp_path, state_path)
+        for attempt in range(5):
+            try:
+                tmp_path.write_text(encoded, encoding="utf-8")
+                os.replace(tmp_path, state_path)
+                return
+            except PermissionError:
+                if attempt < 4:
+                    time.sleep(0.05 * (attempt + 1))
+                else:
+                    try:
+                        state_path.write_text(encoded, encoding="utf-8")
+                    except PermissionError as exc:
+                        logger.warning("Skipping live_state.json write (file locked): %s", exc)
+                    finally:
+                        try:
+                            if tmp_path.exists():
+                                tmp_path.unlink()
+                        except OSError:
+                            pass
 
     kline_cache: dict[tuple[str, str], tuple[int, list[Candle]]] = {}
 
