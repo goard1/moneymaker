@@ -143,7 +143,7 @@ def test_save_settings_stops_running_bot(tmp_path: Path) -> None:
     assert ctrl.get_status()["running"] is False
 
 
-def test_bot_log_reader_tees_to_file(tmp_path: Path) -> None:
+def test_bot_log_reader_tees_to_file(tmp_path: Path, capsys) -> None:
     import io
 
     class _ProcWithStdout:
@@ -159,6 +159,9 @@ def test_bot_log_reader_tees_to_file(tmp_path: Path) -> None:
     content = log_file.read_text(encoding="utf-8")
     assert "line one" in content
     assert "line two" in content
+    captured = capsys.readouterr()
+    assert "line one" in captured.out
+    assert "line two" in captured.out
 
 
 def test_load_latest_bot_state_supports_ai_regime_hybrid(tmp_path: Path) -> None:

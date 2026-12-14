@@ -297,6 +297,10 @@ class BotProcessController:
                     with self._lock:
                         self._logs.append(cleaned)
                     try:
+                        print(cleaned, flush=True)
+                    except Exception:
+                        pass
+                    try:
                         with open(log_file, "a", encoding="utf-8") as lf:
                             lf.write(cleaned + "\n")
                     except Exception:
@@ -305,8 +309,13 @@ class BotProcessController:
             pass
         finally:
             rc = proc.poll()
+            exit_msg = f"[GUI] 봇 프로세스 종료 (exit_code={rc})"
+            try:
+                print(exit_msg, flush=True)
+            except Exception:
+                pass
             with self._lock:
-                self._logs.append(f"[GUI] 봇 프로세스 종료 (exit_code={rc})")
+                self._logs.append(exit_msg)
                 if rc not in (None, 0) and self._proc is proc:
                     last_line = self._logs[-2] if len(self._logs) >= 2 else ""
                     self._last_error = f"봇 비정상 종료 (code={rc}): {last_line}"
