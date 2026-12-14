@@ -270,4 +270,38 @@ def test_custom_circuit_breaker_settings_and_risk_trigger(tmp_path: Path) -> Non
     assert rm.check_circuit_breaker(1000.0, 1000.0, -260.0, 1_001_000) is True
 
 
+def test_classify_oi_flow_and_route(tmp_path: Path, monkeypatch) -> None:
+    import src.execution.chart_server as cs_mod
+
+    assert cs_mod.classify_oi_flow(1.2, 0.8)[0] == "NEW_LONG"
+    assert cs_mod.classify_oi_flow(1.2, -0.8)[0] == "SHORT_LIQ"
+    assert cs_mod.classify_oi_flow(-1.2, 0.8)[0] == "NEW_SHORT"
+    assert cs_mod.classify_oi_flow(-1.2, -0.8)[0] == "LONG_LIQ"
+    assert cs_mod.classify_oi_flow(0.02, 0.01)[0] == "NEUTRAL"
+
+    web_dir = tmp_path / "web"
+    web_dir.mkdir()
+    (web_dir / "diagonal_trendline_chart.html").write_text("<html>chart</html>", encoding="utf-8")
+    monkeypatch.setattr(
+        cs_mod,
+        "fetch_oi_flow_table",
+        lambda: {"ok": True, "rows": [{"symbol": "BTCUSDT", "flow_code": "LONG_LIQ", "flow_label": "🟠 롱 청산(투매)"}]},
+    )
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(tmp_path, web_dir / "diagonal_trendline_chart.html"))
+    port = server.server_address[1]
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/oi_flow", timeout=5) as r:
+            assert r.status == 200
+            data = json.loads(r.read().decode("utf-8"))
+            assert data["ok"] is True
+            assert data["rows"][0]["flow_code"] == "LONG_LIQ"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+
 

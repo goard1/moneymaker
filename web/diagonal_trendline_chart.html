@@ -146,6 +146,7 @@
 
       <button id="btnScrollDailyPnl" class="px-2 py-1 rounded font-semibold bg-[#131722] border border-[#2A2E39] hover:border-[#089981] text-[#34D399] transition-colors" title="일별 수익률 · 체결 내역 · 실시간 상세 로그 보기">📅 수익·로그 ↓</button>
       <button id="btnScrollTopDown" class="px-2 py-1 rounded font-semibold bg-[#131722] border border-[#2A2E39] hover:border-[#38BDF8] text-[#38BDF8] transition-colors" title="주간·일간·4H·1H 탑다운 돌파 되돌림 분석기 보기">🎯 탑다운 ↓</button>
+      <button id="btnScrollOiFlow" class="px-2 py-1 rounded font-semibold bg-[#131722] border border-[#2A2E39] hover:border-[#F59E0B] text-[#FBBF24] transition-colors" title="실시간 미결제약정(OI) 롱/숏 유입 · 청산 현황표 보기">📊 수급표 ↓</button>
 
       <button id="btnLive" class="px-2.5 py-1 rounded font-semibold bg-[#2962FF] text-white hover:opacity-90 transition-opacity">실시간</button>
 
@@ -993,6 +994,70 @@
       <div class="bg-[#131722] border border-[#2A2E39] rounded-xl p-4 text-xs text-[#787B86]">일간(Daily) 분석 대기 중...</div>
       <div class="bg-[#131722] border border-[#2A2E39] rounded-xl p-4 text-xs text-[#787B86]">4시간(4H) 분석 대기 중...</div>
       <div class="bg-[#131722] border border-[#2A2E39] rounded-xl p-4 text-xs text-[#787B86]">4H 이하(1H) 분석 대기 중...</div>
+    </div>
+  </section>
+
+  <!-- REAL-TIME OI FLOW / LONG-SHORT LIQUIDATION & BUILDUP TABLE -->
+  <section id="oiFlowSection" class="w-full bg-[#0B0F17] border-t-2 border-[#2A2E39] px-4 py-6 lg:px-6 space-y-4">
+    <div class="max-w-[1800px] mx-auto flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#2A2E39]">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-[#F59E0B] to-[#EA580C] flex items-center justify-center shadow-lg shadow-[#F59E0B]/20 text-white font-black text-base">📊</div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h2 class="text-base font-bold text-white tracking-tight">실시간 선물 수급표 (신규 롱/숏 유입 · 롱/숏 청산 판독)</h2>
+            <button data-guide="oi" class="ind-guide-btn w-4 h-4 rounded-full bg-[#1E222D] border border-[#2A2E39] hover:border-[#38BDF8] text-[10px] text-[#94A3B8] hover:text-white flex items-center justify-center" title="OI 수급 원리 배우기">?</button>
+          </div>
+          <p class="text-[11px] text-[#787B86] mt-0.5">가격 등락과 미결제약정(OI) 증감, 계좌 롱/숏 비율을 결합해 지금 <strong>누가 새로 들어오고 누가 청산당하는지</strong> 한눈에 보여줍니다</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="oiFlowUpdated" class="text-[10px] font-mono text-[#787B86]">대기 중</span>
+        <button id="btnOiFlowRefresh" class="px-3 py-1 rounded-lg text-xs font-semibold bg-[#2962FF] hover:bg-[#1E53E5] text-white transition-colors">↻ 새로고침</button>
+        <button id="btnOiFlowTop" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#1E222D] border border-[#2A2E39] hover:border-[#2962FF] text-[#D1D4DC]">↑ 위로</button>
+      </div>
+    </div>
+
+    <!-- 4-Quadrant Beginner Legend -->
+    <div class="max-w-[1800px] mx-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-[11px]">
+      <div class="rounded-lg border border-[#089981]/40 bg-[#089981]/10 px-3 py-2">
+        <div class="font-bold text-[#34D399]">🟢 신규 롱 유입 (가격↑ + OI↑)</div>
+        <div class="text-[#CBD5E1] mt-0.5">새 매수 자금이 들어오며 오르는 <strong>진짜 상승 추세</strong></div>
+      </div>
+      <div class="rounded-lg border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-3 py-2">
+        <div class="font-bold text-[#FBBF24]">🟡 숏 청산 · 숏커버 (가격↑ + OI↓)</div>
+        <div class="text-[#CBD5E1] mt-0.5">기존 숏이 손절/청산되며 오름 <strong>(추세 힘 약할 수 있음)</strong></div>
+      </div>
+      <div class="rounded-lg border border-[#F23645]/40 bg-[#F23645]/10 px-3 py-2">
+        <div class="font-bold text-[#F87171]">🔴 신규 숏 유입 (가격↓ + OI↑)</div>
+        <div class="text-[#CBD5E1] mt-0.5">새 공매도 자금이 들어오며 누르는 <strong>하락 압력</strong></div>
+      </div>
+      <div class="rounded-lg border border-[#FB923C]/40 bg-[#FB923C]/10 px-3 py-2">
+        <div class="font-bold text-[#FDBA74]">🟠 롱 청산 · 투매 (가격↓ + OI↓)</div>
+        <div class="text-[#CBD5E1] mt-0.5">기존 롱이 강제청산/손절되며 하락 <strong>(바닥 클라이맥스 체크)</strong></div>
+      </div>
+    </div>
+
+    <!-- 12-Coin OI Flow Table -->
+    <div class="max-w-[1800px] mx-auto bg-[#131722] border border-[#2A2E39] rounded-xl overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="w-full text-[11px] font-mono tabular-nums text-left border-collapse">
+          <thead class="bg-[#1E222D] text-[#9CA3AF] text-[10px] font-sans">
+            <tr>
+              <th class="py-2 px-3">종목</th>
+              <th class="py-2 px-3 text-right">현재가</th>
+              <th class="py-2 px-3 text-right">15분 가격 / OI</th>
+              <th class="py-2 px-3 text-right">1시간 가격 / OI</th>
+              <th class="py-2 px-3 text-center">계좌 롱·숏 비율</th>
+              <th class="py-2 px-3 text-right">펀딩비</th>
+              <th class="py-2 px-3 text-center">현재 수급 상태 (1H)</th>
+              <th class="py-2 px-3">초보자 해석</th>
+            </tr>
+          </thead>
+          <tbody id="oiFlowBody" class="divide-y divide-[#2A2E39]/60">
+            <tr><td colspan="8" class="py-6 text-center text-[#787B86] font-sans">실시간 선물 수급 데이터를 불러오는 중...</td></tr>
+          </tbody>
+        </table>
+      </div>
     </div>
   </section>
 
@@ -7515,6 +7580,81 @@ document.querySelectorAll("#indicatorsModal .ind-item").forEach(lbl => {
   });
   lbl.appendChild(btn);
 });
+
+// ==================== REAL-TIME OI FLOW / LIQUIDATION TABLE ====================
+async function loadOiFlowTable() {
+  const tbody = document.getElementById("oiFlowBody");
+  const updEl = document.getElementById("oiFlowUpdated");
+  if (!tbody) return;
+  if (updEl) updEl.textContent = "불러오는 중...";
+  try {
+    const res = await fetch("/api/oi_flow");
+    const data = await res.json();
+    if (!res.ok || !data.ok || !Array.isArray(data.rows)) {
+      tbody.innerHTML = `<tr><td colspan="8" class="py-6 text-center text-[#F87171] font-sans">수급표 로딩 실패: ${data.error || res.status}</td></tr>`;
+      return;
+    }
+    const fmtChg = v => {
+      const n = Number(v || 0);
+      const col = n > 0.05 ? "text-[#34D399]" : (n < -0.05 ? "text-[#F87171]" : "text-[#9CA3AF]");
+      return `<span class="${col}">${n >= 0 ? "+" : ""}${n.toFixed(2)}%</span>`;
+    };
+    const badgeClsMap = {
+      NEW_LONG: "bg-[#089981]/20 border-[#10B981]/50 text-[#34D399]",
+      SHORT_LIQ: "bg-[#F59E0B]/20 border-[#F59E0B]/50 text-[#FBBF24]",
+      NEW_SHORT: "bg-[#F23645]/20 border-[#F43F5E]/50 text-[#F87171]",
+      LONG_LIQ: "bg-[#FB923C]/20 border-[#FB923C]/50 text-[#FDBA74]",
+      NEUTRAL: "bg-[#1E222D] border-[#2A2E39] text-[#9CA3AF]",
+    };
+    tbody.innerHTML = data.rows.map(r => {
+      const px = Number(r.last_price || 0);
+      const pxStr = px >= 100 ? px.toFixed(1) : (px >= 1 ? px.toFixed(3) : px.toFixed(5));
+      const bCls = badgeClsMap[r.flow_code] || badgeClsMap.NEUTRAL;
+      const fPct = Number(r.funding_pct || 0);
+      const fCol = fPct >= 0.03 ? "text-[#F87171]" : (fPct <= -0.03 ? "text-[#34D399]" : "text-[#CBD5E1]");
+      let lsHtml = '<span class="text-[#787B86]">-</span>';
+      if (r.long_ratio_pct != null && r.short_ratio_pct != null) {
+        const l = Number(r.long_ratio_pct), s = Number(r.short_ratio_pct);
+        lsHtml = `
+          <div class="w-28 mx-auto">
+            <div class="flex justify-between text-[10px] mb-0.5"><span class="text-[#34D399]">L ${l.toFixed(0)}%</span><span class="text-[#F87171]">S ${s.toFixed(0)}%</span></div>
+            <div class="h-1.5 rounded-full overflow-hidden bg-[#F23645]/60 flex"><div class="bg-[#089981]" style="width:${Math.max(5, Math.min(95, l))}%"></div></div>
+          </div>`;
+      }
+      return `<tr class="hover:bg-[#1E222D]/60 cursor-pointer oi-flow-row" data-oi-sym="${r.symbol}">
+        <td class="py-2 px-3 font-bold text-white">${r.symbol.replace("USDT", "")}<span class="text-[#787B86] font-normal">/USDT</span></td>
+        <td class="py-2 px-3 text-right text-white">$${pxStr}</td>
+        <td class="py-2 px-3 text-right">${fmtChg(r.px_chg_15m_pct)} / ${fmtChg(r.oi_chg_15m_pct)}</td>
+        <td class="py-2 px-3 text-right">${fmtChg(r.px_chg_1h_pct)} / ${fmtChg(r.oi_chg_1h_pct)}</td>
+        <td class="py-2 px-3 text-center">${lsHtml}</td>
+        <td class="py-2 px-3 text-right ${fCol}">${fPct >= 0 ? "+" : ""}${fPct.toFixed(4)}%</td>
+        <td class="py-2 px-3 text-center"><span class="inline-block px-2 py-0.5 rounded border text-[11px] font-sans font-bold ${bCls}">${r.flow_label}</span></td>
+        <td class="py-2 px-3 text-[11px] font-sans text-[#CBD5E1]">${r.flow_desc}</td>
+      </tr>`;
+    }).join("");
+    tbody.querySelectorAll(".oi-flow-row").forEach(tr => {
+      tr.addEventListener("click", () => {
+        const sym = tr.dataset.oiSym;
+        if (!sym) return;
+        if (typeof selectSymbol === "function") selectSymbol(sym);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      });
+    });
+    if (updEl) updEl.textContent = `갱신 ${new Date().toLocaleTimeString("ko-KR")}`;
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="8" class="py-6 text-center text-[#F87171] font-sans">네트워크 오류: ${err}</td></tr>`;
+  }
+}
+
+document.getElementById("btnScrollOiFlow")?.addEventListener("click", () => {
+  document.getElementById("oiFlowSection")?.scrollIntoView({ behavior: "smooth" });
+});
+document.getElementById("btnOiFlowTop")?.addEventListener("click", () => {
+  window.scrollTo({ top: 0, behavior: "smooth" });
+});
+document.getElementById("btnOiFlowRefresh")?.addEventListener("click", loadOiFlowTable);
+setTimeout(loadOiFlowTable, 1800);
+setInterval(loadOiFlowTable, 60000);
 </script>
 </body>
 </html>

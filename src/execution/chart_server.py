@@ -743,6 +743,149 @@ def fetch_market_microstructure(symbol: str) -> dict[str, Any]:
     }
 
 
+def classify_oi_flow(price_chg_pct: float, oi_chg_pct: float) -> tuple[str, str, str]:
+    """Classify futures positioning from Price% vs Open Interest% change."""
+    if price_chg_pct >= 0.12 and oi_chg_pct >= 0.15:
+        return (
+            "NEW_LONG",
+            "🟢 신규 롱 유입",
+            "가격↑ + OI↑ : 새 매수 자금이 유입되며 오르는 건강한 상승세",
+        )
+    if price_chg_pct >= 0.12 and oi_chg_pct <= -0.15:
+        return (
+            "SHORT_LIQ",
+            "🟡 숏 청산(숏커버)",
+            "가격↑ + OI↓ : 기존 숏이 손절·강제청산되며 반등 (추세 힘 약할 수 있음)",
+        )
+    if price_chg_pct <= -0.12 and oi_chg_pct >= 0.15:
+        return (
+            "NEW_SHORT",
+            "🔴 신규 숏 유입",
+            "가격↓ + OI↑ : 새 공매도 자금이 들어오며 누르는 하락 압력",
+        )
+    if price_chg_pct <= -0.12 and oi_chg_pct <= -0.15:
+        return (
+            "LONG_LIQ",
+            "🟠 롱 청산(투매)",
+            "가격↓ + OI↓ : 기존 롱이 강제청산·손절되며 빠지는 구간 (투매 후 반등 체크)",
+        )
+    return (
+        "NEUTRAL",
+        "⚪ 횡보 · 관망",
+        "가격·OI 변화가 작아 뚜렷한 수급 쏠림이 없습니다",
+    )
+
+
+def fetch_oi_flow_table(symbols: tuple[str, ...] | None = None) -> dict[str, Any]:
+    """Fetch 15m/1H Price vs OI flow & Long/Short account ratio for major linear symbols."""
+    from concurrent.futures import ThreadPoolExecutor
+    import httpx
+    from src.analysis.topdown import TOPDOWN_SCAN_UNIVERSE
+
+    target_syms = tuple(symbols or TOPDOWN_SCAN_UNIVERSE)
+    ticker_map: dict[str, dict[str, Any]] = {}
+    with httpx.Client(base_url="https://api.bybit.com", timeout=7.0) as client:
+        try:
+            tk_resp = client.get("/v5/market/tickers", params={"category": "linear"})
+            if tk_resp.status_code == 200:
+                for row in ((tk_resp.json().get("result") or {}).get("list") or []):
+                    s = str(row.get("symbol") or "").upper()
+                    if s in target_syms:
+                        ticker_map[s] = row
+        except Exception:
+            pass
+
+    def _one(sym: str) -> dict[str, Any]:
+        tk = ticker_map.get(sym, {})
+        last_px = float(tk.get("lastPrice") or 0.0)
+        funding_pct = float(tk.get("fundingRate") or 0.0) * 100.0
+        oi_val = float(tk.get("openInterestValue") or 0.0)
+        px_15m_chg = 0.0
+        px_1h_chg = 0.0
+        oi_15m_chg = 0.0
+        oi_1h_chg = 0.0
+        long_ratio_pct: float | None = None
+        short_ratio_pct: float | None = None
+
+        with httpx.Client(base_url="https://api.bybit.com", timeout=6.0) as c:
+            try:
+                kl_resp = c.get(
+                    "/v5/market/kline",
+                    params={"category": "linear", "symbol": sym, "interval": "15", "limit": 5},
+                )
+                if kl_resp.status_code == 200:
+                    klist = ((kl_resp.json().get("result") or {}).get("list") or [])
+                    if len(klist) >= 2:
+                        c_now = float(klist[0][4])
+                        c_15m = float(klist[1][4])
+                        c_1h = float(klist[-1][4])
+                        if last_px <= 0.0:
+                            last_px = c_now
+                        if c_15m > 0.0:
+                            px_15m_chg = (c_now - c_15m) / c_15m * 100.0
+                        if c_1h > 0.0:
+                            px_1h_chg = (c_now - c_1h) / c_1h * 100.0
+            except Exception:
+                pass
+
+            try:
+                oi_resp = c.get(
+                    "/v5/market/open-interest",
+                    params={"category": "linear", "symbol": sym, "intervalTime": "15min", "limit": 5},
+                )
+                if oi_resp.status_code == 200:
+                    olist = ((oi_resp.json().get("result") or {}).get("list") or [])
+                    if len(olist) >= 2:
+                        o_now = float(olist[0].get("openInterest") or 0.0)
+                        o_15m = float(olist[1].get("openInterest") or 0.0)
+                        o_1h = float(olist[-1].get("openInterest") or 0.0)
+                        if o_15m > 0.0:
+                            oi_15m_chg = (o_now - o_15m) / o_15m * 100.0
+                        if o_1h > 0.0:
+                            oi_1h_chg = (o_now - o_1h) / o_1h * 100.0
+                        if oi_val <= 0.0 and last_px > 0.0:
+                            oi_val = o_now * last_px
+            except Exception:
+                pass
+
+            try:
+                ar_resp = c.get(
+                    "/v5/market/account-ratio",
+                    params={"category": "linear", "symbol": sym, "period": "1h", "limit": 1},
+                )
+                if ar_resp.status_code == 200:
+                    alist = ((ar_resp.json().get("result") or {}).get("list") or [])
+                    if alist:
+                        long_ratio_pct = round(float(alist[0].get("buyRatio") or 0.0) * 100.0, 1)
+                        short_ratio_pct = round(float(alist[0].get("sellRatio") or 0.0) * 100.0, 1)
+            except Exception:
+                pass
+
+        code_1h, label_1h, desc_1h = classify_oi_flow(px_1h_chg, oi_1h_chg)
+        code_15m, label_15m, _ = classify_oi_flow(px_15m_chg, oi_15m_chg)
+        return {
+            "symbol": sym,
+            "last_price": last_px,
+            "funding_pct": round(funding_pct, 4),
+            "open_interest_value": round(oi_val, 2),
+            "px_chg_15m_pct": round(px_15m_chg, 2),
+            "oi_chg_15m_pct": round(oi_15m_chg, 2),
+            "px_chg_1h_pct": round(px_1h_chg, 2),
+            "oi_chg_1h_pct": round(oi_1h_chg, 2),
+            "long_ratio_pct": long_ratio_pct,
+            "short_ratio_pct": short_ratio_pct,
+            "flow_code": code_1h,
+            "flow_label": label_1h,
+            "flow_desc": desc_1h,
+            "flow_15m_code": code_15m,
+            "flow_15m_label": label_15m,
+        }
+
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        rows = list(ex.map(_one, target_syms))
+    return {"ok": True, "rows": rows}
+
+
 def close_bot_position(root: Path, bot_controller: Any, payload: dict[str, Any]) -> dict[str, Any]:
     """Manually close one open position leg or panic-close all open positions."""
     import asyncio
@@ -1389,6 +1532,13 @@ def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
                     self._send_json(HTTPStatus.OK, fetch_market_microstructure(sym))
                 except Exception as exc:
                     self._send_json(HTTPStatus.BAD_GATEWAY, {"error": str(exc), "symbol": sym})
+                return
+
+            if self.path.startswith("/api/oi_flow"):
+                try:
+                    self._send_json(HTTPStatus.OK, fetch_oi_flow_table())
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_GATEWAY, {"error": str(exc)})
                 return
 
             if self.path.startswith("/api/topdown"):
