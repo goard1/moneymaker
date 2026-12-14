@@ -513,6 +513,11 @@ def load_daily_pnl(root: Path) -> dict[str, Any]:
     total_fees = 0.0
     total_closes = 0
     total_wins = 0
+    gross_profit = 0.0
+    gross_loss = 0.0
+    win_pnls: list[float] = []
+    loss_pnls: list[float] = []
+    sym_stats: dict[str, dict[str, Any]] = {}
 
     for t in all_trades:
         ts_ms = int(t.get("timestamp_ms") or 0)
@@ -533,6 +538,7 @@ def load_daily_pnl(root: Path) -> dict[str, Any]:
         pnl = float(t.get("realized_pnl") or 0.0)
         fee = float(t.get("fee") or 0.0)
         action = str(t.get("action") or "").upper()
+        sym = str(t.get("symbol") or "UNKNOWN").upper()
         bucket["trades"] += 1
         bucket["fees"] += fee
         total_fees += fee
@@ -542,9 +548,18 @@ def load_daily_pnl(root: Path) -> dict[str, Any]:
             bucket["realized_pnl"] += pnl
             total_closes += 1
             total_realized += pnl
+            sb = sym_stats.setdefault(sym, {"symbol": sym, "closes": 0, "wins": 0, "realized_pnl": 0.0})
+            sb["closes"] += 1
+            sb["realized_pnl"] += pnl
             if pnl > 0.0:
                 bucket["wins"] += 1
                 total_wins += 1
+                sb["wins"] += 1
+                gross_profit += pnl
+                win_pnls.append(pnl)
+            elif pnl < 0.0:
+                gross_loss += abs(pnl)
+                loss_pnls.append(abs(pnl))
 
     # Estimate base equity prior to realized PnL for percentage calculation
     base_equity = max(100.0, total_equity - total_realized) if total_equity > 0.0 else 1000.0
@@ -581,6 +596,24 @@ def load_daily_pnl(root: Path) -> dict[str, Any]:
 
     total_ret_pct = (total_realized / base_equity * 100.0) if base_equity > 0.0 else 0.0
     total_wr = (total_wins / total_closes * 100.0) if total_closes > 0 else 0.0
+
+    avg_win = (sum(win_pnls) / len(win_pnls)) if win_pnls else 0.0
+    avg_loss = (sum(loss_pnls) / len(loss_pnls)) if loss_pnls else 0.0
+    profit_factor = round(gross_profit / gross_loss, 2) if gross_loss > 0.0 else (99.9 if gross_profit > 0.0 else 0.0)
+    payoff_ratio = round(avg_win / avg_loss, 2) if avg_loss > 0.0 else (99.9 if avg_win > 0.0 else 0.0)
+    by_symbol_list = []
+    for sb in sym_stats.values():
+        c = sb["closes"]
+        by_symbol_list.append(
+            {
+                "symbol": sb["symbol"],
+                "closes": c,
+                "wins": sb["wins"],
+                "win_rate_pct": round((sb["wins"] / c * 100.0) if c > 0 else 0.0, 1),
+                "realized_pnl": round(sb["realized_pnl"], 2),
+            }
+        )
+    by_symbol_list.sort(key=lambda x: abs(x["realized_pnl"]), reverse=True)
 
     open_positions: list[dict[str, Any]] = []
     mark_prices_map = state.get("mark_prices") or {}
@@ -626,6 +659,15 @@ def load_daily_pnl(root: Path) -> dict[str, Any]:
             "total_equity": round(total_equity, 2),
             "unrealized_pnl": round(unrealized_pnl, 4),
         },
+        "analytics": {
+            "gross_profit": round(gross_profit, 2),
+            "gross_loss": round(gross_loss, 2),
+            "profit_factor": profit_factor,
+            "avg_win": round(avg_win, 2),
+            "avg_loss": round(avg_loss, 2),
+            "payoff_ratio": payoff_ratio,
+            "by_symbol": by_symbol_list[:8],
+        },
         "open_positions": open_positions,
         "open_orders": list(state.get("open_orders") or []),
         "daily": list(reversed(daily_rows[-30:])),
@@ -638,6 +680,213 @@ def load_daily_pnl(root: Path) -> dict[str, Any]:
             "desk_ledger": str((root / "logs" / "desk_ledger.jsonl").resolve()),
         },
     }
+
+
+def fetch_market_microstructure(symbol: str) -> dict[str, Any]:
+    """Fetch Bybit linear perpetual funding rate, open interest, and 24h stats."""
+    import httpx
+
+    sym = (symbol or "BTCUSDT").strip().upper() or "BTCUSDT"
+    with httpx.Client(base_url="https://api.bybit.com", timeout=6.0) as client:
+        tk_resp = client.get("/v5/market/tickers", params={"category": "linear", "symbol": sym})
+        tk_resp.raise_for_status()
+        tk_data = tk_resp.json()
+        tk_list = ((tk_data.get("result") or {}).get("list") or [])
+        tk = tk_list[0] if tk_list else {}
+
+        oi_resp = client.get(
+            "/v5/market/open-interest",
+            params={"category": "linear", "symbol": sym, "intervalTime": "1h", "limit": 2},
+        )
+        oi_change_1h_pct = 0.0
+        if oi_resp.status_code == 200:
+            oi_list = ((oi_resp.json().get("result") or {}).get("list") or [])
+            if len(oi_list) >= 2:
+                oi_now = float(oi_list[0].get("openInterest") or 0.0)
+                oi_prev = float(oi_list[1].get("openInterest") or 0.0)
+                if oi_prev > 0:
+                    oi_change_1h_pct = ((oi_now - oi_prev) / oi_prev) * 100.0
+
+    last_px = float(tk.get("lastPrice") or 0.0)
+    funding_rate = float(tk.get("fundingRate") or 0.0)
+    funding_pct = funding_rate * 100.0
+    next_funding_ms = int(tk.get("nextFundingTime") or 0)
+    oi_qty = float(tk.get("openInterest") or 0.0)
+    oi_value = float(tk.get("openInterestValue") or (oi_qty * last_px))
+    turnover_24h = float(tk.get("turnover24h") or 0.0)
+    price_24h_pcnt = float(tk.get("price24hPcnt") or 0.0) * 100.0
+
+    if funding_rate >= 0.0003:
+        overheat = "LONG_CROWDED"
+        tip = "펀딩비가 높습니다(+0.03%↑). 롱 쏠림이 심해 급락 스퀴즈(롱 청산)를 조심하세요."
+    elif funding_rate <= -0.0003:
+        overheat = "SHORT_CROWDED"
+        tip = "펀딩비가 음수로 과열되었습니다(-0.03%↓). 숏 쏠림이 심해 급등 숏 스퀴즈를 조심하세요."
+    else:
+        overheat = "NORMAL"
+        tip = "펀딩비가 중립 구간입니다. 한쪽 쏠림 없이 정상적인 수급 상태입니다."
+
+    return {
+        "ok": True,
+        "symbol": sym,
+        "last_price": last_px,
+        "funding_rate": funding_rate,
+        "funding_pct": round(funding_pct, 4),
+        "next_funding_time_ms": next_funding_ms,
+        "open_interest": oi_qty,
+        "open_interest_value": round(oi_value, 2),
+        "oi_change_1h_pct": round(oi_change_1h_pct, 2),
+        "turnover_24h": round(turnover_24h, 2),
+        "price_24h_pcnt": round(price_24h_pcnt, 2),
+        "overheat": overheat,
+        "tip": tip,
+    }
+
+
+def close_bot_position(root: Path, bot_controller: Any, payload: dict[str, Any]) -> dict[str, Any]:
+    """Manually close one open position leg or panic-close all open positions."""
+    import asyncio
+    from src.execution.bot_controller import STRATEGY_PRESETS
+    from src.execution.bybit_broker import BybitLiveBroker
+    from src.models import AppConfig, OrderAction, OrderIntent, Side, utc_now_ms
+
+    close_all = bool(payload.get("all", False))
+    stop_bot = bool(payload.get("stop_bot", close_all))
+    target_sym = str(payload.get("symbol") or "").strip().upper()
+    target_side = str(payload.get("side") or "").strip().upper()
+
+    stopped_bot = False
+    if stop_bot and bot_controller is not None:
+        bot_controller.stop_bot()
+        stopped_bot = True
+
+    state = load_latest_bot_state(root)
+    if not state.get("connected"):
+        return {"ok": False, "error": "열려 있는 봇 상태 파일이 없습니다.", "stopped_bot": stopped_bot}
+
+    positions = state.get("positions") or {}
+    targets: list[tuple[str, str, float, float]] = []
+    mark_prices = state.get("mark_prices") or {}
+    for sym, pos_dict in positions.items():
+        if not close_all and sym != target_sym:
+            continue
+        mpx = float(mark_prices.get(sym) or 0.0)
+        for leg_key, s_label in (("long_leg", "LONG"), ("short_leg", "SHORT")):
+            if not close_all and s_label != target_side:
+                continue
+            leg = pos_dict.get(leg_key) or {}
+            qty = float(leg.get("qty") or 0.0)
+            avg = float(leg.get("avg_price") or 0.0)
+            if qty > 0.0:
+                targets.append((sym, s_label, qty, mpx if mpx > 0 else avg))
+
+    if not targets:
+        return {"ok": True, "closed": [], "message": "청산할 열린 포지션이 없습니다.", "stopped_bot": stopped_bot}
+
+    mode = str(state.get("mode") or "")
+    source_file = str(state.get("source_file") or "")
+    closed: list[dict[str, Any]] = []
+
+    if mode.startswith("live") or source_file == "live_state.json":
+        settings = bot_controller.get_settings() if bot_controller is not None else {}
+        env_map = bot_controller._read_env() if bot_controller is not None else {}
+        api_key = env_map.get("BYBIT_API_KEY") or os.environ.get("BYBIT_API_KEY", "")
+        api_secret = env_map.get("BYBIT_API_SECRET") or os.environ.get("BYBIT_API_SECRET", "")
+        if not api_key or not api_secret:
+            raise ValueError("실거래/데모 청산을 위해 Bybit API Key/Secret 설정이 필요합니다.")
+        network = str(settings.get("network") or ("mainnet" if mode == "live_mainnet" else ("testnet" if mode == "live_testnet" else "demo")))
+        preset = str(settings.get("preset") or "sweep_aggressive")
+        cfg_rel = (STRATEGY_PRESETS.get(preset) or {}).get("config") or DEFAULT_PRESET_PATH
+        cfg = AppConfig.from_yaml(root / cfg_rel)
+        base_url = "https://api-demo.bybit.com" if network == "demo" else None
+        testnet = network == "testnet"
+
+        async def _run_close() -> None:
+            broker = BybitLiveBroker(cfg, api_key=api_key, api_secret=api_secret, testnet=testnet, base_url=base_url)
+            try:
+                for sym, s_label, qty, px in targets:
+                    intent = OrderIntent(
+                        symbol=sym,
+                        side=Side.LONG if s_label == "LONG" else Side.SHORT,
+                        action=OrderAction.CLOSE_TP,
+                        qty=qty,
+                        reason="MANUAL_UI_CLOSE",
+                        is_maker=False,
+                    )
+                    await broker.place_order(intent, reduce_only=True)
+                    closed.append({"symbol": sym, "side": s_label, "qty": qty, "price": px})
+            finally:
+                await broker.close()
+
+        asyncio.run(_run_close())
+
+        # Reflect closure immediately in live_state.json
+        live_path = root / "live_state.json"
+        if live_path.exists():
+            try:
+                raw = json.loads(live_path.read_text(encoding="utf-8"))
+                for sym, s_label, _, _ in targets:
+                    p = (raw.get("positions") or {}).get(sym)
+                    if isinstance(p, dict):
+                        lk = "long_leg" if s_label == "LONG" else "short_leg"
+                        if isinstance(p.get(lk), dict):
+                            p[lk]["qty"] = 0.0
+                            p[lk]["layers"] = 0
+                tmp = live_path.with_suffix(".json.tmp")
+                tmp.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+                os.replace(tmp, live_path)
+            except Exception:
+                pass
+    else:
+        # Paper / AI Regime paper state update
+        candidates = [root / "paper_state.json", root / "logs" / "ai_regime_paper_state.json", root / "logs" / "ai_regime_safe_paper_state.json"]
+        state_path = next((p for p in candidates if p.name == source_file and p.exists()), root / "paper_state.json")
+        if state_path.exists():
+            raw = json.loads(state_path.read_text(encoding="utf-8"))
+            now_ms = utc_now_ms()
+            if raw.get("mode") == "ai_regime_hybrid_paper":
+                pos_qty = raw.get("positions_qty") or {}
+                eq = float(raw.get("equity") or 0.0)
+                for sym, s_label, qty, px in targets:
+                    pos_qty[sym] = 0.0
+                    closed.append({"symbol": sym, "side": s_label, "qty": qty, "price": px})
+                raw["positions_qty"] = pos_qty
+                raw["equity"] = eq
+            else:
+                cash = float(raw.get("cash") or 0.0)
+                trades = list(raw.get("trades") or [])
+                for sym, s_label, qty, px in targets:
+                    p = (raw.get("positions") or {}).get(sym)
+                    if isinstance(p, dict):
+                        lk = "long_leg" if s_label == "LONG" else "short_leg"
+                        leg = p.get(lk)
+                        if isinstance(leg, dict):
+                            avg = float(leg.get("avg_price") or px)
+                            rpnl = (px - avg) * qty if s_label == "LONG" else (avg - px) * qty
+                            cash += rpnl
+                            leg["qty"] = 0.0
+                            leg["layers"] = 0
+                            leg["unrealized_pnl"] = 0.0
+                            trades.append({
+                                "timestamp_ms": now_ms,
+                                "symbol": sym,
+                                "side": s_label,
+                                "action": "MANUAL_CLOSE",
+                                "layer": 1,
+                                "qty": qty,
+                                "price": px,
+                                "realized_pnl": round(rpnl, 4),
+                                "fee": 0.0,
+                            })
+                            closed.append({"symbol": sym, "side": s_label, "qty": qty, "price": px, "realized_pnl": round(rpnl, 4)})
+                raw["cash"] = round(cash, 4)
+                raw["total_equity"] = round(cash, 4)
+                raw["trades"] = trades[-200:]
+            tmp = state_path.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+            os.replace(tmp, state_path)
+
+    return {"ok": True, "closed": closed, "stopped_bot": stopped_bot}
 
 
 def reset_trade_history(root: Path, clear_logs: bool = False) -> dict[str, Any]:
@@ -875,6 +1124,16 @@ def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
             if self.path.startswith("/api/bot/reset_cooldown"):
                 try:
                     self._send_json(HTTPStatus.OK, self.bot_controller.reset_cooldown())
+                except Exception as exc:
+                    self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
+                return
+
+            if self.path.startswith("/api/bot/close_position"):
+                try:
+                    res = close_bot_position(root, self.bot_controller, self._read_json_body())
+                    self._send_json(HTTPStatus.OK, res)
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
                 except Exception as exc:
                     self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
                 return
@@ -1121,6 +1380,15 @@ def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
                     self._send_json(HTTPStatus.OK, {"ok": True, "results": rows})
                 except Exception as exc:
                     self._send_json(HTTPStatus.BAD_GATEWAY, {"error": str(exc)})
+                return
+
+            if self.path.startswith("/api/market_intel"):
+                qs = parse_qs(urlparse(self.path).query)
+                sym = (qs.get("symbol") or ["BTCUSDT"])[0].strip().upper() or "BTCUSDT"
+                try:
+                    self._send_json(HTTPStatus.OK, fetch_market_microstructure(sym))
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_GATEWAY, {"error": str(exc), "symbol": sym})
                 return
 
             if self.path.startswith("/api/topdown"):

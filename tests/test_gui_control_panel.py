@@ -188,3 +188,70 @@ def test_load_latest_bot_state_supports_ai_regime_hybrid(tmp_path: Path) -> None
     assert st["total_equity"] == 12345.67
     assert st["positions"]["BTCUSDT"]["long_leg"]["qty"] == 0.1
 
+
+def test_load_daily_pnl_analytics_and_paper_close_position(tmp_path: Path) -> None:
+    from src.execution.chart_server import close_bot_position, load_daily_pnl
+
+    paper = {
+        "mode": "paper",
+        "cash": 1000.0,
+        "total_equity": 1000.0,
+        "mark_prices": {"BTCUSDT": 92000.0},
+        "positions": {
+            "BTCUSDT": {
+                "long_leg": {"side": "LONG", "qty": 0.01, "avg_price": 90000.0, "layers": 1, "unrealized_pnl": 20.0},
+                "short_leg": {"side": "SHORT", "qty": 0.0, "avg_price": 0.0, "layers": 0, "unrealized_pnl": 0.0},
+            }
+        },
+        "trades": [
+            {"timestamp_ms": 1700000000000, "symbol": "BTCUSDT", "side": "LONG", "action": "CLOSE_TP", "realized_pnl": 30.0, "fee": 0.5},
+            {"timestamp_ms": 1700000060000, "symbol": "ETHUSDT", "side": "SHORT", "action": "CLOSE_SL", "realized_pnl": -10.0, "fee": 0.2},
+        ],
+    }
+    (tmp_path / "paper_state.json").write_text(json.dumps(paper), encoding="utf-8")
+
+    dp = load_daily_pnl(tmp_path)
+    assert dp["analytics"]["profit_factor"] == 3.0
+    assert dp["analytics"]["avg_win"] == 30.0
+    assert dp["analytics"]["avg_loss"] == 10.0
+    assert len(dp["analytics"]["by_symbol"]) == 2
+
+    res = close_bot_position(tmp_path, None, {"symbol": "BTCUSDT", "side": "LONG", "stop_bot": False})
+    assert res["ok"] is True
+    assert len(res["closed"]) == 1
+    assert res["closed"][0]["realized_pnl"] == 20.0
+
+    updated = json.loads((tmp_path / "paper_state.json").read_text(encoding="utf-8"))
+    assert updated["positions"]["BTCUSDT"]["long_leg"]["qty"] == 0.0
+    assert updated["cash"] == 1020.0
+
+
+def test_chart_server_market_intel_route(tmp_path: Path, monkeypatch) -> None:
+    web_dir = tmp_path / "web"
+    web_dir.mkdir()
+    (web_dir / "diagonal_trendline_chart.html").write_text("<html>chart</html>", encoding="utf-8")
+
+    import src.execution.chart_server as cs_mod
+
+    monkeypatch.setattr(
+        cs_mod,
+        "fetch_market_microstructure",
+        lambda sym: {"ok": True, "symbol": sym, "funding_pct": 0.01, "overheat": "NORMAL", "tip": "ok"},
+    )
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(tmp_path, web_dir / "diagonal_trendline_chart.html"))
+    port = server.server_address[1]
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/market_intel?symbol=SOLUSDT", timeout=5) as r:
+            assert r.status == 200
+            data = json.loads(r.read().decode("utf-8"))
+            assert data["ok"] is True
+            assert data["symbol"] == "SOLUSDT"
+            assert data["funding_pct"] == 0.01
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
