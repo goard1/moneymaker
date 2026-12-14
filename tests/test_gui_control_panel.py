@@ -141,3 +141,47 @@ def test_save_settings_stops_running_bot(tmp_path: Path) -> None:
     res = ctrl.save_settings({"network": "paper", "preset": "defensive", "ai_mode": "local"})
     assert res["stopped_for_edit"] is True
     assert ctrl.get_status()["running"] is False
+
+
+def test_bot_log_reader_tees_to_file(tmp_path: Path) -> None:
+    import io
+
+    class _ProcWithStdout:
+        stdout = io.StringIO("line one\nline two\n")
+
+        def poll(self):
+            return 0
+
+    ctrl = BotProcessController(tmp_path)
+    ctrl._log_reader(_ProcWithStdout())  # type: ignore[arg-type]
+    log_file = tmp_path / "logs" / "bot.log"
+    assert log_file.exists()
+    content = log_file.read_text(encoding="utf-8")
+    assert "line one" in content
+    assert "line two" in content
+
+
+def test_load_latest_bot_state_supports_ai_regime_hybrid(tmp_path: Path) -> None:
+    from src.execution.chart_server import load_latest_bot_state
+
+    logs_dir = tmp_path / "logs"
+    logs_dir.mkdir(parents=True)
+    (logs_dir / "ai_regime_paper_state.json").write_text(
+        json.dumps(
+            {
+                "mode": "ai_regime_hybrid_paper",
+                "equity": 12345.67,
+                "initial_capital": 10000.0,
+                "last_prices": {"BTCUSDT": 90000.0},
+                "positions_qty": {"BTCUSDT": 0.1},
+                "last_decision": {"regime": "TRENDING_UP", "active_strategy": "MOMENTUM", "timestamp_ms": 1700000000000},
+            }
+        ),
+        encoding="utf-8",
+    )
+    st = load_latest_bot_state(tmp_path)
+    assert st["connected"] is True
+    assert st["mode"] == "ai_regime_hybrid_paper"
+    assert st["total_equity"] == 12345.67
+    assert st["positions"]["BTCUSDT"]["long_leg"]["qty"] == 0.1
+

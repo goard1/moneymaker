@@ -285,12 +285,22 @@ class BotProcessController:
     def _log_reader(self, proc: subprocess.Popen[str]) -> None:
         if proc.stdout is None:
             return
+        log_file = self.project_root / "logs" / "bot.log"
+        try:
+            log_file.parent.mkdir(parents=True, exist_ok=True)
+        except Exception:
+            pass
         try:
             for line in proc.stdout:
                 cleaned = line.rstrip("\r\n")
                 if cleaned:
                     with self._lock:
                         self._logs.append(cleaned)
+                    try:
+                        with open(log_file, "a", encoding="utf-8") as lf:
+                            lf.write(cleaned + "\n")
+                    except Exception:
+                        pass
         except Exception:
             pass
         finally:

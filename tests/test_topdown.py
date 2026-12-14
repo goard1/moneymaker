@@ -90,3 +90,61 @@ def test_chart_server_topdown_route(tmp_path: Path, monkeypatch) -> None:
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_scan_topdown_universe_sorts_by_readiness(monkeypatch) -> None:
+    import src.analysis.topdown as td_mod
+
+    monkeypatch.setattr(td_mod, "TOPDOWN_SCAN_UNIVERSE", ["BTCUSDT", "ETHUSDT", "XRPUSDT"])
+
+    def _fake_fetch(sym: str) -> dict:
+        if sym == "BTCUSDT":
+            return {"symbol": sym, "aligned": "NONE", "verdict": "대기", "setup": None}
+        if sym == "ETHUSDT":
+            return {
+                "symbol": sym,
+                "aligned": "LONG",
+                "verdict": "상승 일치",
+                "setup": {"entry_status": "READY_NOW", "side": "LONG", "entry": 3000.0, "stop_loss": 2900.0, "take_profit_3r": 3300.0},
+            }
+        return {
+            "symbol": sym,
+            "aligned": "SHORT",
+            "verdict": "하락 일치",
+            "setup": {"entry_status": "WAIT_RETEST", "side": "SHORT", "entry": 2.0, "stop_loss": 2.1, "take_profit_3r": 1.7},
+        }
+
+    monkeypatch.setattr(td_mod, "fetch_topdown_analysis", _fake_fetch)
+    rows = td_mod.scan_topdown_universe(symbols=("BTCUSDT", "ETHUSDT", "XRPUSDT"))
+    assert [r["symbol"] for r in rows] == ["ETHUSDT", "XRPUSDT", "BTCUSDT"]
+    assert rows[0]["entry_status"] == "READY_NOW"
+    assert rows[0]["side"] == "LONG"
+
+
+def test_chart_server_topdown_scan_route(tmp_path: Path, monkeypatch) -> None:
+    web_dir = tmp_path / "web"
+    web_dir.mkdir()
+    (web_dir / "diagonal_trendline_chart.html").write_text("<html>chart</html>", encoding="utf-8")
+
+    import src.analysis.topdown as td_mod
+
+    monkeypatch.setattr(
+        td_mod,
+        "scan_topdown_universe",
+        lambda: [{"symbol": "SOLUSDT", "aligned": "LONG", "entry_status": "READY_NOW", "verdict": "ok", "side": "LONG"}],
+    )
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(tmp_path, web_dir / "diagonal_trendline_chart.html"))
+    port = server.server_address[1]
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/topdown_scan", timeout=5) as r:
+            assert r.status == 200
+            data = json.loads(r.read().decode("utf-8"))
+            assert data["ok"] is True
+            assert data["results"][0]["symbol"] == "SOLUSDT"
+    finally:
+        server.shutdown()
+        server.server_close()
+

@@ -881,10 +881,18 @@
         <button data-td-sym="ETHUSDT" class="td-sym-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#1E222D] border border-[#2A2E39] hover:border-[#38BDF8] text-[#D1D4DC]">ETH</button>
         <button data-td-sym="XRPUSDT" class="td-sym-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#1E222D] border border-[#2A2E39] hover:border-[#38BDF8] text-[#D1D4DC]">XRP</button>
         <button data-td-sym="SOLUSDT" class="td-sym-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#1E222D] border border-[#2A2E39] hover:border-[#38BDF8] text-[#D1D4DC]">SOL</button>
+        <button id="btnTdScan" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#0F766E] hover:bg-[#0D9488] text-white transition-colors">🔍 12코인 스캔</button>
+        <label class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold bg-[#1E222D] border border-[#2A2E39] text-[#D1D4DC] cursor-pointer select-none">
+          <input id="chkTdOverlay" type="checkbox" checked class="accent-[#38BDF8] cursor-pointer">
+          <span>📈 차트에 선 표시</span>
+        </label>
         <button id="btnTdRefresh" class="px-3 py-1 rounded-lg text-xs font-semibold bg-[#2962FF] hover:bg-[#1E53E5] text-white transition-colors">↻ 분석 실행</button>
         <button id="btnTdScrollTop" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#1E222D] border border-[#2A2E39] hover:border-[#2962FF] text-[#D1D4DC]">↑ 위로</button>
       </div>
     </div>
+
+    <!-- 12-Coin Top-Down Scan Results Bar -->
+    <div id="tdScanBar" class="hidden max-w-[1800px] mx-auto bg-[#131722] border border-[#2A2E39] rounded-xl px-3 py-2 flex items-center gap-2 flex-wrap text-xs"></div>
 
     <!-- Alignment Verdict & 1:3 R:R Setup Banner -->
     <div id="tdVerdictCard" class="max-w-[1800px] mx-auto bg-[#131722] border border-[#2A2E39] rounded-xl p-4 space-y-3">
@@ -3606,6 +3614,52 @@ function draw() {
     ctx.restore();
   }
 
+  // Top-Down MTF Overlay (Entry Zone + Entry/SL/TP 1:2, 1:3)
+  const _tdChk = document.getElementById("chkTdOverlay");
+  const _tdData = window._tdLastData;
+  if ((!_tdChk || _tdChk.checked) && _tdData && _tdData.symbol === state.symbol && _tdData.setup) {
+    const s = _tdData.setup;
+    ctx.save();
+    const zLow = Number(s.entry_zone_low);
+    const zHigh = Number(s.entry_zone_high);
+    if (Number.isFinite(zLow) && Number.isFinite(zHigh) && zHigh >= zLow) {
+      const yTop = Math.max(padT, Math.min(padT + plotH, yOf(zHigh)));
+      const yBot = Math.max(padT, Math.min(padT + plotH, yOf(zLow)));
+      if (yBot > yTop) {
+        ctx.fillStyle = s.side === "LONG" ? "rgba(56, 189, 248, 0.10)" : "rgba(244, 63, 94, 0.10)";
+        ctx.fillRect(padL, yTop, plotW, yBot - yTop);
+      }
+    }
+    const tdLines = [
+      { price: Number(s.entry), label: `TD 진입 ${s.entry}`, color: "#38bdf8", dash: [6, 4] },
+      { price: Number(s.stop_loss), label: `TD 손절 ${s.stop_loss}`, color: "#f43f5e", dash: [4, 4] },
+      { price: Number(s.take_profit_2r), label: `TD 1:2 ${s.take_profit_2r}`, color: "#a78bfa", dash: [4, 4] },
+      { price: Number(s.take_profit_3r), label: `TD 1:3 ${s.take_profit_3r}`, color: "#10b981", dash: [6, 3] },
+    ];
+    ctx.font = "bold 10px -apple-system, BlinkMacSystemFont, sans-serif";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    for (const ln of tdLines) {
+      if (!Number.isFinite(ln.price) || ln.price <= 0) continue;
+      const ly = yOf(ln.price);
+      if (ly < padT || ly > padT + plotH) continue;
+      ctx.setLineDash(ln.dash);
+      ctx.strokeStyle = ln.color;
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.moveTo(padL, ly);
+      ctx.lineTo(padL + plotW, ly);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      const tw = ctx.measureText(ln.label).width + 10;
+      ctx.fillStyle = "rgba(11, 15, 23, 0.85)";
+      ctx.fillRect(padL + 6, ly - 8, tw, 16);
+      ctx.fillStyle = ln.color;
+      ctx.fillText(ln.label, padL + 11, ly);
+    }
+    ctx.restore();
+  }
+
   // StreetTV Strategy Markers, Invalidation Line & HUD Badge
   if (state.streetMode && street) {
     // 1. Invalidation / Stop-Loss reference line
@@ -4898,6 +4952,7 @@ function selectSymbol(rawSym) {
   const hasSeed = Boolean(SEED_DATA[sym]?.[state.tf]?.length);
   if (wasLive || !hasSeed) connectLive();
   else loadSeedData();
+  if (typeof loadTopDownAnalysis === "function") loadTopDownAnalysis(sym);
 }
 
 document.querySelectorAll(".sym-btn").forEach(btn => {
@@ -5368,6 +5423,8 @@ async function loadTopDownAnalysis(sym) {
       if (vText) vText.textContent = `분석 오류: ${data.error || res.status}`;
       return;
     }
+    window._tdLastData = data;
+    if (typeof draw === "function") draw();
 
     const vCard = document.getElementById("tdVerdictCard");
     if (vText) {
@@ -5453,6 +5510,71 @@ document.querySelectorAll(".td-sym-btn").forEach(btn => {
   btn.addEventListener("click", () => loadTopDownAnalysis(btn.dataset.tdSym));
 });
 document.getElementById("btnTdRefresh")?.addEventListener("click", () => loadTopDownAnalysis(_tdActiveSym));
+document.getElementById("chkTdOverlay")?.addEventListener("change", () => {
+  if (typeof draw === "function") draw();
+});
+
+async function scanTopDownUniverse() {
+  const bar = document.getElementById("tdScanBar");
+  const btn = document.getElementById("btnTdScan");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "⏳ 스캔 중...";
+  }
+  if (bar) {
+    bar.classList.remove("hidden");
+    bar.innerHTML = '<span class="text-[#9CA3AF]">12개 주요 코인 주/일/4H/1H 동시 스캔 중...</span>';
+  }
+  try {
+    const res = await fetch("/api/topdown_scan");
+    const data = await res.json();
+    if (!res.ok || !data.ok || !Array.isArray(data.results)) {
+      if (bar) bar.innerHTML = `<span class="text-[#F87171]">스캔 실패: ${data.error || res.status}</span>`;
+      return;
+    }
+    if (bar) {
+      bar.innerHTML = '<span class="text-[#9CA3AF] font-bold mr-1">스캔 결과:</span>' + data.results.map(r => {
+        const shortSym = String(r.symbol || "").replace("USDT", "");
+        let cls = "bg-[#1E222D] border-[#2A2E39] text-[#9CA3AF]";
+        let icon = "⚪";
+        if (r.entry_status === "READY_NOW") {
+          cls = r.side === "LONG"
+            ? "bg-[#089981]/25 border-[#10B981] text-[#34D399]"
+            : "bg-[#F23645]/25 border-[#F43F5E] text-[#F87171]";
+          icon = r.side === "LONG" ? "🟢" : "🔴";
+        } else if (r.aligned === "LONG") {
+          cls = "bg-[#2962FF]/15 border-[#38BDF8]/50 text-[#93C5FD]";
+          icon = "🔵";
+        } else if (r.aligned === "SHORT") {
+          cls = "bg-[#F23645]/15 border-[#F23645]/50 text-[#FCA5A5]";
+          icon = "🟠";
+        }
+        const statusTxt = r.entry_status === "READY_NOW" ? "진입가능" : (r.entry_status === "WAIT_CANDLE" ? "캔들대기" : (r.entry_status === "WAIT_RETEST" ? "되돌림" : (r.aligned !== "NONE" ? "4H대기" : "중립")));
+        return `<button data-scan-sym="${r.symbol}" class="td-scan-chip px-2 py-1 rounded border font-semibold hover:brightness-125 transition ${cls}">${icon} ${shortSym} · ${statusTxt}</button>`;
+      }).join("");
+      bar.querySelectorAll(".td-scan-chip").forEach(chip => {
+        chip.addEventListener("click", () => {
+          const sym = chip.dataset.scanSym;
+          if (!sym) return;
+          if (typeof selectSymbol === "function" && ["BTCUSDT", "ETHUSDT", "XRPUSDT", "SOLUSDT"].includes(sym)) {
+            selectSymbol(sym);
+          } else {
+            loadTopDownAnalysis(sym);
+          }
+        });
+      });
+    }
+  } catch (err) {
+    if (bar) bar.innerHTML = `<span class="text-[#F87171]">네트워크 오류: ${err}</span>`;
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "🔍 12코인 스캔";
+    }
+  }
+}
+
+document.getElementById("btnTdScan")?.addEventListener("click", scanTopDownUniverse);
 setTimeout(() => loadTopDownAnalysis(typeof state !== "undefined" ? state.symbol : "BTCUSDT"), 1200);
 
 // ==================== TOP-RIGHT BOT CONTROL & SETTINGS MODAL ====================

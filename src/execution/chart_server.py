@@ -43,8 +43,13 @@ def _compute_tp_price(leg: dict[str, Any], side: str, tp_cfg: dict[str, Any]) ->
 
 
 def load_latest_bot_state(root: Path) -> dict[str, Any]:
-    """Load the most recently updated state file (`live_state.json` or `paper_state.json`)."""
-    candidates = [root / "live_state.json", root / "paper_state.json"]
+    """Load the most recently updated state file (`live_state.json`, `paper_state.json`, or AI regime state)."""
+    candidates = [
+        root / "live_state.json",
+        root / "paper_state.json",
+        root / "logs" / "ai_regime_paper_state.json",
+        root / "logs" / "ai_regime_safe_paper_state.json",
+    ]
     existing = [p for p in candidates if p.exists()]
     if not existing:
         return {
@@ -64,6 +69,47 @@ def load_latest_bot_state(root: Path) -> dict[str, Any]:
             "error": str(exc),
             "positions": {},
             "trades": [],
+        }
+
+    if raw.get("mode") == "ai_regime_hybrid_paper":
+        last_prices = {k: float(v) for k, v in (raw.get("last_prices") or {}).items()}
+        pos_out: dict[str, Any] = {}
+        for sym, qty_raw in (raw.get("positions_qty") or {}).items():
+            q = float(qty_raw or 0.0)
+            px = last_prices.get(sym, 0.0)
+            if abs(q) <= 0:
+                continue
+            side = "LONG" if q > 0 else "SHORT"
+            leg_dict = {
+                "side": side,
+                "qty": abs(q),
+                "avg_price": px,
+                "layers": 1,
+                "unrealized_pnl": 0.0,
+                "tp_price": None,
+            }
+            pos_out[sym] = {
+                "long_leg": leg_dict if q > 0 else {"side": "LONG", "qty": 0.0, "avg_price": 0.0, "layers": 0, "unrealized_pnl": 0.0},
+                "short_leg": leg_dict if q < 0 else {"side": "SHORT", "qty": 0.0, "avg_price": 0.0, "layers": 0, "unrealized_pnl": 0.0},
+            }
+        eq = float(raw.get("equity", raw.get("initial_capital", 10000.0)) or 0.0)
+        return {
+            "connected": True,
+            "source_file": latest_path.name,
+            "mode": "ai_regime_hybrid_paper",
+            "updated_at_ms": int((raw.get("last_decision") or {}).get("timestamp_ms") or int(latest_path.stat().st_mtime * 1000)),
+            "cash": round(eq, 2),
+            "total_equity": round(eq, 2),
+            "unrealized_pnl": 0.0,
+            "vault_swept_total": 0.0,
+            "sweep_count": int(raw.get("rebalance_count", 0) or 0),
+            "blowup_count": 0,
+            "mark_prices": last_prices,
+            "positions": pos_out,
+            "open_orders": [],
+            "trades": [],
+            "ai_desk": None,
+            "last_decision": raw.get("last_decision"),
         }
 
     mark_prices: dict[str, float] = {
@@ -700,9 +746,11 @@ def fetch_recent_1m_candles(symbol: str, days: int) -> list[Any]:
 def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
     from src.execution.bot_controller import BotProcessController
 
-    bot_controller = BotProcessController(root)
+    _shared_controller = BotProcessController(root)
 
     class ChartHandler(BaseHTTPRequestHandler):
+        bot_controller = _shared_controller
+
         def log_message(self, format: str, *args: Any) -> None:
             return
 
@@ -801,7 +849,7 @@ def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
                 return
             if self.path.startswith("/api/settings"):
                 try:
-                    updated = bot_controller.save_settings(self._read_json_body())
+                    updated = self.bot_controller.save_settings(self._read_json_body())
                     self._send_json(HTTPStatus.OK, updated)
                 except ValueError as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
@@ -812,7 +860,7 @@ def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
             if self.path.startswith("/api/bot/start"):
                 body = self._read_json_body()
                 try:
-                    st = bot_controller.start_bot(confirm_mainnet=bool(body.get("confirm_mainnet", False)))
+                    st = self.bot_controller.start_bot(confirm_mainnet=bool(body.get("confirm_mainnet", False)))
                     self._send_json(HTTPStatus.OK, st)
                 except ValueError as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
@@ -821,12 +869,12 @@ def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
                 return
 
             if self.path.startswith("/api/bot/stop"):
-                self._send_json(HTTPStatus.OK, bot_controller.stop_bot())
+                self._send_json(HTTPStatus.OK, self.bot_controller.stop_bot())
                 return
 
             if self.path.startswith("/api/bot/reset_cooldown"):
                 try:
-                    self._send_json(HTTPStatus.OK, bot_controller.reset_cooldown())
+                    self._send_json(HTTPStatus.OK, self.bot_controller.reset_cooldown())
                 except Exception as exc:
                     self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
                 return
@@ -1058,11 +1106,21 @@ def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
                 return
 
             if self.path.startswith("/api/settings"):
-                self._send_json(HTTPStatus.OK, bot_controller.get_settings())
+                self._send_json(HTTPStatus.OK, self.bot_controller.get_settings())
                 return
 
             if self.path.startswith("/api/bot/status"):
-                self._send_json(HTTPStatus.OK, bot_controller.get_status())
+                self._send_json(HTTPStatus.OK, self.bot_controller.get_status())
+                return
+
+            if self.path.startswith("/api/topdown_scan"):
+                from src.analysis.topdown import scan_topdown_universe
+
+                try:
+                    rows = scan_topdown_universe()
+                    self._send_json(HTTPStatus.OK, {"ok": True, "results": rows})
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_GATEWAY, {"error": str(exc)})
                 return
 
             if self.path.startswith("/api/topdown"):

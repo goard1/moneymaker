@@ -269,3 +269,63 @@ def fetch_topdown_analysis(symbol: str = "BTCUSDT") -> dict[str, Any]:
             ]
             buckets[interval] = bars
     return analyze_topdown_candles(sym, buckets["W"], buckets["D"], buckets["240"], buckets["60"])
+
+
+TOPDOWN_SCAN_UNIVERSE: tuple[str, ...] = (
+    "BTCUSDT",
+    "ETHUSDT",
+    "XRPUSDT",
+    "SOLUSDT",
+    "DOGEUSDT",
+    "BNBUSDT",
+    "ADAUSDT",
+    "LINKUSDT",
+    "AVAXUSDT",
+    "LTCUSDT",
+    "DOTUSDT",
+    "UNIUSDT",
+)
+
+
+def scan_topdown_universe(
+    symbols: tuple[str, ...] = TOPDOWN_SCAN_UNIVERSE,
+) -> list[dict[str, Any]]:
+    """Concurrently scan major coins and rank by Top-Down alignment & entry readiness."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    rank_order = {
+        "READY_NOW": 0,
+        "WAIT_CANDLE": 1,
+        "WAIT_RETEST": 2,
+        "WAIT_4H": 3,
+    }
+
+    def _one(sym: str) -> dict[str, Any]:
+        try:
+            res = fetch_topdown_analysis(sym)
+            setup = res.get("setup") or {}
+            status = setup.get("entry_status") or "NONE"
+            return {
+                "symbol": sym,
+                "aligned": res.get("aligned", "NONE"),
+                "entry_status": status,
+                "verdict": res.get("verdict", ""),
+                "side": setup.get("side"),
+                "entry": setup.get("entry"),
+                "stop_loss": setup.get("stop_loss"),
+                "take_profit_3r": setup.get("take_profit_3r"),
+                "rank": rank_order.get(status, 4),
+            }
+        except Exception as exc:
+            return {
+                "symbol": sym,
+                "aligned": "NONE",
+                "entry_status": "ERROR",
+                "verdict": str(exc),
+                "rank": 9,
+            }
+
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        rows = list(ex.map(_one, symbols))
+    rows.sort(key=lambda r: (r["rank"], r["symbol"]))
+    return rows

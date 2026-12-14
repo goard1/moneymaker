@@ -487,6 +487,12 @@ def _run_launcher() -> int:
             pass
         finally:
             if server is not None:
+                ctrl = getattr(server.RequestHandlerClass, "bot_controller", None)
+                if ctrl is not None:
+                    try:
+                        ctrl.stop_bot()
+                    except Exception:
+                        pass
                 server.shutdown()
         return 0
 
