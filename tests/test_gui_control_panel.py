@@ -255,3 +255,19 @@ def test_chart_server_market_intel_route(tmp_path: Path, monkeypatch) -> None:
         server.server_close()
 
 
+def test_custom_circuit_breaker_settings_and_risk_trigger(tmp_path: Path) -> None:
+    from src.core.risk import RiskManager
+    from src.models import AppConfig, RiskParams
+
+    ctrl = BotProcessController(tmp_path)
+    saved = ctrl.save_settings({"network": "demo", "preset": "aggressive", "cb_enabled": True, "cb_dd_pct": 30, "cb_max_loss_usd": 250})
+    assert saved["cb_enabled"] is True
+    assert saved["cb_dd_pct"] == 30.0
+    assert saved["cb_max_loss_usd"] == 250.0
+
+    rm = RiskManager(AppConfig(risk=RiskParams(circuit_breaker_dd_pct=0.85, circuit_breaker_max_loss_usd=250.0, circuit_breaker_cooldown_hours=1.0)))
+    assert rm.check_circuit_breaker(1000.0, 1000.0, -100.0, 1_000_000) is False
+    assert rm.check_circuit_breaker(1000.0, 1000.0, -260.0, 1_001_000) is True
+
+
+

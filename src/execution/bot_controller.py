@@ -179,6 +179,9 @@ class BotProcessController:
             "sub_uid": env.get("BYBIT_SUB_UID", "").strip(),
             "main_uid": env.get("BYBIT_MAIN_UID", "").strip(),
             "sweep_to_account": (env.get("BYBIT_SWEEP_TO_ACCOUNT", "FUND").strip().upper() or "FUND"),
+            "cb_enabled": env.get("MONEYMAKER_CB_ENABLED", "false").strip().lower() in ("1", "true", "yes"),
+            "cb_dd_pct": float(env.get("MONEYMAKER_CB_DD_PCT", "25") or 25),
+            "cb_max_loss_usd": float(env.get("MONEYMAKER_CB_MAX_LOSS_USD", "0") or 0),
             "secrets": {
                 "bybit_api_key_set": _is_real_secret(env.get("BYBIT_API_KEY")),
                 "bybit_api_key_masked": _mask_secret(env.get("BYBIT_API_KEY")),
@@ -231,6 +234,19 @@ class BotProcessController:
         updates["BYBIT_MAIN_UID"] = str(payload.get("main_uid") or "").strip()
         to_acct = str(payload.get("sweep_to_account") or "FUND").strip().upper()
         updates["BYBIT_SWEEP_TO_ACCOUNT"] = to_acct if to_acct in ("FUND", "UNIFIED") else "FUND"
+
+        cb_enabled = bool(payload.get("cb_enabled", False))
+        updates["MONEYMAKER_CB_ENABLED"] = "true" if cb_enabled else "false"
+        try:
+            cb_dd_pct = max(5.0, min(95.0, float(payload.get("cb_dd_pct") or 25.0)))
+        except (TypeError, ValueError):
+            cb_dd_pct = 25.0
+        updates["MONEYMAKER_CB_DD_PCT"] = f"{cb_dd_pct:g}"
+        try:
+            cb_max_usd = max(0.0, float(payload.get("cb_max_loss_usd") or 0.0))
+        except (TypeError, ValueError):
+            cb_max_usd = 0.0
+        updates["MONEYMAKER_CB_MAX_LOSS_USD"] = f"{cb_max_usd:g}"
 
         # Secret fields: only update if user entered a new non-empty value
         for json_key, env_key in (

@@ -165,6 +165,12 @@ class RiskManager:
             if equity_dd <= -dd_threshold or unrealized_dd <= -dd_threshold:
                 triggered = True
 
+        max_loss_usd = float(getattr(self.risk_params, "circuit_breaker_max_loss_usd", 0.0) or 0.0)
+        if not triggered and max_loss_usd > 0.0:
+            realized_drop = max(0.0, peak_equity_or_initial - total_equity)
+            if realized_drop >= max_loss_usd or unrealized_pnl_total <= -max_loss_usd:
+                triggered = True
+
         if triggered:
             cooldown_ms = int(self.risk_params.circuit_breaker_cooldown_hours * 3600.0 * 1000.0)
             self._cooldown_until_ms = current_time_ms + cooldown_ms

@@ -1148,6 +1148,23 @@
             <input id="bcSubUid" type="text" placeholder="서브계정 UID" class="px-2.5 py-1.5 rounded bg-[#131722] border border-[#2A2E39] text-white" />
             <input id="bcMainUid" type="text" placeholder="메인계정 UID" class="px-2.5 py-1.5 rounded bg-[#131722] border border-[#2A2E39] text-white" />
           </div>
+          <div class="pt-2 border-t border-[#2A2E39]/80 space-y-2">
+            <label class="flex items-center gap-2 cursor-pointer select-none text-[11px] font-bold text-[#E2E8F0]">
+              <input id="bcCbEnabled" type="checkbox" class="accent-[#F59E0B] cursor-pointer" />
+              <span>🛡️ 커스텀 손절 한도(서킷브레이커) 켜기</span>
+              <span class="text-[10px] font-normal text-[#787B86]">(끄면 전략 기본값 사용)</span>
+            </label>
+            <div id="bcCbWrap" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-2.5 pl-5">
+              <div>
+                <label class="block text-[10px] text-[#9CA3AF] mb-1">최대 손실률 (% · 예: 25)</label>
+                <input id="bcCbDdPct" type="number" min="5" max="95" step="1" value="25" class="w-full px-2.5 py-1.5 rounded bg-[#131722] border border-[#2A2E39] text-white font-mono" />
+              </div>
+              <div>
+                <label class="block text-[10px] text-[#9CA3AF] mb-1">최대 손실금액 ($ · 0이면 미사용)</label>
+                <input id="bcCbMaxLossUsd" type="number" min="0" step="10" value="0" class="w-full px-2.5 py-1.5 rounded bg-[#131722] border border-[#2A2E39] text-white font-mono" />
+              </div>
+            </div>
+          </div>
           <div class="flex items-center justify-between pt-1">
             <span class="text-[11px] text-[#787B86]">서킷브레이커 쿨다운으로 거래가 멈췄을 때:</span>
             <button id="bcResetCooldown" class="px-2.5 py-1 rounded bg-[#1E222D] border border-[#2A2E39] hover:border-[#F59E0B] text-[#FBBF24] font-semibold">🔄 쿨다운 초기화</button>
@@ -5878,7 +5895,10 @@ function _bcSyncVisibility() {
   document.getElementById("bcClaudeWrap")?.classList.toggle("hidden", ai !== "claude");
   const sw = document.getElementById("bcAutoSweep")?.value || "false";
   document.getElementById("bcUidWrap")?.classList.toggle("hidden", sw !== "universal");
+  const cbOn = Boolean(document.getElementById("bcCbEnabled")?.checked);
+  document.getElementById("bcCbWrap")?.classList.toggle("hidden", !cbOn);
 }
+document.getElementById("bcCbEnabled")?.addEventListener("change", _bcSyncVisibility);
 
 function _bcApplySettings(s) {
   if (document.getElementById("bcNetwork")) document.getElementById("bcNetwork").value = s.network || "demo";
@@ -5890,6 +5910,9 @@ function _bcApplySettings(s) {
   if (document.getElementById("bcSweepTo")) document.getElementById("bcSweepTo").value = s.sweep_to_account || "FUND";
   if (document.getElementById("bcSubUid")) document.getElementById("bcSubUid").value = s.sub_uid || "";
   if (document.getElementById("bcMainUid")) document.getElementById("bcMainUid").value = s.main_uid || "";
+  if (document.getElementById("bcCbEnabled")) document.getElementById("bcCbEnabled").checked = Boolean(s.cb_enabled);
+  if (document.getElementById("bcCbDdPct")) document.getElementById("bcCbDdPct").value = Number(s.cb_dd_pct || 25);
+  if (document.getElementById("bcCbMaxLossUsd")) document.getElementById("bcCbMaxLossUsd").value = Number(s.cb_max_loss_usd || 0);
   const sec = s.secrets || {};
   _bcSetBadge("bcBybitKeyBadge", sec.bybit_api_key_set, sec.bybit_api_key_masked);
   _bcSetBadge("bcBybitSecretBadge", sec.bybit_api_secret_set, sec.bybit_api_secret_masked);
@@ -5980,6 +6003,9 @@ async function _bcSaveSettings() {
     sweep_to_account: document.getElementById("bcSweepTo")?.value || "FUND",
     sub_uid: (document.getElementById("bcSubUid")?.value || "").trim(),
     main_uid: (document.getElementById("bcMainUid")?.value || "").trim(),
+    cb_enabled: Boolean(document.getElementById("bcCbEnabled")?.checked),
+    cb_dd_pct: Number(document.getElementById("bcCbDdPct")?.value || 25),
+    cb_max_loss_usd: Number(document.getElementById("bcCbMaxLossUsd")?.value || 0),
     bybit_api_key: (document.getElementById("bcBybitKey")?.value || "").trim(),
     bybit_api_secret: (document.getElementById("bcBybitSecret")?.value || "").trim(),
     gemini_api_key: (document.getElementById("bcGeminiKey")?.value || "").trim(),

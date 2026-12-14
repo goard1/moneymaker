@@ -295,6 +295,7 @@ class RiskParams(BaseModel):
     max_account_effective_leverage: float = 8.0
     max_hold_hours: float = 72.0
     circuit_breaker_dd_pct: float = 0.20
+    circuit_breaker_max_loss_usd: float = 0.0
     circuit_breaker_cooldown_hours: float = 6.0
     profit_sweep: ProfitSweepConfig = Field(default_factory=ProfitSweepConfig)
 

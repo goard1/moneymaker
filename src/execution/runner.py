@@ -90,10 +90,8 @@ def _build_ai_gate(config: AppConfig, force_mock: bool = False) -> AIReviewGate 
 
 
 def _apply_compound_env_override(config: AppConfig) -> None:
-    """Apply optional MONEYMAKER_COMPOUND_MODE env override (ratchet | step10 | fixed)."""
+    """Apply optional MONEYMAKER_COMPOUND_MODE and MONEYMAKER_CB_* env overrides."""
     mode = os.getenv("MONEYMAKER_COMPOUND_MODE", "").strip().lower()
-    if not mode:
-        return
     ps = config.risk.profit_sweep
     if mode == "fixed":
         ps.compound_enabled = False
@@ -110,6 +108,20 @@ def _apply_compound_env_override(config: AppConfig) -> None:
         ps.compound_wallet_pct = 0.10
         ps.compound_max_mult = 5.0
         ps.compound_reset_on_blowup = True
+
+    if os.getenv("MONEYMAKER_CB_ENABLED", "false").strip().lower() in ("1", "true", "yes"):
+        try:
+            dd_pct = float(os.getenv("MONEYMAKER_CB_DD_PCT", "0") or 0)
+            if 1.0 <= dd_pct <= 95.0:
+                config.risk.circuit_breaker_dd_pct = dd_pct / 100.0
+        except ValueError:
+            pass
+        try:
+            max_usd = float(os.getenv("MONEYMAKER_CB_MAX_LOSS_USD", "0") or 0)
+            if max_usd > 0.0:
+                config.risk.circuit_breaker_max_loss_usd = max_usd
+        except ValueError:
+            pass
 
 
 def run_backtest_command(args: argparse.Namespace) -> BacktestResult:
