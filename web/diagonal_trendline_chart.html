@@ -106,6 +106,7 @@
         <svg class="w-3.5 h-3.5 text-[#2962FF]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
         <span>지표</span>
       </button>
+      <button id="btnGuideModal" class="flex items-center gap-1 px-2 py-1 rounded bg-[#131722] border border-[#2A2E39] hover:border-[#38BDF8] text-[#38BDF8] font-semibold shrink-0 transition-colors" title="모든 지표의 원리·활용법·주의사항 배우기">📖 지표백과</button>
 
       <!-- Strategy Overlays -->
       <button id="btnStreet" class="px-2 py-1 rounded font-semibold border border-[#F59E0B]/60 text-[#F59E0B] hover:bg-[#F59E0B]/10 shrink-0 transition-colors" title="스트릿TV 관점">🔥 스트릿</button>
@@ -214,26 +215,30 @@
       <!-- Market Intel, KST Session/Killzone, ATR & Funding HUD -->
       <div id="marketIntelHud" class="shrink-0 px-3 py-1.5 bg-[#0F1420] border-b border-[#2A2E39] flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] font-mono tabular-nums">
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span class="inline-flex items-center gap-1" title="한국시간(KST) 기준 유동성 시간대. 런던(16~19시)과 뉴욕(22:30~01:30) 킬존에 추세가 가장 잘 나옵니다.">
+          <span class="inline-flex items-center gap-1" title="한국시간(KST) 기준 유동성 시간대">
             <span class="text-[#787B86] font-sans">세션</span>
             <strong id="hudSession" class="text-[#38BDF8] font-sans">-</strong>
+            <button data-guide="session" class="ind-guide-btn w-4 h-4 rounded-full bg-[#1E222D] border border-[#2A2E39] hover:border-[#38BDF8] text-[10px] text-[#94A3B8] hover:text-white leading-none flex items-center justify-center" title="세션/킬존 배우기">?</button>
           </span>
           <span class="text-[#2A2E39]">|</span>
-          <span class="inline-flex items-center gap-1" title="최근 14개 캔들의 평균 변동폭(ATR). 손절가는 최소 1×ATR 이상 여유를 두어야 노이즈에 안 털립니다.">
+          <span class="inline-flex items-center gap-1" title="최근 14개 캔들의 평균 변동폭(ATR)">
             <span class="text-[#787B86] font-sans">변동성(ATR14)</span>
             <strong id="hudAtr" class="text-[#E2E8F0]">-</strong>
+            <button data-guide="chkATR" class="ind-guide-btn w-4 h-4 rounded-full bg-[#1E222D] border border-[#2A2E39] hover:border-[#38BDF8] text-[10px] text-[#94A3B8] hover:text-white leading-none flex items-center justify-center" title="ATR 변동성 지표 배우기">?</button>
           </span>
           <span class="text-[#2A2E39]">|</span>
-          <span class="inline-flex items-center gap-1" title="선물 롱/숏 간 8시간마다 주고받는 이자. +0.03% 이상이면 롱 과열(급락 주의), -0.03% 이하면 숏 과열(급등 주의)입니다.">
+          <span class="inline-flex items-center gap-1" title="선물 롱/숏 간 8시간마다 주고받는 이자">
             <span class="text-[#787B86] font-sans">펀딩비</span>
             <strong id="hudFunding" class="text-white">-</strong>
             <span id="hudFundingTimer" class="text-[#787B86]"></span>
             <span id="hudOverheat" class="hidden px-1.5 py-0.5 rounded text-[10px] font-sans font-bold"></span>
+            <button data-guide="funding" class="ind-guide-btn w-4 h-4 rounded-full bg-[#1E222D] border border-[#2A2E39] hover:border-[#38BDF8] text-[10px] text-[#94A3B8] hover:text-white leading-none flex items-center justify-center" title="펀딩비 원리·활용법 배우기">?</button>
           </span>
           <span class="text-[#2A2E39]">|</span>
-          <span class="inline-flex items-center gap-1" title="현재 선물 시장에 쌓여있는 미결제 계약 규모(OI). 가격 상승 + OI 증가면 신규 매수세 유입을 뜻합니다.">
+          <span class="inline-flex items-center gap-1" title="현재 선물 시장에 쌓여있는 미결제 계약 규모(OI)">
             <span class="text-[#787B86] font-sans">OI</span>
             <strong id="hudOi" class="text-[#CBD5E1]">-</strong>
+            <button data-guide="oi" class="ind-guide-btn w-4 h-4 rounded-full bg-[#1E222D] border border-[#2A2E39] hover:border-[#38BDF8] text-[10px] text-[#94A3B8] hover:text-white leading-none flex items-center justify-center" title="미결제약정(OI) 배우기">?</button>
           </span>
           <span class="hidden lg:inline-flex items-center gap-1">
             <span class="text-[#787B86] font-sans">24h 거래대금</span>
@@ -1343,6 +1348,32 @@
               <input id="chkADX" type="checkbox" class="accent-[#2962FF]" /> <span>ADX / DMI (14)</span>
             </label>
           </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Indicator Learning Guide Popup Modal -->
+  <div id="indicatorGuideModal" class="hidden fixed inset-0 z-[60] bg-black/75 flex items-center justify-center p-4">
+    <div class="w-full max-w-2xl bg-[#131722] border border-[#2A2E39] rounded-xl shadow-2xl overflow-hidden text-xs flex flex-col max-h-[85vh]">
+      <div class="flex items-center justify-between px-4 py-3 border-b border-[#2A2E39] bg-[#1E222D] shrink-0">
+        <div class="flex items-center gap-2">
+          <span class="text-base">📖</span>
+          <span id="igModalTitle" class="font-extrabold text-sm text-white">지표 백과사전 · 원리 &amp; 실전 활용법</span>
+          <span id="igCategoryBadge" class="px-2 py-0.5 rounded bg-[#2962FF]/20 border border-[#2962FF]/40 text-[#93C5FD] text-[10px] font-bold">학습 가이드</span>
+        </div>
+        <button id="closeIndicatorGuideModal" class="px-2 py-0.5 text-[#787B86] hover:text-white text-sm">✕</button>
+      </div>
+      <div class="p-3 border-b border-[#2A2E39] bg-[#0B0F17] shrink-0 space-y-2">
+        <input id="igSearchInput" type="text" placeholder="배우고 싶은 지표 검색 (예: RSI, 펀딩비, 일목균형표, SMC, 볼린저...)" class="w-full px-3 py-1.5 rounded bg-[#131722] border border-[#2A2E39] text-xs text-white focus:outline-none focus:border-[#38BDF8]" />
+        <div id="igQuickTabs" class="flex items-center gap-1.5 overflow-x-auto tv-scroll pb-1"></div>
+      </div>
+      <div id="igBody" class="p-4 overflow-y-auto tv-scroll space-y-3 leading-relaxed"></div>
+      <div class="flex items-center justify-between px-4 py-2.5 border-t border-[#2A2E39] bg-[#1E222D] shrink-0">
+        <span class="text-[11px] text-[#787B86]">💡 지표는 2~3개만 조합해 쓰는 것이 가장 깔끔합니다.</span>
+        <div class="flex items-center gap-2">
+          <button id="igToggleChartBtn" class="hidden px-3 py-1.5 rounded-lg font-bold bg-[#2962FF] hover:bg-[#1E53E5] text-white text-xs"></button>
+          <button id="igCloseBtn2" class="px-3 py-1.5 rounded-lg font-semibold bg-[#131722] border border-[#2A2E39] hover:border-[#38BDF8] text-[#D1D4DC] text-xs">닫기</button>
         </div>
       </div>
     </div>
@@ -7179,6 +7210,311 @@ setInterval(fetchBotState, 3000);
 setInterval(fetchWatchlist, 10000);
 // Attempt OKX live connection gracefully; falls back cleanly to embedded real data if CSP blocks
 connectLive();
+
+// ==================== INDICATOR LEARNING GUIDE POPUP ====================
+const INDICATOR_GUIDES = {
+  funding: {
+    title: "펀딩비 (Funding Rate)",
+    cat: "실전 선물 수급",
+    summary: "선물 가격이 현물과 크게 벌어지지 않도록 롱/숏 포지션 보유자끼리 8시간마다 주고받는 이자입니다.",
+    principle: "선물에 롱(매수)이 몰려 선물 가격이 현물보다 비싸지면 펀딩비가 플러스(+)가 되어 롱이 숏에게 이자를 줍니다. 반대로 숏이 몰리면 마이너스(-)가 되어 숏이 롱에게 이자를 줍니다.",
+    usage: "① +0.01% 부근은 정상 수급입니다. ② +0.03% 이상이면 롱 쏠림 과열, -0.03% 이하면 숏 쏠림 과열 신호로 해석합니다. ③ 과열 구간에서는 추격 매수/매도를 피하고 반대 방향 스퀴즈(강제청산 연쇄)를 경계합니다.",
+    caution: "펀딩비가 높다고 바로 반전하는 것은 아닙니다. 강한 상승장에서는 +0.05%를 유지한 채 더 오르기도 하므로 지지선 이탈과 함께 확인하세요.",
+  },
+  oi: {
+    title: "미결제약정 (Open Interest · OI)",
+    cat: "실전 선물 수급",
+    summary: "현재 선물 시장에서 청산되지 않고 열려 있는 전체 포지션 계약 규모입니다.",
+    principle: "신규 진입이 늘어나면 OI가 증가하고, 기존 포지션이 익절·손절·청산으로 닫히면 OI가 감소합니다. 거래량은 '하루 거래 횟수', OI는 '현재 판에 남아있는 판돈'입니다.",
+    usage: "① 가격 상승 + OI 증가 = 진짜 신규 매수세 유입(추세 지속). ② 가격 상승 + OI 감소 = 숏 손절(숏 커버링)에 의한 반등(힘이 약할 수 있음). ③ 가격 횡보 + OI 급증 = 곧 큰 변동성 폭발 예고.",
+    caution: "OI만으로는 롱이 많은지 숏이 많은지 알 수 없으므로 펀딩비·가격 방향과 세트로 봐야 합니다.",
+  },
+  session: {
+    title: "글로벌 매매 세션 & 킬존 (KST)",
+    cat: "실전 선물 수급",
+    summary: "전 세계 기관·트레이더들이 깨어 거래하는 시간대에 따라 코인 시장의 변동성과 가짜 움직임 비율이 달라집니다.",
+    principle: "아시아(09~16시)는 상대적으로 유동성이 적어 박스권·휩쏘가 잦습니다. 런던 오픈(16~19:30)과 뉴욕 오픈(22:30~01:30)은 거래량이 폭증하는 '킬존(Killzone)'으로 방향성이 뚜렷해집니다.",
+    usage: "① 아시아 장에서 만든 고점/저점을 런던·뉴욕 오픈 때 한 번 털고(스윕) 진짜 추세가 출발하는 패턴이 매우 흔합니다. ② 초보자는 방향이 확실히 잡히는 16시 이후·22:30 이후 매매가 유리합니다.",
+    caution: "새벽 2시 이후·주말에는 호가가 얇아 급등락 휩쏘가 잦으므로 무리한 레버리지 진입을 피하세요.",
+  },
+  chkRSI: {
+    title: "RSI (14) · 상대강도지수",
+    cat: "오실레이터 · 변동성",
+    chk: "chkRSI",
+    summary: "최근 14개 캔들 동안 '오른 힘'과 '내린 힘'의 비율을 0~100 숫자로 나타낸 과열/침체 지표입니다.",
+    principle: "평균 상승폭 ÷ (평균 상승폭 + 평균 하락폭) × 100으로 계산합니다. 상승 캔들이 압도적이면 70 이상, 하락 캔들이 압도적이면 30 이하로 내려갑니다.",
+    usage: "① 박스권에서는 RSI 30 이하 과매도에서 분할 매수, 70 이상 과매수에서 익절 참고. ② 실전 고수들이 가장 많이 쓰는 것은 '다이버전스': 가격은 저점을 낮추는데 RSI 저점이 높아지면(상승 다이버전스) 반등 확률이 큽니다.",
+    caution: "강한 상승 추세장에서는 RSI 70~85에 오래 머물며 계속 오릅니다. RSI가 70 넘었다고 무조건 숏을 치면 크게 물릴 수 있습니다.",
+  },
+  chkMACD: {
+    title: "MACD (12, 26, 9)",
+    cat: "오실레이터 · 변동성",
+    chk: "chkMACD",
+    summary: "단기(12) 이평선과 장기(26) 이평선의 거리 차이를 통해 추세의 방향과 모멘텀 전환을 봅니다.",
+    principle: "MACD선 = EMA(12) - EMA(26), 시그널선 = MACD의 9일 EMA, 히스토그램 = 두 선의 차이입니다.",
+    usage: "① MACD선이 시그널선을 아래에서 위로 뚫으면(골든크로스) 상승 전환, 위에서 아래로 뚫으면(데드크로스) 하락 전환. ② 0선 위에서 골든크로스면 신뢰도가 훨씬 높습니다.",
+    caution: "이평선 기반이라 횡보장에서는 크로스 신호가 잦아 속임수(휩쏘)가 많습니다. 추세장이나 1H·4H 큰 봉에서 보세요.",
+  },
+  chkStoch: {
+    title: "스토캐스틱 (Stochastic 14, 3, 3)",
+    cat: "오실레이터 · 변동성",
+    chk: "chkStoch",
+    summary: "최근 14개 봉의 최고가~최저가 범위 중 현재 종가가 어디쯤 위치해 있는지(%)를 봅니다.",
+    principle: "%K(빠른 선)와 %D(느린 선) 두 선이 0~100 사이를 오가며, 20 이하는 바닥권, 80 이상은 천장권으로 봅니다.",
+    usage: "① 20 이하 침체 구간에서 %K가 %D를 상향 돌파할 때 단기 반등 진입. ② 80 이상에서 하향 돌파할 때 단기 익절 참고.",
+    caution: "RSI보다 훨씬 민감해서 신호가 자주 나옵니다. 큰 추세 방향(EMA200/Top-Down)과 같은 방향 신호만 골라 쓰세요.",
+  },
+  chkATR: {
+    title: "ATR (14) · 평균 실제 변동폭",
+    cat: "오실레이터 · 변동성",
+    chk: "chkATR",
+    summary: "최근 14개 캔들이 평균적으로 한 봉당 몇 달러(또는 몇 %)씩 움직이는지 재는 변동성 자(Ruler)입니다.",
+    principle: "캔들의 고가-저가 폭과 전 봉 종가 대비 갭을 모두 반영한 True Range의 14일 평균입니다. 방향은 알려주지 않고 '움직임의 크기'만 알려줍니다.",
+    usage: "① 손절가 설정의 기준: 손절폭이 최소 1×ATR ~ 1.5×ATR 이상이어야 평범한 노이즈 흔들기에 안 털립니다. ② ATR이 평소보다 너무 낮으면 횡보 수렴 중(곧 큰 방향성 출현 예고).",
+    caution: "ATR이 커졌다는 것은 변동성이 커졌다는 뜻이므로 레버리지·진입 수량을 평소보다 줄여야 안전합니다.",
+  },
+  chkADX: {
+    title: "ADX / DMI (14) · 추세 강도",
+    cat: "오실레이터 · 변동성",
+    chk: "chkADX",
+    summary: "지금 시장이 '추세장'인지 '횡보장'인지를 0~100 숫자로 판별해 주는 지표입니다.",
+    principle: "+DI(상승 힘)와 -DI(하락 힘)의 차이를 평활화해 ADX를 구합니다. 방향이 아니라 '추세의 힘'을 잽니다.",
+    usage: "① ADX 20 이하: 횡보장(박스권 매매·역추세 유리). ② ADX 25 이상 상승 중: 강한 추세장(돌파·눌림목 추세추종 유리, 역추세 물타기 금지!).",
+    caution: "하락장에서도 추세가 강하면 ADX가 40 이상으로 올라갑니다. 상승/하락 방향은 +DI와 -DI 위치로 구분하세요.",
+  },
+  chkVol: {
+    title: "거래량 (Volume)",
+    cat: "오실레이터 · 변동성",
+    chk: "chkVol",
+    summary: "해당 캔들 동안 체결된 매수·매도 총량으로, 움직임의 '진실성'을 검증합니다.",
+    principle: "가격이 주요 지지/저항선을 돌파할 때 거래량이 평균보다 2배 이상 터져야 세력/기관이 참여한 진짜 돌파로 인정받습니다.",
+    usage: "① 거래량 실린 돌파 = 신뢰도 높음. ② 거래량 없는 급등/급락 = 세력 설거지 또는 유동성 부족 휩쏘일 가능성 높음. ③ 하락 끝자락에 역대급 거래량(클라이맥스)이 터지면 바닥 신호일 수 있습니다.",
+    caution: "캔들 색이 빨강이라고 매도만 있는 게 아니라 체결된 거래 총량을 보여줍니다.",
+  },
+  chkEma: {
+    title: "EMA 20 / 50 / 200 (지수이동평균)",
+    cat: "추세 · 오버레이",
+    chk: "chkEma",
+    summary: "최근 가격에 더 큰 가중치를 주어 평균 가격 흐름을 선으로 그린 가장 기본적인 추세 지표입니다.",
+    principle: "EMA20은 단기 추세(생명선), EMA50은 중기 추세, EMA200은 장기 대세(기관 기준선) 역할을 합니다.",
+    usage: "① 정배열(20 > 50 > 200)에서는 눌림목 롱 위주, 역배열에서는 반등 숏 위주. ② 상승장에서 가격이 EMA20이나 EMA50에 닿고 지지 캔들이 나오면 가장 교과서적인 눌림목 매수 자리입니다.",
+    caution: "완벽한 횡보장에서는 이평선들이 꼬이면서 가짜 돌파가 계속 나오므로 박스권에서는 참고만 하세요.",
+  },
+  chkEma50: { title: "EMA 50 (중기 지수이동평균)", cat: "추세 · 오버레이", chk: "chkEma50", summary: "중기 추세의 중심축으로, 1H·4H 차트에서 강한 눌림목 지지/저항 역할을 자주 합니다.", principle: "최근 50개 캔들의 지수 가중 평균입니다.", usage: "EMA20이 깨진 후 2차 방어선(눌림목 매수 타점)으로 많이 활용합니다.", caution: "추세 방향이 아래로 꺾인 상태에서는 저항선으로 바뀝니다." },
+  chkEma200: { title: "EMA 200 (장기 추세선)", cat: "추세 · 오버레이", chk: "chkEma200", summary: "전 세계 트레이더와 알고리즘이 가장 많이 보는 '강세장 vs 약세장' 분기선입니다.", principle: "최근 200개 캔들의 지수 가중 평균입니다.", usage: "가격이 EMA200 위에 있으면 롱 우위, 아래에 있으면 숏 우위로 큰 방향을 잡습니다.", caution: "단타 1분봉보다 15m·1h·4h·1d에서 신뢰도가 훨씬 높습니다." },
+  chkSma20: { title: "SMA 20 (단순이동평균)", cat: "추세 · 오버레이", chk: "chkSma20", summary: "최근 20개 종가를 똑같은 비중으로 평균 낸 선이며, 볼린저밴드의 중심선과 같습니다.", principle: "최근 20봉 종가의 산술 평균입니다.", usage: "EMA20보다 반응이 약간 부드러워 단기 추세 유지 여부를 볼 때 씁니다.", caution: "급등락 직후에는 EMA보다 반응이 한 박자 느립니다." },
+  chkBB: {
+    title: "볼린저밴드 (Bollinger Bands)",
+    cat: "추세 · 오버레이",
+    chk: "chkBB",
+    summary: "중심선(20 SMA) 위아래로 표준편차(2배) 폭만큼 밴드를 그려 가격의 '정상 변동 범위'를 보여줍니다.",
+    principle: "통계적으로 가격의 약 95%가 상단~하단 밴드 안에서 움직입니다. 변동성이 줄면 밴드가 좁아지고(스퀴즈), 커지면 넓어집니다.",
+    usage: "① 밴드가 좁아진 '스퀴즈' 이후 한쪽으로 뚫리면 큰 추세가 시작됩니다. ② 횡보장에서는 하단 터치 매수·상단 터치 익절로 활용합니다.",
+    caution: "상단 밴드를 타고 계속 오르는 '밴드 워킹' 때는 상단 터치라고 숏 치면 큰일납니다.",
+  },
+  chkKeltner: {
+    title: "켈트너 채널 (Keltner Channels)",
+    cat: "추세 · 오버레이",
+    chk: "chkKeltner",
+    summary: "EMA(20) 중심선 위아래로 ATR(변동폭)을 더해 그린 채널로, 볼린저밴드보다 부드럽습니다.",
+    principle: "볼린저밴드는 표준편차를 쓰고, 켈트너 채널은 ATR(1.5배)을 사용합니다.",
+    usage: "볼린저밴드가 켈트너 채널 안으로 쏙 들어가면 '에너지 압축(스퀴즈)' 상태이며, 곧 폭발적인 방향성이 나옵니다.",
+    caution: "단독 진입보다는 볼린저밴드 또는 추세 확인용으로 같이 볼 때 위력이 큽니다.",
+  },
+  chkIchimoku: {
+    title: "일목균형표 (구름대 · Ichimoku)",
+    cat: "추세 · 오버레이",
+    chk: "chkIchimoku",
+    summary: "미래 지지/저항 영역인 '구름대(Cloud)'와 전환선/기준선으로 추세와 매물대를 한눈에 봅니다.",
+    principle: "단기(9)·중기(26)·장기(52) 균형점을 계산해 26봉 앞선 미래에 구름대를 미리 그려놓습니다.",
+    usage: "① 캔들이 구름대 위에 있으면 상승장(구름이 지지대), 아래에 있으면 하락장(구름이 저항대), 구름 안은 혼조세. ② 얇은 구름대는 뚫기 쉽고, 두꺼운 구름대는 강한 지지/저항이 됩니다.",
+    caution: "구름대 안에서 잦은 매매는 손절만 늘어나므로 구름 위/아래 이탈을 기다리는 인내가 좋습니다.",
+  },
+  chkSupertrend: {
+    title: "슈퍼트렌드 (Supertrend)",
+    cat: "추세 · 오버레이",
+    chk: "chkSupertrend",
+    summary: "ATR 변동성을 기반으로 현재 상승 추세(초록선)인지 하락 추세(빨간선)인지 직관적으로 알려줍니다.",
+    principle: "중간값 ± (ATR × 배수)로 계산하며, 가격이 선을 뚫을 때까지 추세를 유지합니다.",
+    usage: "① 초록선으로 바뀌면 롱 관점, 빨간선으로 바뀌면 숏 관점. ② 수익 중인 포지션의 트레일링 스탑(익절 보호선)으로 쓰기 매우 좋습니다.",
+    caution: "박스권 횡보장에서는 초록/빨강이 자주 바뀌므로 ADX 20 이하일 때는 끄거나 무시하세요.",
+  },
+  chkVWAP: {
+    title: "VWAP (거래량 가중 평균가)",
+    cat: "추세 · 오버레이",
+    chk: "chkVWAP",
+    summary: "오늘 하루 동안 실제로 돈이 가장 많이 실려 거래된 '기관들의 평균 매수 단가'입니다.",
+    principle: "단순 가격 평균이 아니라 (가격 × 거래량)의 누적 합계를 총 거래량으로 나눈 값입니다.",
+    usage: "① 기관 알고리즘은 가격이 VWAP 아래로 싸지면 매수하고, 위에서 비싸지면 매도하는 경향이 있습니다. ② 데이트레이딩에서 VWAP 지지/돌파는 핵심 타점입니다.",
+    caution: "단기(1m·5m·15m) 데이트레이딩에 특화된 지표이며, 일봉/주봉 스윙에는 적합하지 않습니다.",
+  },
+  chkPSAR: {
+    title: "파라볼릭 SAR (Parabolic SAR)",
+    cat: "추세 · 오버레이",
+    chk: "chkPSAR",
+    summary: "캔들 위아래에 점(Dot)을 찍어 추세 방향과 익절/손절 기준점을 보여줍니다.",
+    principle: "추세가 이어질수록 가속 변수가 커져 점들이 가격에 점점 바짝 따라붙습니다.",
+    usage: "점이 캔들 아래에 있으면 상승 추세, 위에 있으면 하락 추세이며, 점이 반대로 넘어가는 순간을 청산 신호로 씁니다.",
+    caution: "횡보장에서 점이 위아래로 잦게 뒤집히므로 추세 확인 지표와 함께 쓰세요.",
+  },
+  chkPivotPts: {
+    title: "피벗 포인트 (P / R1·R2 / S1·S2)",
+    cat: "추세 · 오버레이",
+    chk: "chkPivotPts",
+    summary: "전날 고·저·종가를 바탕으로 오늘 가격이 부딪히기 쉬운 지지선(S)과 저항선(R)을 자동 계산합니다.",
+    principle: "P = (전일 고+저+종)/3 을 기준으로 위쪽 저항 R1·R2, 아래쪽 지지 S1·S2를 산출합니다.",
+    usage: "전 세계 데이트레이더들이 같은 선을 보기 때문에 P, R1, S1 부근에서 실제로 반등/저항이 잘 나옵니다.",
+    caution: "강한 뉴스가 나오면 R2·S2도 한 번에 뚫릴 수 있으므로 반전 캔들을 확인하고 진입하세요.",
+  },
+  chkTrendlines: {
+    title: "빗각 (자동 추세선 · Trendline)",
+    cat: "추세 · 오버레이",
+    chk: "chkTrendlines",
+    summary: "최근 주요 고점들과 저점들을 대각선으로 연결해 돌파와 리테스트 지점을 자동으로 그려줍니다.",
+    principle: "스윙 하이(고점)끼리 연결해 하락 저항 빗각을, 스윙 로우(저점)끼리 연결해 상승 지지 빗각을 찾습니다.",
+    usage: "하락 빗각을 강하게 상향 돌파한 뒤, 그 빗각 위를 다시 밟고 지지를 확인(리테스트)할 때가 손익비 최고의 롱 자리입니다.",
+    caution: "꼬리만 살짝 뚫고 다시 선 안으로 돌아오면 가짜 돌파(페이크아웃)일 수 있으니 캔들 종가 마감을 보세요.",
+  },
+  chkBox: { title: "박스권 (Range Box)", cat: "추세 · 오버레이", chk: "chkBox", summary: "최근 가격이 갇혀서 오르내리는 상단 저항과 하단 지지 범위를 사각형으로 표시합니다.", principle: "일정 기간의 스윙 고점과 저점 밀집 구간을 자동 탐지합니다.", usage: "박스 하단 매수·상단 매도 전략이나, 박스 상단 돌파 후 안착 시 추세 추종 진입에 씁니다.", caution: "박스가 길수록 돌파 시 시세가 크게 터집니다." },
+  chkPivots: { title: "피벗 H/L (스윙 고점·저점)", cat: "추세 · 오버레이", chk: "chkPivots", summary: "차트에서 꺾인 주요 고점(H)과 저점(L) 꼭짓점을 표시해 파동 구조를 쉽게 읽게 해줍니다.", principle: "좌우 N개 캔들보다 높거나 낮은 극값을 찾습니다.", usage: "고점·저점이 계속 높아지면(HH·HL) 상승 추세, 낮아지면(LH·LL) 하락 추세로 판별합니다.", caution: "추세 전환은 직전 주요 저점/고점이 깨질 때 발생합니다." },
+  chkAthFib: { title: "ATH 피보나치 계단 (XH~X1 · 2층)", cat: "추세 · 오버레이", chk: "chkAthFib", summary: "역대 최고가/주요 파동 기준 피보나치 비율 구간을 계단식으로 표시해 목표가와 눌림 자리를 봅니다.", principle: "0.236 / 0.382 / 0.5 / 0.618 / 0.786 등 핵심 피보나치 되돌림 비율을 활용합니다.", usage: "0.5~0.618 구간(골든존)은 되돌림 반등이 가장 잘 나오는 핵심 매수대입니다.", caution: "항상 큰 추세(4H/1D) 방향과 맞을 때 효과가 좋습니다." },
+  chkSqzMom: { title: "#1 Squeeze Momentum [LB]", cat: "스페셜 TOP10", chk: "chkSqzMom", summary: "볼린저밴드와 켈트너 채널을 결합해 에너지가 압축된 뒤 어느 방향으로 터지는지 보여줍니다.", principle: "압축 구간(빨간 점) 이후 압축 해제(초록 점) 시 히스토그램 방향(초록/빨강)으로 강한 추세가 나옵니다.", usage: "점 색이 풀리면서 밝은 초록 막대가 커지면 롱 추세 시작, 밝은 빨강 막대가 커지면 숏 추세 시작.", caution: "막대 색이 연해지면 모멘텀이 약해지므로 분할 익절 신호로 봅니다." },
+  chkWaveTrend: { title: "#2 WaveTrend [LB]", cat: "스페셜 TOP10", chk: "chkWaveTrend", summary: "RSI보다 부드럽고 노이즈가 적은 과매수·과매도 오실레이터로 고점/저점 타이밍을 잡습니다.", principle: "HLC3 가격의 이중 지수평활을 통해 파동 전환점을 추출합니다.", usage: "-50/-60 이하 깊은 침체권에서 골든크로스(초록 점) 시 매수, +50/+60 이상에서 데드크로스(빨간 점) 시 매도 참고.", caution: "단독 사용보다 지지/저항 매물대와 겹칠 때 승률이 급상승합니다." },
+  chkSMC: { title: "#3 Smart Money Concepts (SMC)", cat: "스페셜 TOP10", chk: "chkSMC", summary: "기관/세력의 흔적인 BOS(추세지속), CHoCH(추세전환), FVG(빈틈), 오더블록(OB)을 표시합니다.", principle: "직전 스윙 고·저점 돌파로 구조 변화를 읽고, 급등락 중 거래가 비어 있는 구간(FVG)을 되돌림 타점으로 잡습니다.", usage: "CHoCH(구조 전환) 발생 후 가격이 FVG나 OB(오더블록)까지 되돌아올 때 진입하는 것이 정석입니다.", caution: "작은 분봉(1m)보다 15m·1H·4H 구조에서 훨씬 정확합니다." },
+  chkVPVR: { title: "#4 VPVR 매물대 (볼륨 프로파일)", cat: "스페셜 TOP10", chk: "chkVPVR", summary: "현재 화면에 보이는 가격대별로 '어느 가격에서 거래가 가장 많이 터졌는지' 가로 막대로 보여줍니다.", principle: "거래량이 가장 많이 쌓인 가격대(POC)는 강력한 자석이자 지지/저항 매물대 역할을 합니다.", usage: "매물대가 두꺼운 구간(HVN)은 뚫기 어렵고 지지가 잘 되며, 매물대가 빈 구간(LVN)은 가격이 빠르게 통과합니다.", caution: "차트를 확대/축소하면 보이는 구간 기준으로 매물대가 다시 계산됩니다." },
+  chkMMAR: { title: "#5 Madrid MA Ribbon", cat: "스페셜 TOP10", chk: "chkMMAR", summary: "단기부터 장기까지 여러 이동평균선을 리본처럼 펼쳐 추세의 건강 상태를 색으로 보여줍니다.", principle: "5~100기간 이평선들이 순서대로 펼쳐지면 초록/파랑, 뒤집히면 빨강으로 표시합니다.", usage: "리본이 부채꼴로 예쁘게 펼쳐지면 강한 추세 중이며, 리본이 한 점으로 모이면 추세 전환 임박 신호입니다.", caution: "추세가 시작된 뒤 확인용으로 매우 좋습니다." },
+  chkVixFix: { title: "#6 Williams Vix Fix (바닥 탐지기)", cat: "스페셜 TOP10", chk: "chkVixFix", summary: "공포 투매가 극에 달해 단기 바닥이 나올 확률이 높은 순간을 막대로 포착합니다.", principle: "최근 22일 고가 대비 현재 저가의 하락 공포 폭을 표준편차와 비교해 급등 스파이크를 잡습니다.", usage: "초록/라임색 큰 막대가 뜬 뒤 진정될 때 분할 매수 바닥 후보로 참고합니다.", caution: "폭락장에서 1차 바닥 신호 후 한 번 더 빠질 수 있으므로 반드시 분할 접근하세요." },
+  chkSSL: { title: "#7 SSL Channel", cat: "스페셜 TOP10", chk: "chkSSL", summary: "고가 이평선과 저가 이평선 두 개가 교차하며 추세 전환을 깔끔하게 보여주는 채널 지표입니다.", principle: "고가 SMA와 저가 SMA의 상하 교차를 추적합니다.", usage: "상승 채널(초록 > 빨강) 유지 시 롱 홀딩, 교차 하락 시 청산 또는 숏 전환.", caution: "횡보장에서 교차가 잦을 수 있으니 1H 이상에서 추천합니다." },
+  chkHull: { title: "#8 Hull Suite (HMA)", cat: "스페셜 TOP10", chk: "chkHull", summary: "일반 이평선보다 지연(렉)을 대폭 줄여 가격 변화를 가장 빠르게 따라가는 스마트 이평선입니다.", principle: "가중이동평균(WMA)을 이중으로 조합해 후행성을 제거합니다.", usage: "선 색이 초록으로 바뀔 때 롱, 빨강으로 바뀔 때 숏/익절 기준으로 씁니다.", caution: "반응이 빠른 만큼 짧은 노이즈에도 색이 바뀔 수 있습니다." },
+  chkCMF: { title: "#9 Chaikin Money Flow (CMF)", cat: "스페셜 TOP10", chk: "chkCMF", summary: "실제 돈(자금)이 시장에 들어오는지(매집) 빠져나가는지(분산)를 -1 ~ +1 사이로 보여줍니다.", principle: "캔들 종가가 고가 쪽에서 마감하면서 거래량이 실리면 +, 저가 쪽이면 -로 누적합니다.", usage: "0선 위(+0.05 이상) 유지 시 매수세 우위, 가격은 횡보하는데 CMF가 오르면 세력 매집 신호.", caution: "단독 신호보다 돌파 시 진위 여부 확인용으로 쓰세요." },
+  chkWAE: { title: "#10 Waddah Attar Explosion", cat: "스페셜 TOP10", chk: "chkWAE", summary: "지루한 횡보가 끝나고 진짜 변동성이 '폭발'하는 순간을 포착하는 지표입니다.", principle: "MACD 변화량과 볼린저밴드 폭을 비교해 폭발선(노란선)을 돌파하는지 봅니다.", usage: "막대가 노란 폭발선 위로 솟구칠 때만 추세 진입하고, 폭발선 아래에 있으면 관망(매매 금지)합니다.", caution: "불필요한 횡보장 매매를 걸러내는 필터로 최고입니다." },
+};
+
+const _igOrder = ["funding", "oi", "session", "chkRSI", "chkMACD", "chkStoch", "chkATR", "chkADX", "chkVol", "chkEma", "chkBB", "chkIchimoku", "chkSupertrend", "chkVWAP", "chkTrendlines", "chkSMC", "chkVPVR", "chkSqzMom", "chkWaveTrend", "chkWAE"];
+
+function _renderIgTabs(filterText = "", activeKey = "funding") {
+  const tabsEl = document.getElementById("igQuickTabs");
+  if (!tabsEl) return;
+  const q = String(filterText || "").trim().toLowerCase();
+  const keys = Object.keys(INDICATOR_GUIDES).filter(k => {
+    if (!q) return true;
+    const g = INDICATOR_GUIDES[k];
+    return (g.title + " " + g.cat + " " + g.summary).toLowerCase().includes(q);
+  });
+  keys.sort((a, b) => {
+    const ia = _igOrder.indexOf(a), ib = _igOrder.indexOf(b);
+    return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+  });
+  tabsEl.innerHTML = keys.map(k => {
+    const g = INDICATOR_GUIDES[k];
+    const shortName = g.title.split("·")[0].split("(")[0].trim();
+    const active = k === activeKey;
+    const cls = active
+      ? "bg-[#2962FF] border-[#2962FF] text-white"
+      : "bg-[#131722] border-[#2A2E39] text-[#CBD5E1] hover:border-[#38BDF8]";
+    return `<button data-ig-key="${k}" class="ig-tab-chip shrink-0 px-2.5 py-1 rounded-full border text-[11px] font-semibold transition-colors ${cls}">${shortName}</button>`;
+  }).join("");
+  tabsEl.querySelectorAll(".ig-tab-chip").forEach(btn => {
+    btn.addEventListener("click", () => openIndicatorGuide(btn.dataset.igKey));
+  });
+}
+
+function openIndicatorGuide(key) {
+  const modal = document.getElementById("indicatorGuideModal");
+  if (!modal) return;
+  const targetKey = INDICATOR_GUIDES[key] ? key : "funding";
+  const g = INDICATOR_GUIDES[targetKey];
+  modal.dataset.activeKey = targetKey;
+
+  const titleEl = document.getElementById("igModalTitle");
+  const catEl = document.getElementById("igCategoryBadge");
+  const bodyEl = document.getElementById("igBody");
+  const toggleBtn = document.getElementById("igToggleChartBtn");
+  const searchVal = document.getElementById("igSearchInput")?.value || "";
+
+  if (titleEl) titleEl.textContent = g.title;
+  if (catEl) catEl.textContent = g.cat;
+  _renderIgTabs(searchVal, targetKey);
+
+  if (bodyEl) {
+    bodyEl.innerHTML = `
+      <div class="p-3.5 rounded-xl bg-[#1E222D] border border-[#2A2E39]">
+        <div class="text-[11px] font-bold text-[#38BDF8] mb-1">📌 한 줄 요약 (이게 뭔가요?)</div>
+        <div class="text-[#F1F5F9] text-xs font-medium">${g.summary}</div>
+      </div>
+      <div class="p-3.5 rounded-xl bg-[#0B0F17] border border-[#2A2E39]">
+        <div class="text-[11px] font-bold text-[#A78BFA] mb-1">⚙️ 작동 원리 (어떻게 계산되나요?)</div>
+        <div class="text-[#CBD5E1] text-xs">${g.principle}</div>
+      </div>
+      <div class="p-3.5 rounded-xl bg-[#089981]/10 border border-[#089981]/40">
+        <div class="text-[11px] font-bold text-[#34D399] mb-1">🎯 실전 매매 활용법 (보통 어떻게 쓰나요?)</div>
+        <div class="text-[#E2E8F0] text-xs">${g.usage}</div>
+      </div>
+      <div class="p-3.5 rounded-xl bg-[#F59E0B]/10 border border-[#F59E0B]/40">
+        <div class="text-[11px] font-bold text-[#FBBF24] mb-1">⚠️ 초보자 주의사항 &amp; 함정</div>
+        <div class="text-[#FDE68A] text-xs">${g.caution}</div>
+      </div>
+    `;
+  }
+
+  if (toggleBtn) {
+    const chk = g.chk ? document.getElementById(g.chk) : null;
+    if (chk) {
+      toggleBtn.classList.remove("hidden");
+      toggleBtn.textContent = chk.checked ? "✅ 차트에서 이 지표 끄기" : "📈 차트에 이 지표 켜기";
+      toggleBtn.onclick = () => {
+        chk.checked = !chk.checked;
+        chk.dispatchEvent(new Event("change"));
+        toggleBtn.textContent = chk.checked ? "✅ 차트에서 이 지표 끄기" : "📈 차트에 이 지표 켜기";
+      };
+    } else {
+      toggleBtn.classList.add("hidden");
+    }
+  }
+
+  modal.classList.remove("hidden");
+}
+
+function _closeIndicatorGuide() {
+  document.getElementById("indicatorGuideModal")?.classList.add("hidden");
+}
+
+document.getElementById("btnGuideModal")?.addEventListener("click", () => openIndicatorGuide("funding"));
+document.getElementById("closeIndicatorGuideModal")?.addEventListener("click", _closeIndicatorGuide);
+document.getElementById("igCloseBtn2")?.addEventListener("click", _closeIndicatorGuide);
+document.getElementById("indicatorGuideModal")?.addEventListener("click", e => {
+  if (e.target.id === "indicatorGuideModal") _closeIndicatorGuide();
+});
+document.getElementById("igSearchInput")?.addEventListener("input", e => {
+  const modal = document.getElementById("indicatorGuideModal");
+  _renderIgTabs(e.target.value, modal?.dataset.activeKey || "funding");
+});
+
+document.querySelectorAll(".ind-guide-btn").forEach(btn => {
+  btn.addEventListener("click", e => {
+    e.preventDefault();
+    e.stopPropagation();
+    openIndicatorGuide(btn.dataset.guide);
+  });
+});
+
+// Auto-inject '?' learning button on every indicator item inside #indicatorsModal
+document.querySelectorAll("#indicatorsModal .ind-item").forEach(lbl => {
+  const input = lbl.querySelector("input[type='checkbox']");
+  if (!input || !INDICATOR_GUIDES[input.id]) return;
+  lbl.classList.add("justify-between");
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.textContent = "?";
+  btn.title = "이 지표 설명·원리·활용법 배우기";
+  btn.className = "ml-auto shrink-0 w-4 h-4 rounded-full bg-[#1E222D] border border-[#2A2E39] hover:border-[#38BDF8] text-[10px] font-bold text-[#94A3B8] hover:text-white flex items-center justify-center";
+  btn.addEventListener("click", e => {
+    e.preventDefault();
+    e.stopPropagation();
+    openIndicatorGuide(input.id);
+  });
+  lbl.appendChild(btn);
+});
 </script>
 </body>
 </html>
