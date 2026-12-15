@@ -113,6 +113,8 @@
       <button id="btnSehui" class="px-2 py-1 rounded font-semibold border border-[#06b6d4]/60 text-[#06b6d4] hover:bg-[#06b6d4]/10 shrink-0 transition-colors" title="세희클럽 관점">🛡️ 세희</button>
       <button id="btnDamus" class="px-2 py-1 rounded font-semibold border border-[#a855f7]/60 text-[#a855f7] hover:bg-[#a855f7]/10 shrink-0 transition-colors" title="다무스 파동·리테스트·숙제·SOP 관점">🌊 다무스</button>
       <button id="btnReplay" class="px-2 py-1 rounded border border-[#2A2E39] hover:border-[#2962FF] shrink-0 transition-colors" title="바 리플레이">리플레이 ▶</button>
+      <button id="btnPriceAlert" class="px-2 py-1 rounded border border-[#2A2E39] hover:border-[#F59E0B] text-[#FBBF24] shrink-0 transition-colors" title="목표 가격 도달 알림 설정">🔔 알림</button>
+      <button id="btnSimPractice" class="px-2 py-1 rounded border border-[#2A2E39] hover:border-[#10B981] text-[#34D399] shrink-0 transition-colors" title="돈 안 잃는 가상 롱/숏 모의매매 연습">🎮 모의연습</button>
     </div>
 
     <!-- Right Controls -->
@@ -245,8 +247,19 @@
             <span class="text-[#787B86] font-sans">24h 거래대금</span>
             <strong id="hudTurnover" class="text-[#9CA3AF]">-</strong>
           </span>
+          <span class="text-[#2A2E39]">|</span>
+          <span class="inline-flex items-center gap-1" title="업비트 BTC/KRW와 해외 선물 BTC 가격 차이 (김치프리미엄)">
+            <span class="text-[#787B86] font-sans">김프</span>
+            <strong id="hudKimp" class="text-[#CBD5E1]">-</strong>
+          </span>
+          <span class="text-[#2A2E39]">|</span>
+          <span class="inline-flex items-center gap-1" title="코인 시장 투자 심리 (0=극단적 공포, 100=극단적 탐욕)">
+            <span class="text-[#787B86] font-sans">공포·탐욕</span>
+            <strong id="hudFng" class="text-[#CBD5E1]">-</strong>
+          </span>
+          <span id="hudMacroEvent" class="hidden px-2 py-0.5 rounded bg-[#F59E0B]/20 border border-[#F59E0B]/50 text-[#FBBF24] text-[10px] font-sans font-bold"></span>
         </div>
-        <div id="hudBeginnerTip" class="text-[10px] font-sans text-[#94A3B8] truncate max-w-[520px]">💡 펀딩비 · 세션 · ATR을 함께 보면 무리한 진입을 줄일 수 있습니다.</div>
+        <div id="hudBeginnerTip" class="text-[10px] font-sans text-[#94A3B8] truncate max-w-[460px]">💡 펀딩비 · 세션 · ATR을 함께 보면 무리한 진입을 줄일 수 있습니다.</div>
       </div>
 
       <!-- Floating Top-Left OHLCV & Structural Legend (TradingView style) -->
@@ -265,6 +278,48 @@
       <!-- Canvas Container (fills available workspace) -->
       <div id="chartContainer" class="relative flex-1 w-full min-w-0 min-h-0">
         <canvas id="chartCanvas" class="w-full h-full block cursor-crosshair"></canvas>
+
+        <!-- Floating Price Alert Panel -->
+        <div id="priceAlertPanel" class="hidden absolute top-11 right-3 z-30 w-72 bg-[#1E222D]/95 border border-[#2A2E39] rounded-xl shadow-2xl p-3 text-xs space-y-2.5 backdrop-blur">
+          <div class="flex items-center justify-between border-b border-[#2A2E39] pb-1.5">
+            <span class="font-bold text-[#FBBF24]">🔔 가격 도달 알림 (브라우저 알림음)</span>
+            <button id="closePriceAlertPanel" class="text-[#787B86] hover:text-white">✕</button>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <select id="paCond" class="px-2 py-1 rounded bg-[#131722] border border-[#2A2E39] text-white">
+              <option value="above">이상 (↑)</option>
+              <option value="below">이하 (↓)</option>
+            </select>
+            <input id="paPrice" type="number" step="any" placeholder="목표가" class="flex-1 min-w-0 px-2 py-1 rounded bg-[#131722] border border-[#2A2E39] text-white font-mono" />
+            <button id="paAddBtn" class="px-2.5 py-1 rounded bg-[#F59E0B] hover:bg-[#D97706] text-black font-bold">추가</button>
+          </div>
+          <div id="paList" class="space-y-1 max-h-32 overflow-y-auto tv-scroll text-[11px] font-mono"></div>
+        </div>
+
+        <!-- Floating Virtual Sim Practice Panel -->
+        <div id="simPracticePanel" class="hidden absolute bottom-12 right-3 z-30 w-80 bg-[#1E222D]/95 border border-[#2A2E39] rounded-xl shadow-2xl p-3 text-xs space-y-2.5 backdrop-blur">
+          <div class="flex items-center justify-between border-b border-[#2A2E39] pb-1.5">
+            <span class="font-bold text-[#34D399]">🎮 가상 모의매매 연습 (무손실)</span>
+            <button id="closeSimPracticePanel" class="text-[#787B86] hover:text-white">✕</button>
+          </div>
+          <div id="simScoreBar" class="text-[11px] font-mono text-[#94A3B8] bg-[#131722] rounded px-2 py-1">연습 0회 · 승률 0% · 누적 +$0.00</div>
+          <div id="simFormWrap" class="space-y-2">
+            <div class="grid grid-cols-3 gap-1.5">
+              <label class="text-[10px] text-[#9CA3AF]">투자금($)<input id="simNotional" type="number" value="100" min="10" class="mt-0.5 w-full px-2 py-1 rounded bg-[#131722] border border-[#2A2E39] text-white font-mono"></label>
+              <label class="text-[10px] text-[#9CA3AF]">손절가(SL)<input id="simSl" type="number" step="any" placeholder="선택" class="mt-0.5 w-full px-2 py-1 rounded bg-[#131722] border border-[#2A2E39] text-white font-mono"></label>
+              <label class="text-[10px] text-[#9CA3AF]">익절가(TP)<input id="simTp" type="number" step="any" placeholder="선택" class="mt-0.5 w-full px-2 py-1 rounded bg-[#131722] border border-[#2A2E39] text-white font-mono"></label>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button id="simLoadTdBtn" class="px-2 py-1 rounded bg-[#131722] border border-[#2A2E39] hover:border-[#38BDF8] text-[#38BDF8] text-[10px] font-semibold">🎯 탑다운 불러오기</button>
+              <button id="simLongBtn" class="flex-1 py-1.5 rounded bg-[#089981] hover:bg-[#07846f] text-white font-bold">🟢 가상 롱</button>
+              <button id="simShortBtn" class="flex-1 py-1.5 rounded bg-[#F23645] hover:bg-[#d92b3a] text-white font-bold">🔴 가상 숏</button>
+            </div>
+          </div>
+          <div id="simActiveBox" class="hidden space-y-2 bg-[#131722] border border-[#2A2E39] rounded-lg p-2.5">
+            <div id="simActiveInfo" class="font-mono text-[11px] text-white"></div>
+            <button id="simCloseBtn" class="w-full py-1.5 rounded bg-[#2962FF] hover:bg-[#1E53E5] text-white font-bold">즉시 가상 청산</button>
+          </div>
+        </div>
 
         <!-- Floating Drawing Style Toolbar (shown when a drawing is selected) -->
         <div id="drawStyleBar" class="hidden absolute top-11 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#1E222D]/95 border border-[#2A2E39] shadow-xl text-[11px] backdrop-blur">
@@ -1112,6 +1167,10 @@
               <input id="bcBybitSecret" type="password" placeholder="새 시크릿 (비워두면 기존 유지)" autocomplete="off" class="w-full px-2.5 py-1.5 rounded bg-[#131722] border border-[#2A2E39] text-white" />
             </div>
           </div>
+          <div class="flex items-center justify-between pt-1">
+            <span class="text-[10px] text-[#787B86]">봇 시작 전 네트워크와 API 키가 맞는지 1초 만에 확인합니다.</span>
+            <button id="bcTestConnBtn" type="button" class="px-2.5 py-1 rounded bg-[#1E222D] border border-[#38BDF8]/50 hover:bg-[#38BDF8]/20 text-[#38BDF8] font-bold">🔍 API 연결 테스트</button>
+          </div>
         </div>
 
         <!-- 2. Strategy Preset -->
@@ -1388,6 +1447,9 @@
             </label>
             <label data-ind-name="ATH 피보나치 계단 다무스 2층 xh x8 x7 x6 x5 x3 x2 x1" class="ind-item flex items-center gap-2 cursor-pointer p-2 rounded bg-[#131722] border border-[#2A2E39] hover:border-[#a855f7]">
               <input id="chkAthFib" type="checkbox" class="accent-[#a855f7]" /> <span>ATH 피보나치 계단 (XH~X1 · 2층)</span>
+            </label>
+            <label data-ind-name="주요가 전일고저 pdh pdl 오늘시가 유동성" class="ind-item flex items-center gap-2 cursor-pointer p-2 rounded bg-[#131722] border border-[#2A2E39] hover:border-[#38BDF8]">
+              <input id="chkKeyLevels" type="checkbox" checked class="accent-[#38BDF8]" /> <span>📍 주요가 (PDH/PDL/오늘시가)</span>
             </label>
           </div>
         </div>
@@ -3650,6 +3712,61 @@ function draw() {
       ctx.textBaseline = "top";
       ctx.fillText("L", xOf(pl.idx), yOf(pl.price) + 4);
     }
+  }
+
+  // Key Levels (PDH / PDL / Today Open) + Price Alerts + Virtual Sim Practice
+  if (document.getElementById("chkKeyLevels")?.checked && candles.length >= 4) {
+    const dayMap = new Map();
+    for (const c of candles) {
+      const dk = new Date(c.t).toISOString().slice(0, 10);
+      let d = dayMap.get(dk);
+      if (!d) {
+        d = { open: c.o, high: c.h, low: c.l };
+        dayMap.set(dk, d);
+      } else {
+        if (c.h > d.high) d.high = c.h;
+        if (c.l < d.low) d.low = c.l;
+      }
+    }
+    const dayKeys = Array.from(dayMap.keys()).sort();
+    const klLines = [];
+    if (dayKeys.length >= 1) {
+      const todayD = dayMap.get(dayKeys[dayKeys.length - 1]);
+      klLines.push({ p: todayD.open, lbl: `오늘시가 ${fmtPrice(todayD.open, state.symbol)}`, col: "#94a3b8" });
+    }
+    if (dayKeys.length >= 2) {
+      const prevD = dayMap.get(dayKeys[dayKeys.length - 2]);
+      klLines.push({ p: prevD.high, lbl: `전일고점(PDH) ${fmtPrice(prevD.high, state.symbol)}`, col: "#f59e0b" });
+      klLines.push({ p: prevD.low, lbl: `전일저점(PDL) ${fmtPrice(prevD.low, state.symbol)}`, col: "#38bdf8" });
+    }
+    if (klLines.length) {
+      ctx.save();
+      ctx.font = "bold 10px -apple-system, BlinkMacSystemFont, sans-serif";
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+      for (const kl of klLines) {
+        const y = yOf(kl.p);
+        if (y < padT || y > padT + plotH) continue;
+        ctx.setLineDash([3, 5]);
+        ctx.strokeStyle = kl.col;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(padL, y);
+        ctx.lineTo(padL + plotW, y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        const tw = ctx.measureText(kl.lbl).width + 8;
+        ctx.fillStyle = "rgba(11, 15, 23, 0.82)";
+        ctx.fillRect(padL + plotW - tw - 6, y - 8, tw, 16);
+        ctx.fillStyle = kl.col;
+        ctx.fillText(kl.lbl, padL + plotW - 10, y);
+      }
+      ctx.restore();
+    }
+  }
+
+  if (typeof window._drawChartAlertsAndSim === "function") {
+    window._drawChartAlertsAndSim(ctx, yOf, padL, padT, plotW, plotH, candles);
   }
 
   // Live Bot Position Horizontal Lines (Avg Entry & TP Target)
@@ -7443,6 +7560,7 @@ const INDICATOR_GUIDES = {
   chkBox: { title: "박스권 (Range Box)", cat: "추세 · 오버레이", chk: "chkBox", summary: "최근 가격이 갇혀서 오르내리는 상단 저항과 하단 지지 범위를 사각형으로 표시합니다.", principle: "일정 기간의 스윙 고점과 저점 밀집 구간을 자동 탐지합니다.", usage: "박스 하단 매수·상단 매도 전략이나, 박스 상단 돌파 후 안착 시 추세 추종 진입에 씁니다.", caution: "박스가 길수록 돌파 시 시세가 크게 터집니다." },
   chkPivots: { title: "피벗 H/L (스윙 고점·저점)", cat: "추세 · 오버레이", chk: "chkPivots", summary: "차트에서 꺾인 주요 고점(H)과 저점(L) 꼭짓점을 표시해 파동 구조를 쉽게 읽게 해줍니다.", principle: "좌우 N개 캔들보다 높거나 낮은 극값을 찾습니다.", usage: "고점·저점이 계속 높아지면(HH·HL) 상승 추세, 낮아지면(LH·LL) 하락 추세로 판별합니다.", caution: "추세 전환은 직전 주요 저점/고점이 깨질 때 발생합니다." },
   chkAthFib: { title: "ATH 피보나치 계단 (XH~X1 · 2층)", cat: "추세 · 오버레이", chk: "chkAthFib", summary: "역대 최고가/주요 파동 기준 피보나치 비율 구간을 계단식으로 표시해 목표가와 눌림 자리를 봅니다.", principle: "0.236 / 0.382 / 0.5 / 0.618 / 0.786 등 핵심 피보나치 되돌림 비율을 활용합니다.", usage: "0.5~0.618 구간(골든존)은 되돌림 반등이 가장 잘 나오는 핵심 매수대입니다.", caution: "항상 큰 추세(4H/1D) 방향과 맞을 때 효과가 좋습니다." },
+  chkKeyLevels: { title: "주요가 (전일 고점 PDH · 전일 저점 PDL · 오늘시가)", cat: "추세 · 오버레이", chk: "chkKeyLevels", summary: "기관과 세력이 스탑로스를 털기 가장 좋아하는 전날 최고가(PDH), 최저가(PDL), 오늘 시가를 자동 표시합니다.", principle: "전일 고점 위와 전일 저점 아래에는 수많은 트레이더의 손절·돌파 주문이 몰려 있어 유동성 자석 역할을 합니다.", usage: "PDH/PDL을 살짝 뚫었다가 다시 안으로 말아 올리면(스윕) 강력한 반전 타점이 됩니다.", caution: "단기 분봉에서는 캔들 수 제한으로 전일 데이터가 안 보일 수 있으니 15m~1h 봉에서 확인하세요." },
   chkSqzMom: { title: "#1 Squeeze Momentum [LB]", cat: "스페셜 TOP10", chk: "chkSqzMom", summary: "볼린저밴드와 켈트너 채널을 결합해 에너지가 압축된 뒤 어느 방향으로 터지는지 보여줍니다.", principle: "압축 구간(빨간 점) 이후 압축 해제(초록 점) 시 히스토그램 방향(초록/빨강)으로 강한 추세가 나옵니다.", usage: "점 색이 풀리면서 밝은 초록 막대가 커지면 롱 추세 시작, 밝은 빨강 막대가 커지면 숏 추세 시작.", caution: "막대 색이 연해지면 모멘텀이 약해지므로 분할 익절 신호로 봅니다." },
   chkWaveTrend: { title: "#2 WaveTrend [LB]", cat: "스페셜 TOP10", chk: "chkWaveTrend", summary: "RSI보다 부드럽고 노이즈가 적은 과매수·과매도 오실레이터로 고점/저점 타이밍을 잡습니다.", principle: "HLC3 가격의 이중 지수평활을 통해 파동 전환점을 추출합니다.", usage: "-50/-60 이하 깊은 침체권에서 골든크로스(초록 점) 시 매수, +50/+60 이상에서 데드크로스(빨간 점) 시 매도 참고.", caution: "단독 사용보다 지지/저항 매물대와 겹칠 때 승률이 급상승합니다." },
   chkSMC: { title: "#3 Smart Money Concepts (SMC)", cat: "스페셜 TOP10", chk: "chkSMC", summary: "기관/세력의 흔적인 BOS(추세지속), CHoCH(추세전환), FVG(빈틈), 오더블록(OB)을 표시합니다.", principle: "직전 스윙 고·저점 돌파로 구조 변화를 읽고, 급등락 중 거래가 비어 있는 구간(FVG)을 되돌림 타점으로 잡습니다.", usage: "CHoCH(구조 전환) 발생 후 가격이 FVG나 OB(오더블록)까지 되돌아올 때 진입하는 것이 정석입니다.", caution: "작은 분봉(1m)보다 15m·1H·4H 구조에서 훨씬 정확합니다." },
@@ -7655,6 +7773,320 @@ document.getElementById("btnOiFlowTop")?.addEventListener("click", () => {
 document.getElementById("btnOiFlowRefresh")?.addEventListener("click", loadOiFlowTable);
 setTimeout(loadOiFlowTable, 1800);
 setInterval(loadOiFlowTable, 60000);
+
+// ==================== KEY LEVELS, API TEST, MACRO HUD, ALERTS & SIM PRACTICE ====================
+document.getElementById("chkKeyLevels")?.addEventListener("change", () => {
+  if (typeof draw === "function") draw();
+});
+
+document.getElementById("bcTestConnBtn")?.addEventListener("click", async () => {
+  const btn = document.getElementById("bcTestConnBtn");
+  if (btn) { btn.disabled = true; btn.textContent = "⏳ 테스트 중..."; }
+  try {
+    const payload = {
+      network: document.getElementById("bcNetwork")?.value || "demo",
+      bybit_api_key: (document.getElementById("bcBybitKey")?.value || "").trim(),
+      bybit_api_secret: (document.getElementById("bcBybitSecret")?.value || "").trim(),
+    };
+    const res = await fetch("/api/bot/test_connection", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const d = await res.json();
+    if (typeof _bcShowMsg === "function") _bcShowMsg(d.message || "확인 완료", Boolean(d.ok));
+  } catch (err) {
+    if (typeof _bcShowMsg === "function") _bcShowMsg(`❌ 테스트 오류: ${err}`, false);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "🔍 API 연결 테스트"; }
+  }
+});
+
+async function refreshMacroHud() {
+  try {
+    const res = await fetch("/api/macro_hud");
+    const d = await res.json();
+    if (!res.ok || !d.ok) return;
+    const kEl = document.getElementById("hudKimp");
+    if (kEl && d.kimp_pct != null) {
+      const k = Number(d.kimp_pct);
+      kEl.textContent = `${k >= 0 ? "+" : ""}${k.toFixed(2)}%`;
+      kEl.className = k >= 3.0 ? "text-[#F87171]" : (k <= -1.0 ? "text-[#34D399]" : "text-[#CBD5E1]");
+    }
+    const fEl = document.getElementById("hudFng");
+    if (fEl && d.fng_value != null) {
+      const v = Number(d.fng_value);
+      fEl.textContent = `${v} (${d.fng_label || ""})`;
+      fEl.className = v <= 25 ? "text-[#F87171]" : (v >= 75 ? "text-[#FBBF24]" : "text-[#34D399]");
+    }
+    const mEl = document.getElementById("hudMacroEvent");
+    if (mEl) {
+      const evs = d.macro_events || [];
+      if (evs.length) {
+        const e0 = evs[0];
+        mEl.textContent = `⚠️ ${e0.time_kst} USD ${e0.title} (고변동성 주의)`;
+        mEl.classList.remove("hidden");
+      } else {
+        mEl.classList.add("hidden");
+      }
+    }
+  } catch {}
+}
+setTimeout(refreshMacroHud, 1600);
+setInterval(refreshMacroHud, 120000);
+
+function _playAlertChime(isGood = true) {
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    const ac = new Ctx();
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(isGood ? 880 : 440, ac.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(isGood ? 1320 : 280, ac.currentTime + 0.25);
+    gain.gain.setValueAtTime(0.15, ac.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.35);
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.start();
+    osc.stop(ac.currentTime + 0.36);
+  } catch {}
+}
+
+// Price Alerts
+let _priceAlerts = [];
+try { _priceAlerts = JSON.parse(localStorage.getItem("mm_price_alerts") || "[]") || []; } catch { _priceAlerts = []; }
+function _savePriceAlerts() {
+  try { localStorage.setItem("mm_price_alerts", JSON.stringify(_priceAlerts)); } catch {}
+}
+function _renderPriceAlerts() {
+  const listEl = document.getElementById("paList");
+  if (!listEl) return;
+  const sym = (typeof state !== "undefined" && state.symbol) || "BTCUSDT";
+  const mine = _priceAlerts.filter(a => a.symbol === sym);
+  if (!mine.length) {
+    listEl.innerHTML = '<div class="text-[#787B86] font-sans">설정된 알림이 없습니다.</div>';
+    return;
+  }
+  listEl.innerHTML = mine.map(a => `
+    <div class="flex items-center justify-between bg-[#131722] rounded px-2 py-1 border border-[#2A2E39]">
+      <span class="text-[#FBBF24]">${a.cond === "above" ? "↑ 이상" : "↓ 이하"} $${a.price}</span>
+      <button data-pa-id="${a.id}" class="pa-del text-[#787B86] hover:text-[#F87171]">✕</button>
+    </div>
+  `).join("");
+  listEl.querySelectorAll(".pa-del").forEach(btn => {
+    btn.addEventListener("click", () => {
+      _priceAlerts = _priceAlerts.filter(x => x.id !== btn.dataset.paId);
+      _savePriceAlerts();
+      _renderPriceAlerts();
+      if (typeof draw === "function") draw();
+    });
+  });
+}
+
+document.getElementById("btnPriceAlert")?.addEventListener("click", () => {
+  const p = document.getElementById("priceAlertPanel");
+  if (!p) return;
+  p.classList.toggle("hidden");
+  if (!p.classList.contains("hidden")) {
+    const lastC = state?.candles?.[state.candles.length - 1]?.c;
+    const inp = document.getElementById("paPrice");
+    if (inp && !inp.value && lastC) inp.value = lastC;
+    _renderPriceAlerts();
+  }
+});
+document.getElementById("closePriceAlertPanel")?.addEventListener("click", () => {
+  document.getElementById("priceAlertPanel")?.classList.add("hidden");
+});
+document.getElementById("paAddBtn")?.addEventListener("click", () => {
+  const price = Number(document.getElementById("paPrice")?.value || 0);
+  const cond = document.getElementById("paCond")?.value || "above";
+  if (!Number.isFinite(price) || price <= 0) return;
+  _priceAlerts.push({ id: String(Date.now()), symbol: state.symbol, cond, price });
+  _savePriceAlerts();
+  _renderPriceAlerts();
+  if (typeof draw === "function") draw();
+});
+
+// Virtual Sim Practice
+let _simState = { active: null, wins: 0, losses: 0, pnl: 0 };
+try {
+  const savedSim = JSON.parse(localStorage.getItem("mm_sim_practice") || "null");
+  if (savedSim && typeof savedSim === "object") _simState = { active: savedSim.active || null, wins: Number(savedSim.wins || 0), losses: Number(savedSim.losses || 0), pnl: Number(savedSim.pnl || 0) };
+} catch {}
+function _saveSimState() {
+  try { localStorage.setItem("mm_sim_practice", JSON.stringify(_simState)); } catch {}
+}
+function _renderSimPanel(curPrice) {
+  const sb = document.getElementById("simScoreBar");
+  const total = _simState.wins + _simState.losses;
+  const wr = total > 0 ? (_simState.wins / total * 100).toFixed(1) : "0.0";
+  if (sb) sb.textContent = `연습 ${total}회 · 승률 ${wr}% · 누적 ${_simState.pnl >= 0 ? "+" : "-"}$${Math.abs(_simState.pnl).toFixed(2)}`;
+  const formWrap = document.getElementById("simFormWrap");
+  const actBox = document.getElementById("simActiveBox");
+  const actInfo = document.getElementById("simActiveInfo");
+  const act = _simState.active;
+  if (act && act.symbol === state.symbol) {
+    formWrap?.classList.add("hidden");
+    actBox?.classList.remove("hidden");
+    const px = Number(curPrice || act.entry);
+    const upnl = act.side === "LONG" ? (px - act.entry) / act.entry * act.notional : (act.entry - px) / act.entry * act.notional;
+    if (actInfo) {
+      actInfo.innerHTML = `
+        <div class="font-bold ${act.side === "LONG" ? "text-[#34D399]" : "text-[#F87171]"}">${act.symbol} ${act.side} ($${act.notional})</div>
+        <div>진입: ${act.entry} · SL: ${act.sl || "-"} · TP: ${act.tp || "-"}</div>
+        <div class="${upnl >= 0 ? "text-[#34D399]" : "text-[#F87171]"} font-bold">가상 손익: ${upnl >= 0 ? "+" : "-"}$${Math.abs(upnl).toFixed(2)}</div>
+      `;
+    }
+  } else {
+    formWrap?.classList.remove("hidden");
+    actBox?.classList.add("hidden");
+  }
+}
+function _settleSimTrade(exitPx, reasonLabel) {
+  const act = _simState.active;
+  if (!act) return;
+  const rpnl = act.side === "LONG" ? (exitPx - act.entry) / act.entry * act.notional : (act.entry - exitPx) / act.entry * act.notional;
+  if (rpnl >= 0) _simState.wins += 1; else _simState.losses += 1;
+  _simState.pnl += rpnl;
+  _simState.active = null;
+  _saveSimState();
+  _playAlertChime(rpnl >= 0);
+  if (typeof _bcToast === "function") {
+    _bcToast(`🎮 ${reasonLabel}: ${rpnl >= 0 ? "+" : "-"}$${Math.abs(rpnl).toFixed(2)}`, rpnl >= 0);
+  }
+  _renderSimPanel(exitPx);
+  if (typeof draw === "function") draw();
+}
+function _openSimTrade(side) {
+  const curPx = Number(state?.candles?.[state.candles.length - 1]?.c || 0);
+  if (curPx <= 0) return;
+  const notional = Math.max(10, Number(document.getElementById("simNotional")?.value || 100));
+  const sl = Number(document.getElementById("simSl")?.value || 0) || null;
+  const tp = Number(document.getElementById("simTp")?.value || 0) || null;
+  _simState.active = { symbol: state.symbol, side, entry: curPx, notional, sl, tp };
+  _saveSimState();
+  _renderSimPanel(curPx);
+  if (typeof draw === "function") draw();
+}
+
+document.getElementById("btnSimPractice")?.addEventListener("click", () => {
+  const p = document.getElementById("simPracticePanel");
+  if (!p) return;
+  p.classList.toggle("hidden");
+  _renderSimPanel(state?.candles?.[state.candles.length - 1]?.c);
+});
+document.getElementById("closeSimPracticePanel")?.addEventListener("click", () => {
+  document.getElementById("simPracticePanel")?.classList.add("hidden");
+});
+document.getElementById("simLoadTdBtn")?.addEventListener("click", () => {
+  const s = window._tdLastData?.setup;
+  if (!s) {
+    if (typeof _bcToast === "function") _bcToast("현재 종목의 Top-Down 셋업이 아직 없습니다.", false);
+    return;
+  }
+  if (document.getElementById("simSl")) document.getElementById("simSl").value = s.stop_loss || "";
+  if (document.getElementById("simTp")) document.getElementById("simTp").value = s.take_profit_3r || "";
+});
+document.getElementById("simLongBtn")?.addEventListener("click", () => _openSimTrade("LONG"));
+document.getElementById("simShortBtn")?.addEventListener("click", () => _openSimTrade("SHORT"));
+document.getElementById("simCloseBtn")?.addEventListener("click", () => {
+  const curPx = Number(state?.candles?.[state.candles.length - 1]?.c || _simState.active?.entry || 0);
+  _settleSimTrade(curPx, "수동 청산");
+});
+
+window._drawChartAlertsAndSim = function(ctx, yOf, padL, padT, plotW, plotH, candles) {
+  const lastPx = Number(candles?.[candles.length - 1]?.c || 0);
+  const sym = state.symbol;
+
+  // Check & draw Price Alerts
+  if (lastPx > 0 && _priceAlerts.length) {
+    let changed = false;
+    _priceAlerts = _priceAlerts.filter(a => {
+      if (a.symbol !== sym) return true;
+      const hit = (a.cond === "above" && lastPx >= a.price) || (a.cond === "below" && lastPx <= a.price);
+      if (hit) {
+        changed = true;
+        _playAlertChime(true);
+        if (typeof _bcToast === "function") _bcToast(`🔔 [${sym}] 목표가 $${a.price} 도달!`, true);
+        return false;
+      }
+      return true;
+    });
+    if (changed) {
+      _savePriceAlerts();
+      _renderPriceAlerts();
+    }
+    const mine = _priceAlerts.filter(a => a.symbol === sym);
+    if (mine.length) {
+      ctx.save();
+      ctx.font = "bold 10px -apple-system, BlinkMacSystemFont, sans-serif";
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+      for (const a of mine) {
+        const y = yOf(a.price);
+        if (y < padT || y > padT + plotH) continue;
+        ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = "#f59e0b";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(padL, y);
+        ctx.lineTo(padL + plotW, y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        const lbl = `🔔 알림 $${a.price}`;
+        const tw = ctx.measureText(lbl).width + 8;
+        ctx.fillStyle = "#f59e0b";
+        ctx.fillRect(padL + plotW - tw - 6, y - 8, tw, 16);
+        ctx.fillStyle = "#000000";
+        ctx.fillText(lbl, padL + plotW - 10, y);
+      }
+      ctx.restore();
+    }
+  }
+
+  // Check & draw Virtual Sim Practice
+  const act = _simState.active;
+  if (act && act.symbol === sym && lastPx > 0) {
+    if (act.sl && ((act.side === "LONG" && lastPx <= act.sl) || (act.side === "SHORT" && lastPx >= act.sl))) {
+      _settleSimTrade(act.sl, "가상 손절(SL)");
+      return;
+    }
+    if (act.tp && ((act.side === "LONG" && lastPx >= act.tp) || (act.side === "SHORT" && lastPx <= act.tp))) {
+      _settleSimTrade(act.tp, "가상 익절(TP)");
+      return;
+    }
+    _renderSimPanel(lastPx);
+    const simLines = [
+      { p: act.entry, lbl: `🎮 가상 ${act.side} 진입 ${act.entry}`, col: "#38bdf8" },
+      ...(act.sl ? [{ p: act.sl, lbl: `🎮 가상 SL ${act.sl}`, col: "#f43f5e" }] : []),
+      ...(act.tp ? [{ p: act.tp, lbl: `🎮 가상 TP ${act.tp}`, col: "#10b981" }] : []),
+    ];
+    ctx.save();
+    ctx.font = "bold 10px -apple-system, BlinkMacSystemFont, sans-serif";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    for (const sln of simLines) {
+      const y = yOf(sln.p);
+      if (y < padT || y > padT + plotH) continue;
+      ctx.setLineDash([5, 3]);
+      ctx.strokeStyle = sln.col;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(padL + plotW, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      const tw = ctx.measureText(sln.lbl).width + 8;
+      ctx.fillStyle = sln.col;
+      ctx.fillRect(padL + 6, y - 8, tw, 16);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(sln.lbl, padL + 10, y);
+    }
+    ctx.restore();
+  }
+};
 </script>
 </body>
 </html>

@@ -303,5 +303,55 @@ def test_classify_oi_flow_and_route(tmp_path: Path, monkeypatch) -> None:
         server.server_close()
 
 
+def test_connection_and_macro_hud_routes(tmp_path: Path, monkeypatch) -> None:
+    import src.execution.chart_server as cs_mod
+
+    web_dir = tmp_path / "web"
+    web_dir.mkdir()
+    (web_dir / "diagonal_trendline_chart.html").write_text("<html>chart</html>", encoding="utf-8")
+
+    monkeypatch.setattr(
+        cs_mod,
+        "fetch_macro_hud",
+        lambda: {"ok": True, "kimp_pct": 1.23, "fng_value": 65, "fng_label": "탐욕", "macro_events": []},
+    )
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(tmp_path, web_dir / "diagonal_trendline_chart.html"))
+    port = server.server_address[1]
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    try:
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/bot/test_connection",
+            data=json.dumps({"network": "paper"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=5) as r:
+            res = json.loads(r.read().decode("utf-8"))
+            assert res["ok"] is True
+            assert res["network"] == "paper"
+
+        req2 = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/bot/test_connection",
+            data=json.dumps({"network": "demo"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req2, timeout=5) as r:
+            res2 = json.loads(r.read().decode("utf-8"))
+            assert res2["ok"] is False
+
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/macro_hud", timeout=5) as r:
+            m = json.loads(r.read().decode("utf-8"))
+            assert m["ok"] is True
+            assert m["kimp_pct"] == 1.23
+            assert m["fng_value"] == 65
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+
 
 

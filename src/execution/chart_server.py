@@ -1032,6 +1032,177 @@ def close_bot_position(root: Path, bot_controller: Any, payload: dict[str, Any])
     return {"ok": True, "closed": closed, "stopped_bot": stopped_bot}
 
 
+def test_bybit_connection(root: Path, bot_controller: Any, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Test Bybit API key against the selected network and return clear Korean diagnostics."""
+    import asyncio
+    from src.execution.bybit_broker import BybitBrokerError, BybitLiveBroker
+    from src.models import AppConfig
+
+    data = payload or {}
+    settings = bot_controller.get_settings() if bot_controller is not None else {}
+    env_map = bot_controller._read_env() if bot_controller is not None else {}
+    network = str(data.get("network") or settings.get("network") or "demo").strip().lower()
+    if network == "paper":
+        return {"ok": True, "network": "paper", "message": "✅ 로컬 페이퍼 모드는 API 키 없이 바로 실행 가능합니다."}
+
+    api_key = str(data.get("bybit_api_key") or "").strip() or env_map.get("BYBIT_API_KEY") or os.environ.get("BYBIT_API_KEY", "")
+    api_secret = str(data.get("bybit_api_secret") or "").strip() or env_map.get("BYBIT_API_SECRET") or os.environ.get("BYBIT_API_SECRET", "")
+    if not api_key or not api_secret:
+        return {"ok": False, "network": network, "message": "❌ Bybit API Key와 Secret을 먼저 입력해 주세요."}
+
+    base_url = "https://api-demo.bybit.com" if network == "demo" else None
+    testnet = network == "testnet"
+    cfg_path = root / DEFAULT_PRESET_PATH
+    cfg = AppConfig.from_yaml(cfg_path) if cfg_path.exists() else AppConfig()
+
+    async def _probe() -> dict[str, Any]:
+        broker = BybitLiveBroker(cfg, api_key=api_key, api_secret=api_secret, testnet=testnet, base_url=base_url)
+        try:
+            res = await broker.get_wallet_balance()
+            acct = ((res.get("list") or [{}])[0]) if isinstance(res.get("list"), list) else {}
+            eq = float(acct.get("totalEquity") or 0.0)
+            avail = float(acct.get("totalAvailableBalance") or 0.0)
+            return {
+                "ok": True,
+                "network": network,
+                "equity": round(eq, 2),
+                "available": round(avail, 2),
+                "message": f"✅ {network.upper()} 연결 성공! (총 자산 ${eq:,.2f} · 주문 가능 ${avail:,.2f})",
+            }
+        finally:
+            await broker.close()
+
+    try:
+        return asyncio.run(_probe())
+    except BybitBrokerError as exc:
+        msg = str(exc)
+        if "10003" in msg:
+            hint = f"API 키가 유효하지 않습니다 (retCode=10003). 현재 선택한 '{network.upper()}' 네트워크와 발급받은 키 종류(Demo/Testnet/Mainnet)가 일치하는지 확인하세요."
+        elif "10004" in msg:
+            hint = "API Secret 서명 오류입니다 (retCode=10004). Secret 키에 공백이나 오타가 없는지 확인하세요."
+        elif "10005" in msg:
+            hint = "API 키 권한 부족입니다 (retCode=10005). Bybit에서 Unified Trading(계약·지갑 조회) 권한을 체크하세요."
+        elif "10010" in msg:
+            hint = "IP 주소 제한에 걸렸습니다 (retCode=10010). Bybit API 설정에서 현재 PC 공인 IP를 허용하거나 IP 제한을 해제하세요."
+        else:
+            hint = msg
+        return {"ok": False, "network": network, "message": f"❌ {hint}", "raw_error": msg}
+    except Exception as exc:
+        return {"ok": False, "network": network, "message": f"❌ 연결 오류: {exc}"}
+
+
+_MACRO_CACHE: dict[str, Any] = {"ts": 0.0, "data": None}
+
+
+def fetch_macro_hud() -> dict[str, Any]:
+    """Fetch Kimchi Premium, Fear & Greed Index, and upcoming USD High-Impact macro events (5m cache)."""
+    import time
+    from datetime import datetime, timezone, timedelta
+    import httpx
+
+    now_s = time.time()
+    if _MACRO_CACHE["data"] is not None and (now_s - float(_MACRO_CACHE["ts"] or 0.0)) < 300.0:
+        return dict(_MACRO_CACHE["data"])
+
+    kimp_pct: float | None = None
+    upbit_btc_krw: float | None = None
+    usdkrw: float | None = None
+    global_btc_usd: float | None = None
+    fng_value: int | None = None
+    fng_label = ""
+    macro_events: list[dict[str, str]] = []
+
+    with httpx.Client(timeout=5.0) as client:
+        try:
+            r_up = client.get("https://api.upbit.com/v1/ticker", params={"markets": "KRW-BTC,KRW-USDT"})
+            if r_up.status_code == 200:
+                for row in (r_up.json() or []):
+                    if row.get("market") == "KRW-BTC":
+                        upbit_btc_krw = float(row.get("trade_price") or 0.0)
+                    elif row.get("market") == "KRW-USDT":
+                        usdkrw = float(row.get("trade_price") or 0.0)
+        except Exception:
+            pass
+
+        try:
+            r_fx = client.get("https://open.er-api.com/v6/latest/USD")
+            if r_fx.status_code == 200:
+                krw_rate = float(((r_fx.json().get("rates") or {}).get("KRW")) or 0.0)
+                if krw_rate > 0:
+                    usdkrw = krw_rate
+        except Exception:
+            pass
+
+        try:
+            r_by = client.get("https://api.bybit.com/v5/market/tickers", params={"category": "linear", "symbol": "BTCUSDT"})
+            if r_by.status_code == 200:
+                lst = ((r_by.json().get("result") or {}).get("list") or [])
+                if lst:
+                    global_btc_usd = float(lst[0].get("lastPrice") or 0.0)
+        except Exception:
+            pass
+
+        if upbit_btc_krw and usdkrw and global_btc_usd and global_btc_usd > 0:
+            kimp_pct = round(((upbit_btc_krw / usdkrw) / global_btc_usd - 1.0) * 100.0, 2)
+
+        try:
+            r_fng = client.get("https://api.alternative.me/fng/", params={"limit": "1"})
+            if r_fng.status_code == 200:
+                d0 = ((r_fng.json().get("data") or [{}])[0])
+                fng_value = int(d0.get("value") or 0)
+                raw_cls = str(d0.get("value_classification") or "")
+                cls_map = {
+                    "Extreme Fear": "극단적 공포",
+                    "Fear": "공포",
+                    "Neutral": "중립",
+                    "Greed": "탐욕",
+                    "Extreme Greed": "극단적 탐욕",
+                }
+                fng_label = cls_map.get(raw_cls, raw_cls)
+        except Exception:
+            pass
+
+        try:
+            r_cal = client.get("https://nfs.faireconomy.media/ff_calendar_thisweek.json")
+            if r_cal.status_code == 200:
+                kst = timezone(timedelta(hours=9))
+                now_kst = datetime.now(kst)
+                for ev in (r_cal.json() or []):
+                    if str(ev.get("country") or "").upper() != "USD":
+                        continue
+                    if str(ev.get("impact") or "").lower() != "high":
+                        continue
+                    dt_str = str(ev.get("date") or "")
+                    if not dt_str:
+                        continue
+                    try:
+                        ev_dt = datetime.fromisoformat(dt_str).astimezone(kst)
+                    except Exception:
+                        continue
+                    diff_h = (ev_dt - now_kst).total_seconds() / 3600.0
+                    if -1.0 <= diff_h <= 24.0:
+                        macro_events.append({
+                            "title": str(ev.get("title") or "USD 주요 지표"),
+                            "time_kst": ev_dt.strftime("%m/%d %H:%M"),
+                            "forecast": str(ev.get("forecast") or ""),
+                            "previous": str(ev.get("previous") or ""),
+                        })
+        except Exception:
+            pass
+
+    out = {
+        "ok": True,
+        "kimp_pct": kimp_pct,
+        "usdkrw": round(usdkrw, 1) if usdkrw else None,
+        "fng_value": fng_value,
+        "fng_label": fng_label,
+        "macro_events": macro_events[:3],
+    }
+    _MACRO_CACHE["ts"] = now_s
+    _MACRO_CACHE["data"] = out
+    return dict(out)
+
+
 def reset_trade_history(root: Path, clear_logs: bool = False) -> dict[str, Any]:
     """Clear stored trade history & mark reset timestamp so old Bybit fills are not re-imported."""
     import time
@@ -1279,6 +1450,14 @@ def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
                     self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
                 except Exception as exc:
                     self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
+                return
+
+            if self.path.startswith("/api/bot/test_connection"):
+                try:
+                    res = test_bybit_connection(root, self.bot_controller, self._read_json_body())
+                    self._send_json(HTTPStatus.OK, res)
+                except Exception as exc:
+                    self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "message": str(exc)})
                 return
 
             if self.path.startswith("/api/reset_history"):
@@ -1537,6 +1716,13 @@ def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
             if self.path.startswith("/api/oi_flow"):
                 try:
                     self._send_json(HTTPStatus.OK, fetch_oi_flow_table())
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_GATEWAY, {"error": str(exc)})
+                return
+
+            if self.path.startswith("/api/macro_hud"):
+                try:
+                    self._send_json(HTTPStatus.OK, fetch_macro_hud())
                 except Exception as exc:
                     self._send_json(HTTPStatus.BAD_GATEWAY, {"error": str(exc)})
                 return
