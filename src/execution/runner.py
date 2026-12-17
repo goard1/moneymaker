@@ -797,14 +797,22 @@ async def run_live_command(args: argparse.Namespace) -> int:
                 else:
                     try:
                         state_path.write_text(encoded, encoding="utf-8")
-                    except PermissionError as exc:
-                        logger.warning("Skipping live_state.json write (file locked): %s", exc)
+                    except OSError as exc:
+                        logger.warning("Skipping live_state.json write (file locked/disk error): %s", exc)
                     finally:
                         try:
                             if tmp_path.exists():
                                 tmp_path.unlink()
                         except OSError:
                             pass
+            except OSError as exc:
+                logger.error("Skipping live_state.json write (disk full or I/O error): %s", exc)
+                try:
+                    if tmp_path.exists():
+                        tmp_path.unlink()
+                except OSError:
+                    pass
+                return
 
     kline_cache: dict[tuple[str, str], tuple[int, list[Candle]]] = {}
 

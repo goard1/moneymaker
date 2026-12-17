@@ -317,6 +317,12 @@ class BotProcessController:
                     except Exception:
                         pass
                     try:
+                        if log_file.exists() and log_file.stat().st_size > 5 * 1024 * 1024:
+                            backup = log_file.with_suffix(".log.1")
+                            try:
+                                os.replace(log_file, backup)
+                            except OSError:
+                                log_file.write_text("", encoding="utf-8")
                         with open(log_file, "a", encoding="utf-8") as lf:
                             lf.write(cleaned + "\n")
                     except Exception:

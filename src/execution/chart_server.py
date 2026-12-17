@@ -776,11 +776,19 @@ def classify_oi_flow(price_chg_pct: float, oi_chg_pct: float) -> tuple[str, str,
     )
 
 
+_OI_FLOW_CACHE: dict[str, Any] = {"ts": 0.0, "data": None}
+
+
 def fetch_oi_flow_table(symbols: tuple[str, ...] | None = None) -> dict[str, Any]:
     """Fetch 15m/1H Price vs OI flow & Long/Short account ratio for major linear symbols."""
+    import time
     from concurrent.futures import ThreadPoolExecutor
     import httpx
     from src.analysis.topdown import TOPDOWN_SCAN_UNIVERSE
+
+    now_s = time.time()
+    if symbols is None and _OI_FLOW_CACHE["data"] is not None and (now_s - float(_OI_FLOW_CACHE["ts"] or 0.0)) < 60.0:
+        return dict(_OI_FLOW_CACHE["data"])
 
     target_syms = tuple(symbols or TOPDOWN_SCAN_UNIVERSE)
     ticker_map: dict[str, dict[str, Any]] = {}
@@ -881,9 +889,13 @@ def fetch_oi_flow_table(symbols: tuple[str, ...] | None = None) -> dict[str, Any
             "flow_15m_label": label_15m,
         }
 
-    with ThreadPoolExecutor(max_workers=6) as ex:
+    with ThreadPoolExecutor(max_workers=3) as ex:
         rows = list(ex.map(_one, target_syms))
-    return {"ok": True, "rows": rows}
+    out = {"ok": True, "rows": rows}
+    if symbols is None:
+        _OI_FLOW_CACHE["ts"] = now_s
+        _OI_FLOW_CACHE["data"] = out
+    return dict(out)
 
 
 def close_bot_position(root: Path, bot_controller: Any, payload: dict[str, Any]) -> dict[str, Any]:
