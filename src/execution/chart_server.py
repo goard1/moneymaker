@@ -1215,6 +1215,118 @@ def fetch_macro_hud() -> dict[str, Any]:
     return dict(out)
 
 
+_WHALE_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+
+
+def fetch_whale_radar(symbol: str = "BTCUSDT") -> dict[str, Any]:
+    """Fetch real-time Bybit linear whale trades and orderbook whale walls (15s cache)."""
+    import time
+    import httpx
+
+    sym = (symbol or "BTCUSDT").strip().upper() or "BTCUSDT"
+    now_s = time.time()
+    cached = _WHALE_CACHE.get(sym)
+    if cached is not None and (now_s - cached[0]) < 15.0:
+        return dict(cached[1])
+
+    min_notional = 50_000.0 if sym in ("BTCUSDT", "ETHUSDT") else 15_000.0
+    whale_trades: list[dict[str, Any]] = []
+    buy_vol = 0.0
+    sell_vol = 0.0
+    bid_walls: list[dict[str, Any]] = []
+    ask_walls: list[dict[str, Any]] = []
+    bid_total = 0.0
+    ask_total = 0.0
+
+    with httpx.Client(base_url="https://api.bybit.com", timeout=6.0) as client:
+        try:
+            tr_resp = client.get(
+                "/v5/market/recent-trade",
+                params={"category": "linear", "symbol": sym, "limit": 500},
+            )
+            if tr_resp.status_code == 200:
+                for t in ((tr_resp.json().get("result") or {}).get("list") or []):
+                    px = float(t.get("price") or 0.0)
+                    sz = float(t.get("size") or 0.0)
+                    val = px * sz
+                    if val < min_notional:
+                        continue
+                    side = str(t.get("side") or "")
+                    if side.lower() == "buy":
+                        buy_vol += val
+                    else:
+                        sell_vol += val
+                    whale_trades.append(
+                        {
+                            "time_ms": int(t.get("time") or 0),
+                            "side": "BUY" if side.lower() == "buy" else "SELL",
+                            "price": px,
+                            "qty": sz,
+                            "value_usd": round(val, 2),
+                        }
+                    )
+        except Exception:
+            pass
+
+        try:
+            ob_resp = client.get(
+                "/v5/market/orderbook",
+                params={"category": "linear", "symbol": sym, "limit": 50},
+            )
+            if ob_resp.status_code == 200:
+                res = ob_resp.json().get("result") or {}
+                bids = []
+                for row in (res.get("b") or []):
+                    px, sz = float(row[0]), float(row[1])
+                    val = px * sz
+                    bid_total += val
+                    bids.append({"price": px, "qty": sz, "value_usd": round(val, 2)})
+                asks = []
+                for row in (res.get("a") or []):
+                    px, sz = float(row[0]), float(row[1])
+                    val = px * sz
+                    ask_total += val
+                    asks.append({"price": px, "qty": sz, "value_usd": round(val, 2)})
+                bids.sort(key=lambda x: x["value_usd"], reverse=True)
+                asks.sort(key=lambda x: x["value_usd"], reverse=True)
+                bid_walls = bids[:3]
+                ask_walls = asks[:3]
+        except Exception:
+            pass
+
+    total_whale = buy_vol + sell_vol
+    buy_pct = round((buy_vol / total_whale * 100.0) if total_whale > 0 else 50.0, 1)
+    ob_total = bid_total + ask_total
+    ob_bid_pct = round((bid_total / ob_total * 100.0) if ob_total > 0 else 50.0, 1)
+    net_delta = round(buy_vol - sell_vol, 2)
+
+    if total_whale <= 0:
+        verdict = "⚪ 최근 고래급 대량 체결이 적습니다 (소강 상태)"
+    elif buy_pct >= 62.0:
+        verdict = f"🐋 고래 매수 우위 (매수 {buy_pct}% · 순매수 +${net_delta:,.0f})"
+    elif buy_pct <= 38.0:
+        verdict = f"🐋 고래 매도 우위 (매도 {100.0 - buy_pct:.1f}% · 순매도 -${abs(net_delta):,.0f})"
+    else:
+        verdict = f"⚖️ 고래 매수/매도 팽팽 (매수 {buy_pct}% · 공방 중)"
+
+    out = {
+        "ok": True,
+        "symbol": sym,
+        "min_notional_usd": min_notional,
+        "whale_buy_usd": round(buy_vol, 2),
+        "whale_sell_usd": round(sell_vol, 2),
+        "whale_net_usd": net_delta,
+        "whale_buy_pct": buy_pct,
+        "ob_bid_pct": ob_bid_pct,
+        "verdict": verdict,
+        "bid_walls": bid_walls,
+        "ask_walls": ask_walls,
+        "trades": whale_trades[:12],
+    }
+    _WHALE_CACHE[sym] = (now_s, out)
+    return dict(out)
+
+
 def reset_trade_history(root: Path, clear_logs: bool = False) -> dict[str, Any]:
     """Clear stored trade history & mark reset timestamp so old Bybit fills are not re-imported."""
     import time
@@ -1737,6 +1849,15 @@ def make_handler(root: Path, html_path: Path) -> type[BaseHTTPRequestHandler]:
                     self._send_json(HTTPStatus.OK, fetch_macro_hud())
                 except Exception as exc:
                     self._send_json(HTTPStatus.BAD_GATEWAY, {"error": str(exc)})
+                return
+
+            if self.path.startswith("/api/whale_radar"):
+                qs = parse_qs(urlparse(self.path).query)
+                sym = (qs.get("symbol") or ["BTCUSDT"])[0].strip().upper() or "BTCUSDT"
+                try:
+                    self._send_json(HTTPStatus.OK, fetch_whale_radar(sym))
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_GATEWAY, {"error": str(exc), "symbol": sym})
                 return
 
             if self.path.startswith("/api/topdown"):

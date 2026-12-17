@@ -148,7 +148,7 @@
 
       <button id="btnScrollDailyPnl" class="px-2 py-1 rounded font-semibold bg-[#131722] border border-[#2A2E39] hover:border-[#089981] text-[#34D399] transition-colors" title="일별 수익률 · 체결 내역 · 실시간 상세 로그 보기">📅 수익·로그 ↓</button>
       <button id="btnScrollTopDown" class="px-2 py-1 rounded font-semibold bg-[#131722] border border-[#2A2E39] hover:border-[#38BDF8] text-[#38BDF8] transition-colors" title="주간·일간·4H·1H 탑다운 돌파 되돌림 분석기 보기">🎯 탑다운 ↓</button>
-      <button id="btnScrollOiFlow" class="px-2 py-1 rounded font-semibold bg-[#131722] border border-[#2A2E39] hover:border-[#F59E0B] text-[#FBBF24] transition-colors" title="실시간 미결제약정(OI) 롱/숏 유입 · 청산 현황표 보기">📊 수급표 ↓</button>
+      <button id="btnScrollOiFlow" class="px-2 py-1 rounded font-semibold bg-[#131722] border border-[#2A2E39] hover:border-[#F59E0B] text-[#FBBF24] transition-colors" title="실시간 고래 체결·호가벽 레이더 및 미결제약정(OI) 수급표 보기">🐋 수급·고래 ↓</button>
 
       <button id="btnLive" class="px-2.5 py-1 rounded font-semibold bg-[#2962FF] text-white hover:opacity-90 transition-opacity">실시간</button>
 
@@ -262,21 +262,21 @@
         <div id="hudBeginnerTip" class="text-[10px] font-sans text-[#94A3B8] truncate max-w-[460px]">💡 펀딩비 · 세션 · ATR을 함께 보면 무리한 진입을 줄일 수 있습니다.</div>
       </div>
 
-      <!-- Floating Top-Left OHLCV & Structural Legend (TradingView style) -->
-      <div id="ohlcvBar" class="absolute top-2 left-3 z-10 pointer-events-none flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-mono tabular-nums bg-[#131722]/75 backdrop-blur-sm px-2 py-1 rounded border border-[#2A2E39]/70">
-        <span id="crossTime" class="text-[#787B86]">-</span>
-        <span>O <strong id="crossO" class="text-white">-</strong></span>
-        <span>H <strong id="crossH" class="text-white">-</strong></span>
-        <span>L <strong id="crossL" class="text-white">-</strong></span>
-        <span>C <strong id="crossC" class="text-white">-</strong></span>
-        <span>V <strong id="crossVol" class="text-[#787B86]">-</strong></span>
-        <span class="hidden sm:inline">지지 <strong id="crossSup" class="text-[#089981]">-</strong></span>
-        <span class="hidden sm:inline">저항 <strong id="crossRes" class="text-[#F23645]">-</strong></span>
-        <span id="replayStatus" class="text-[#2962FF]"></span>
-      </div>
-
       <!-- Canvas Container (fills available workspace) -->
       <div id="chartContainer" class="relative flex-1 w-full min-w-0 min-h-0">
+        <!-- Floating Top-Left OHLCV & Structural Legend (TradingView style) -->
+        <div id="ohlcvBar" class="absolute top-2 left-3 z-10 pointer-events-none flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-mono tabular-nums bg-[#131722]/75 backdrop-blur-sm px-2 py-1 rounded border border-[#2A2E39]/70">
+          <span id="crossTime" class="text-[#787B86]">-</span>
+          <span>O <strong id="crossO" class="text-white">-</strong></span>
+          <span>H <strong id="crossH" class="text-white">-</strong></span>
+          <span>L <strong id="crossL" class="text-white">-</strong></span>
+          <span>C <strong id="crossC" class="text-white">-</strong></span>
+          <span>V <strong id="crossVol" class="text-[#787B86]">-</strong></span>
+          <span class="hidden sm:inline">지지 <strong id="crossSup" class="text-[#089981]">-</strong></span>
+          <span class="hidden sm:inline">저항 <strong id="crossRes" class="text-[#F23645]">-</strong></span>
+          <span id="replayStatus" class="text-[#2962FF]"></span>
+        </div>
+
         <canvas id="chartCanvas" class="w-full h-full block cursor-crosshair"></canvas>
 
         <!-- Floating Price Alert Panel -->
@@ -1069,6 +1069,47 @@
         <span id="oiFlowUpdated" class="text-[10px] font-mono text-[#787B86]">대기 중</span>
         <button id="btnOiFlowRefresh" class="px-3 py-1 rounded-lg text-xs font-semibold bg-[#2962FF] hover:bg-[#1E53E5] text-white transition-colors">↻ 새로고침</button>
         <button id="btnOiFlowTop" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#1E222D] border border-[#2A2E39] hover:border-[#2962FF] text-[#D1D4DC]">↑ 위로</button>
+      </div>
+    </div>
+
+    <!-- Real-Time Whale Radar & Orderbook Walls -->
+    <div id="whaleRadarCard" class="max-w-[1800px] mx-auto bg-[#131722] border border-[#2A2E39] rounded-xl p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#2A2E39]">
+        <div class="flex items-center gap-2">
+          <span class="text-sm font-extrabold text-white">🐋 실시간 고래 동향 &amp; 호가벽 레이더</span>
+          <span id="whaleSymBadge" class="px-2 py-0.5 rounded bg-[#1E222D] border border-[#2A2E39] text-[11px] font-mono text-[#38BDF8]">BTCUSDT</span>
+          <span id="whaleVerdict" class="text-xs font-bold text-[#CBD5E1]">데이터 불러오는 중...</span>
+        </div>
+        <button id="btnWhaleRefresh" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#1E222D] border border-[#2A2E39] hover:border-[#38BDF8] text-[#38BDF8]">↻ 고래 갱신</button>
+      </div>
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 text-xs">
+        <div class="lg:col-span-4 bg-[#0B0F17] border border-[#2A2E39] rounded-lg p-3 space-y-2">
+          <div class="text-[11px] font-bold text-[#94A3B8]">고래 매수 vs 매도 체결 비율 &amp; 호가창 우위</div>
+          <div class="space-y-1">
+            <div class="flex justify-between font-mono text-[11px]"><span id="whaleBuyTxt" class="text-[#34D399]">매수 $0</span><span id="whaleSellTxt" class="text-[#F87171]">매도 $0</span></div>
+            <div class="h-2 rounded-full overflow-hidden bg-[#F23645]/60 flex"><div id="whaleBuyBar" class="bg-[#089981] transition-all" style="width:50%"></div></div>
+          </div>
+          <div id="whaleObRatio" class="text-[11px] font-mono text-[#CBD5E1]">호가창(50단계) 매수벽 비중: -</div>
+          <div class="grid grid-cols-2 gap-2 pt-1 text-[11px] font-mono">
+            <div>
+              <div class="text-[10px] font-sans text-[#34D399] font-bold mb-1">🛡️ 대형 지지 매수벽</div>
+              <div id="whaleBidWalls" class="space-y-0.5 text-[#CBD5E1]">-</div>
+            </div>
+            <div>
+              <div class="text-[10px] font-sans text-[#F87171] font-bold mb-1">🧱 대형 저항 매도벽</div>
+              <div id="whaleAskWalls" class="space-y-0.5 text-[#CBD5E1]">-</div>
+            </div>
+          </div>
+        </div>
+        <div class="lg:col-span-8 bg-[#0B0F17] border border-[#2A2E39] rounded-lg p-3 space-y-1.5">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-bold text-[#94A3B8]">⚡ 최근 고래급 대량 체결 내역</span>
+            <span id="whaleMinNote" class="text-[10px] text-[#787B86] font-mono">기준: $50,000+</span>
+          </div>
+          <div id="whaleTradesList" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-36 overflow-y-auto tv-scroll text-[11px] font-mono">
+            <div class="text-[#787B86] font-sans">고래 체결 스캔 중...</div>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -5260,6 +5301,7 @@ function selectSymbol(rawSym) {
   else loadSeedData();
   if (typeof loadTopDownAnalysis === "function") loadTopDownAnalysis(sym);
   if (typeof refreshMarketIntelHud === "function") refreshMarketIntelHud(sym);
+  if (typeof loadWhaleRadar === "function") loadWhaleRadar(sym);
 }
 
 document.querySelectorAll(".sym-btn").forEach(btn => {
@@ -8087,6 +8129,61 @@ window._drawChartAlertsAndSim = function(ctx, yOf, padL, padT, plotW, plotH, can
     ctx.restore();
   }
 };
+
+// ==================== REAL-TIME WHALE RADAR ====================
+async function loadWhaleRadar(sym) {
+  const targetSym = (sym || (typeof state !== "undefined" && state.symbol) || "BTCUSDT").toUpperCase();
+  const badge = document.getElementById("whaleSymBadge");
+  if (badge) badge.textContent = targetSym;
+  try {
+    const res = await fetch(`/api/whale_radar?symbol=${encodeURIComponent(targetSym)}`);
+    const d = await res.json();
+    if (!res.ok || !d.ok) return;
+    const vEl = document.getElementById("whaleVerdict");
+    if (vEl) vEl.textContent = d.verdict || "-";
+    const fmtUsd = v => v >= 1e6 ? `$${(v / 1e6).toFixed(2)}M` : `$${Math.round(v).toLocaleString()}`;
+    const buyEl = document.getElementById("whaleBuyTxt");
+    const sellEl = document.getElementById("whaleSellTxt");
+    const barEl = document.getElementById("whaleBuyBar");
+    if (buyEl) buyEl.textContent = `매수 ${fmtUsd(Number(d.whale_buy_usd || 0))} (${d.whale_buy_pct}%)`;
+    if (sellEl) sellEl.textContent = `매도 ${fmtUsd(Number(d.whale_sell_usd || 0))}`;
+    if (barEl) barEl.style.width = `${Math.max(5, Math.min(95, Number(d.whale_buy_pct || 50)))}%`;
+    const obEl = document.getElementById("whaleObRatio");
+    if (obEl) obEl.textContent = `호가창(50단계) 매수벽 비중: ${d.ob_bid_pct}% vs 매도벽 ${(100 - Number(d.ob_bid_pct || 50)).toFixed(1)}%`;
+    const minEl = document.getElementById("whaleMinNote");
+    if (minEl) minEl.textContent = `기준: $${Number(d.min_notional_usd || 50000).toLocaleString()}+`;
+
+    const fmtWall = arr => (arr || []).length
+      ? arr.map(w => `<div>$${w.price} · <strong>${fmtUsd(w.value_usd)}</strong></div>`).join("")
+      : '<div class="text-[#787B86]">-</div>';
+    const bwEl = document.getElementById("whaleBidWalls");
+    const awEl = document.getElementById("whaleAskWalls");
+    if (bwEl) bwEl.innerHTML = fmtWall(d.bid_walls);
+    if (awEl) awEl.innerHTML = fmtWall(d.ask_walls);
+
+    const trEl = document.getElementById("whaleTradesList");
+    if (trEl) {
+      const trs = d.trades || [];
+      if (!trs.length) {
+        trEl.innerHTML = '<div class="text-[#787B86] font-sans">최근 대량 체결이 없습니다.</div>';
+      } else {
+        trEl.innerHTML = trs.map(t => {
+          const isBuy = t.side === "BUY";
+          const cls = isBuy ? "border-[#089981]/40 bg-[#089981]/10 text-[#34D399]" : "border-[#F23645]/40 bg-[#F23645]/10 text-[#F87171]";
+          const tm = t.time_ms ? new Date(t.time_ms).toLocaleTimeString("ko-KR") : "";
+          return `<div class="flex items-center justify-between px-2 py-1 rounded border ${cls}">
+            <span>${isBuy ? "🟢 매수" : "🔴 매도"} <strong>${fmtUsd(t.value_usd)}</strong></span>
+            <span class="text-[#CBD5E1]">@$${t.price} · ${tm}</span>
+          </div>`;
+        }).join("");
+      }
+    }
+  } catch {}
+}
+
+document.getElementById("btnWhaleRefresh")?.addEventListener("click", () => loadWhaleRadar());
+setTimeout(() => loadWhaleRadar(), 2000);
+setInterval(() => loadWhaleRadar(), 30000);
 </script>
 </body>
 </html>
