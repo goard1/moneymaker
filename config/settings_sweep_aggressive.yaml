@@ -94,7 +94,7 @@ risk:
 ai_gate:
   enabled: true
   provider: "gemini"         # gemini | openai | claude
-  model: "gemini-flash-lite-latest"
+  model: "gemini-3.5-flash-lite"
   timeout_seconds: 5.0
   regime_refresh_minutes: 15
   ai_required_from_layer: 3

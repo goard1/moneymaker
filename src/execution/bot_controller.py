@@ -174,7 +174,7 @@ class BotProcessController:
             "network": network,
             "preset": preset,
             "ai_mode": ai_mode,
-            "ai_model": env.get("AI_MODEL", "gemini-flash-lite-latest").strip(),
+            "ai_model": env.get("AI_MODEL", "gemini-3.5-flash-lite").strip(),
             "auto_sweep_transfer": auto_xfer,
             "sub_uid": env.get("BYBIT_SUB_UID", "").strip(),
             "main_uid": env.get("BYBIT_MAIN_UID", "").strip(),

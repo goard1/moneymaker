@@ -1227,7 +1227,7 @@
             </div>
             <div>
               <label class="block text-[11px] text-[#9CA3AF] mb-1">AI 모델명</label>
-              <input id="bcAiModel" type="text" placeholder="gemini-flash-lite-latest" class="w-full px-2.5 py-1.5 rounded bg-[#131722] border border-[#2A2E39] text-white" />
+              <input id="bcAiModel" type="text" placeholder="gemini-3.5-flash-lite" class="w-full px-2.5 py-1.5 rounded bg-[#131722] border border-[#2A2E39] text-white" />
             </div>
           </div>
           <div id="bcGeminiWrap">
@@ -6118,7 +6118,7 @@ function _bcApplySettings(s) {
   const r = document.querySelector(`input[name="bcPreset"][value="${s.preset || "aggressive"}"]`);
   if (r) r.checked = true;
   if (document.getElementById("bcAiMode")) document.getElementById("bcAiMode").value = s.ai_mode || "gemini";
-  if (document.getElementById("bcAiModel")) document.getElementById("bcAiModel").value = s.ai_model || "gemini-flash-lite-latest";
+  if (document.getElementById("bcAiModel")) document.getElementById("bcAiModel").value = s.ai_model || "gemini-3.5-flash-lite";
   if (document.getElementById("bcAutoSweep")) document.getElementById("bcAutoSweep").value = s.auto_sweep_transfer || "false";
   if (document.getElementById("bcSweepTo")) document.getElementById("bcSweepTo").value = s.sweep_to_account || "FUND";
   if (document.getElementById("bcSubUid")) document.getElementById("bcSubUid").value = s.sub_uid || "";
