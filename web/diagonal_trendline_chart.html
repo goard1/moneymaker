@@ -1109,12 +1109,18 @@
           </div>
         </div>
         <div class="lg:col-span-8 bg-[#0B0F17] border border-[#2A2E39] rounded-lg p-3 space-y-1.5">
-          <div class="flex items-center justify-between">
-            <span class="text-[11px] font-bold text-[#94A3B8]">⚡ 최근 고래급 대량 체결 내역</span>
-            <span id="whaleMinNote" class="text-[10px] text-[#787B86] font-mono">기준: $50,000+</span>
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="text-[11px] font-bold text-[#94A3B8]">⚡ 실시간 고래 체결 로그</span>
+              <span id="whaleLogCount" class="px-1.5 py-0.5 rounded bg-[#1E222D] text-[10px] font-mono text-[#38BDF8]">0건</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span id="whaleMinNote" class="text-[10px] text-[#787B86] font-mono">기준: $50,000+</span>
+              <button id="btnWhaleClearLog" class="px-1.5 py-0.5 rounded bg-[#1E222D] border border-[#2A2E39] hover:border-[#F23645] text-[10px] text-[#94A3B8] hover:text-[#F87171]">비우기</button>
+            </div>
           </div>
-          <div id="whaleTradesList" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-36 overflow-y-auto tv-scroll text-[11px] font-mono">
-            <div class="text-[#787B86] font-sans">고래 체결 스캔 중...</div>
+          <div id="whaleTradesList" class="flex flex-col space-y-1 max-h-56 overflow-y-auto tv-scroll text-[11px] font-mono bg-[#070A10] rounded p-2 border border-[#2A2E39]/70">
+            <div class="text-[#787B86] font-sans">고래 체결 로그 수집 중...</div>
           </div>
         </div>
       </div>
@@ -8188,6 +8194,39 @@ window._drawChartAlertsAndSim = function(ctx, yOf, padL, padT, plotW, plotH, can
 };
 
 // ==================== REAL-TIME WHALE RADAR ====================
+const _whaleLogHistory = {};
+
+function _renderWhaleLog(sym) {
+  const trEl = document.getElementById("whaleTradesList");
+  const cntEl = document.getElementById("whaleLogCount");
+  if (!trEl) return;
+  const rows = _whaleLogHistory[sym] || [];
+  if (cntEl) cntEl.textContent = `${rows.length}건`;
+  if (!rows.length) {
+    trEl.innerHTML = '<div class="text-[#787B86] font-sans">최근 대량 체결 로그가 아직 없습니다.</div>';
+    return;
+  }
+  const shortSym = sym.replace("USDT", "");
+  const fmtUsd = v => v >= 1e6 ? `$${(v / 1e6).toFixed(2)}M` : `$${Math.round(v).toLocaleString()}`;
+  trEl.innerHTML = rows.map(t => {
+    const isBuy = t.side === "BUY";
+    const sideCls = isBuy ? "text-[#34D399]" : "text-[#F87171]";
+    const rowBg = isBuy ? "bg-[#089981]/10 border-l-2 border-[#089981]" : "bg-[#F23645]/10 border-l-2 border-[#F23645]";
+    const tm = t.time_ms ? new Date(t.time_ms).toLocaleTimeString("ko-KR", { hour12: false }) : "--:--:--";
+    const qtyNum = Number(t.qty || 0);
+    const qtyStr = qtyNum >= 100 ? qtyNum.toFixed(1) : (qtyNum >= 1 ? qtyNum.toFixed(2) : qtyNum.toFixed(4));
+    return `<div class="flex items-center justify-between gap-2 px-2 py-1 rounded-r ${rowBg} whitespace-nowrap">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="text-[#787B86]">[${tm}]</span>
+        <span class="${sideCls} font-bold">${isBuy ? "🟢 고래 매수" : "🔴 고래 매도"}</span>
+        <strong class="text-white">${fmtUsd(t.value_usd)}</strong>
+        <span class="text-[#94A3B8]">(${qtyStr} ${shortSym})</span>
+      </div>
+      <span class="text-[#CBD5E1] shrink-0">@ $${t.price}</span>
+    </div>`;
+  }).join("");
+}
+
 async function loadWhaleRadar(sym) {
   const targetSym = (sym || (typeof state !== "undefined" && state.symbol) || "BTCUSDT").toUpperCase();
   const badge = document.getElementById("whaleSymBadge");
@@ -8218,29 +8257,30 @@ async function loadWhaleRadar(sym) {
     if (bwEl) bwEl.innerHTML = fmtWall(d.bid_walls);
     if (awEl) awEl.innerHTML = fmtWall(d.ask_walls);
 
-    const trEl = document.getElementById("whaleTradesList");
-    if (trEl) {
-      const trs = d.trades || [];
-      if (!trs.length) {
-        trEl.innerHTML = '<div class="text-[#787B86] font-sans">최근 대량 체결이 없습니다.</div>';
-      } else {
-        trEl.innerHTML = trs.map(t => {
-          const isBuy = t.side === "BUY";
-          const cls = isBuy ? "border-[#089981]/40 bg-[#089981]/10 text-[#34D399]" : "border-[#F23645]/40 bg-[#F23645]/10 text-[#F87171]";
-          const tm = t.time_ms ? new Date(t.time_ms).toLocaleTimeString("ko-KR") : "";
-          return `<div class="flex items-center justify-between px-2 py-1 rounded border ${cls}">
-            <span>${isBuy ? "🟢 매수" : "🔴 매도"} <strong>${fmtUsd(t.value_usd)}</strong></span>
-            <span class="text-[#CBD5E1]">@$${t.price} · ${tm}</span>
-          </div>`;
-        }).join("");
+    const existing = _whaleLogHistory[targetSym] || [];
+    const seen = new Set(existing.map(x => `${x.time_ms}:${x.side}:${x.price}:${x.qty}`));
+    const merged = [...existing];
+    for (const t of (d.trades || [])) {
+      const k = `${t.time_ms}:${t.side}:${t.price}:${t.qty}`;
+      if (!seen.has(k)) {
+        seen.add(k);
+        merged.push(t);
       }
     }
+    merged.sort((a, b) => Number(b.time_ms || 0) - Number(a.time_ms || 0));
+    _whaleLogHistory[targetSym] = merged.slice(0, 100);
+    _renderWhaleLog(targetSym);
   } catch {}
 }
 
 document.getElementById("btnWhaleRefresh")?.addEventListener("click", () => loadWhaleRadar());
+document.getElementById("btnWhaleClearLog")?.addEventListener("click", () => {
+  const sym = (typeof state !== "undefined" && state.symbol) || "BTCUSDT";
+  _whaleLogHistory[sym] = [];
+  _renderWhaleLog(sym);
+});
 setTimeout(() => loadWhaleRadar(), 2000);
-setInterval(() => loadWhaleRadar(), 30000);
+setInterval(() => loadWhaleRadar(), 15000);
 </script>
 </body>
 </html>
