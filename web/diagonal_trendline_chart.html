@@ -1640,11 +1640,16 @@ const state = {
   hoverPrice: null,
   dragging: false,
   dragStartX: 0,
+  dragStartY: 0,
   dragStartOffset: 0,
+  dragStartYOffset: 0,
+  dragStartSpan: 0,
   yDragging: false,
   yDragStartY: 0,
   yDragStartZoom: 1.0,
   yZoom: 1.0,
+  yOffset: 0,
+  yAnchorMid: null,
   autoScale: true,
   logScale: false,
   chartType: "candles",
@@ -3238,18 +3243,25 @@ function draw() {
       }
     }
   }
+  const candleMinP = minP;
+  const candleMaxP = maxP;
+  const candleSpan = Math.max(1e-8, candleMaxP - candleMinP);
+  const _withinReasonable = v => Number.isFinite(v) && v >= candleMinP - candleSpan * 0.6 && v <= candleMaxP + candleSpan * 0.6;
+
   if (struct && document.getElementById("chkBox").checked) {
-    minP = Math.min(minP, struct.boxLow);
-    maxP = Math.max(maxP, struct.boxHigh);
+    if (_withinReasonable(struct.boxLow)) minP = Math.min(minP, struct.boxLow);
+    if (_withinReasonable(struct.boxHigh)) maxP = Math.max(maxP, struct.boxHigh);
   }
   const symPos = state.botState?.positions?.[state.symbol];
   if (symPos) {
     for (const lk of ["long_leg", "short_leg"]) {
       const leg = symPos[lk];
       if (leg && leg.qty > 0 && leg.avg_price > 0) {
-        minP = Math.min(minP, leg.avg_price);
-        maxP = Math.max(maxP, leg.avg_price);
-        if (leg.tp_price) {
+        if (_withinReasonable(leg.avg_price)) {
+          minP = Math.min(minP, leg.avg_price);
+          maxP = Math.max(maxP, leg.avg_price);
+        }
+        if (leg.tp_price && _withinReasonable(leg.tp_price)) {
           minP = Math.min(minP, leg.tp_price);
           maxP = Math.max(maxP, leg.tp_price);
         }
@@ -3258,10 +3270,14 @@ function draw() {
   }
   if (!Number.isFinite(minP) || !Number.isFinite(maxP)) return;
   if (maxP <= minP) maxP = minP * 1.01;
-  const midP = (minP + maxP) / 2;
-  const halfSpan = ((maxP - minP) / 2) * 1.15 * (state.autoScale ? 1.0 : state.yZoom);
+  const autoMidP = (minP + maxP) / 2;
+  const baseHalfSpan = ((maxP - minP) / 2) * 1.15;
+  const midP = state.autoScale ? autoMidP : ((state.yAnchorMid ?? autoMidP) + state.yOffset);
+  const halfSpan = baseHalfSpan * (state.autoScale ? 1.0 : state.yZoom);
   minP = Math.max(1e-8, midP - halfSpan);
   maxP = midP + halfSpan;
+  state._lastMidP = midP;
+  state._lastSpanP = maxP - minP;
 
   const xOf = idx => padL + ((idx - startPos) / Math.max(1, totalSlots - 1)) * plotW;
   const yOf = price => {
@@ -5289,6 +5305,10 @@ function selectSymbol(rawSym) {
   if (!sym.endsWith("USDT")) sym += "USDT";
   const wasLive = state.liveMode;
   state.symbol = sym;
+  state.autoScale = true;
+  state.yZoom = 1.0;
+  state.yOffset = 0;
+  state.yAnchorMid = null;
   state.draftDraw = null;
   state.drawDragMode = null;
   state.drawDragStart = null;
@@ -6958,6 +6978,9 @@ document.getElementById("zoomReset").addEventListener("click", () => {
   state.rightOffset = 16;
   state.autoScale = true;
   state.yZoom = 1.0;
+  state.yOffset = 0;
+  state.yAnchorMid = null;
+  syncScaleButtons();
   draw();
 });
 
@@ -7004,7 +7027,7 @@ function syncScaleButtons() {
   }
 }
 btnLog?.addEventListener("click", () => { state.logScale = !state.logScale; syncScaleButtons(); draw(); });
-btnAuto?.addEventListener("click", () => { state.autoScale = true; state.yZoom = 1.0; syncScaleButtons(); draw(); });
+btnAuto?.addEventListener("click", () => { state.autoScale = true; state.yZoom = 1.0; state.yOffset = 0; state.yAnchorMid = null; syncScaleButtons(); draw(); });
 
 document.querySelectorAll(".tv-tool-btn[data-tool]").forEach(btn => {
   btn.addEventListener("click", () => {
@@ -7310,7 +7333,10 @@ canvas.addEventListener("mousedown", e => {
 
   state.dragging = true;
   state.dragStartX = e.clientX;
+  state.dragStartY = e.clientY;
   state.dragStartOffset = state.rightOffset;
+  state.dragStartYOffset = state.yOffset;
+  state.dragStartSpan = state._lastSpanP || 1;
 });
 
 window.addEventListener("mouseup", () => {
@@ -7333,6 +7359,10 @@ canvas.addEventListener("mousemove", e => {
 
   if (state.yDragging) {
     const dy = e.clientY - state.yDragStartY;
+    if (state.yAnchorMid == null && Number.isFinite(state._lastMidP)) {
+      state.yAnchorMid = state._lastMidP;
+      state.yOffset = 0;
+    }
     state.yZoom = Math.max(0.2, Math.min(5.0, state.yDragStartZoom * Math.exp(dy * 0.008)));
     draw();
     return;
@@ -7368,10 +7398,26 @@ canvas.addEventListener("mousemove", e => {
 
   if (state.dragging) {
     const dx = e.clientX - state.dragStartX;
+    const dy = e.clientY - state.dragStartY;
     const deltaBars = Math.round((dx / plotW) * state.visibleCount);
     const maxOffset = Math.max(20, state.visibleCount - 10);
     const minOffset = -(state.candles.length - 15);
-    state.rightOffset = Math.max(minOffset, Math.min(maxOffset, state.dragStartOffset + deltaBars));
+    // TradingView direction: dragging right pulls candles right (shows earlier history on left)
+    state.rightOffset = Math.max(minOffset, Math.min(maxOffset, state.dragStartOffset - deltaBars));
+
+    // Free vertical panning (like TradingView): dragging up/down shifts chart vertically
+    const plotH = Math.max(100, state._geom?.plotH || (rect.height - 60));
+    if (!state.autoScale || Math.abs(dy) >= 12) {
+      if (state.autoScale) {
+        state.autoScale = false;
+        state.yAnchorMid = Number.isFinite(state._lastMidP) ? state._lastMidP : null;
+        state.dragStartYOffset = 0;
+        state.dragStartY = e.clientY;
+        syncScaleButtons();
+      } else {
+        state.yOffset = state.dragStartYOffset + (dy / plotH) * (state.dragStartSpan || 1);
+      }
+    }
     draw();
     return;
   }
@@ -7400,6 +7446,8 @@ canvas.addEventListener("dblclick", e => {
   if (state._geom && relX >= state._geom.W - state._geom.padR) {
     state.autoScale = true;
     state.yZoom = 1.0;
+    state.yOffset = 0;
+    state.yAnchorMid = null;
     syncScaleButtons();
     draw();
     return;
@@ -7408,6 +7456,8 @@ canvas.addEventListener("dblclick", e => {
   state.visibleCount = Math.min(85, Math.max(30, state.candles.length));
   state.autoScale = true;
   state.yZoom = 1.0;
+  state.yOffset = 0;
+  state.yAnchorMid = null;
   syncScaleButtons();
   draw();
 });
