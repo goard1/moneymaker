@@ -173,6 +173,7 @@
         <button id="btnScrollDailyPnl" class="px-2 py-0.5 rounded font-semibold bg-[#131722] border border-[#2A2E39] hover:border-[#089981] text-[#34D399] transition-colors" title="일별 수익률 · 체결 내역 · 실시간 상세 로그 보기">📅 수익·로그 ↓</button>
         <button id="btnScrollTopDown" class="px-2 py-0.5 rounded font-semibold bg-[#131722] border border-[#2A2E39] hover:border-[#38BDF8] text-[#38BDF8] transition-colors" title="주간·일간·4H·1H 탑다운 돌파 되돌림 분석기 보기">🎯 탑다운 ↓</button>
         <button id="btnScrollOiFlow" class="px-2 py-0.5 rounded font-semibold bg-[#131722] border border-[#2A2E39] hover:border-[#F59E0B] text-[#FBBF24] transition-colors" title="실시간 고래 체결·호가벽 레이더 및 미결제약정(OI) 수급표 보기">🐋 수급·고래 ↓</button>
+        <button id="btnScrollRoss" class="px-2 py-0.5 rounded font-semibold bg-[#131722] border border-[#2A2E39] hover:border-[#EC4899] text-[#F472B6] transition-colors" title="로스 카메론 RSI 쌍바닥/쌍봉 4단계 전략 섹션 보기">📈 로스 ↓</button>
       </div>
     </div>
   </header>
@@ -1164,6 +1165,85 @@
           </thead>
           <tbody id="oiFlowBody" class="divide-y divide-[#2A2E39]/60">
             <tr><td colspan="8" class="py-6 text-center text-[#787B86] font-sans">실시간 선물 수급 데이터를 불러오는 중...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ROSS CAMERON RSI DOUBLE BOTTOM / TOP 4-STEP STRATEGY SECTION -->
+  <section id="rossCameronSection" class="w-full bg-[#0B0F17] border-t-2 border-[#2A2E39] px-4 py-6 lg:px-6 space-y-4">
+    <div class="max-w-[1800px] mx-auto flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#2A2E39]">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-[#EC4899] to-[#8B5CF6] flex items-center justify-center shadow-lg shadow-[#EC4899]/20 text-white font-black text-base">📈</div>
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h2 class="text-base font-bold text-white tracking-tight">로스 카메론 RSI 쌍바닥·쌍봉 4단계 전략</h2>
+            <span id="rcSymTfBadge" class="px-2 py-0.5 rounded bg-[#1E222D] border border-[#2A2E39] text-[11px] font-mono text-[#F472B6]">BTCUSDT · 5m</span>
+          </div>
+          <p class="text-[11px] text-[#787B86] mt-0.5">RSI(14) 과매도/과매수 + 볼린저밴드(20,2) 이탈 후 밴드 안쪽 두 번째 바닥/고점 + 장악형 캔들 4단계를 실시간 추적합니다</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 flex-wrap">
+        <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#1E222D] border border-[#2A2E39] text-[#D1D4DC] cursor-pointer select-none">
+          <input id="chkRossCameron" type="checkbox" checked class="accent-[#EC4899] cursor-pointer">
+          <span>📈 차트에 4단계 · 진입/SL/TP 표시</span>
+        </label>
+        <button id="btnRcEnableBB" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#1E222D] border border-[#2A2E39] hover:border-[#F472B6] text-[#F472B6] transition-colors">볼린저+RSI 같이 켜기</button>
+        <button id="btnRcTop" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#1E222D] border border-[#2A2E39] hover:border-[#2962FF] text-[#D1D4DC]">↑ 위로</button>
+      </div>
+    </div>
+
+    <!-- Live Verdict & Setup Banner -->
+    <div id="rcVerdictCard" class="max-w-[1800px] mx-auto bg-[#131722] border border-[#2A2E39] rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
+      <div class="space-y-1">
+        <div class="text-[11px] font-semibold text-[#787B86]">실시간 4단계 진행 상태 (현재 차트 기준)</div>
+        <div id="rcVerdictText" class="text-sm font-extrabold text-white">캔들 데이터 분석 중...</div>
+        <div id="rcLiveMetrics" class="text-[11px] font-mono text-[#94A3B8]">현재 RSI(14): - · 볼린저 상단: - · 하단: -</div>
+      </div>
+      <div id="rcSetupBox" class="flex flex-wrap items-center gap-2 text-xs font-mono"></div>
+    </div>
+
+    <!-- Long & Short 4-Step Visual Progress Cards -->
+    <div class="max-w-[1800px] mx-auto grid grid-cols-1 xl:grid-cols-2 gap-4">
+      <div class="bg-[#131722] border border-[#089981]/40 rounded-xl p-4 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-extrabold text-[#34D399]">🟢 롱 (쌍바닥 매수) 4단계 체크리스트</span>
+          <span id="rcLongStageBadge" class="px-2 py-0.5 rounded bg-[#1E222D] text-[11px] font-mono text-[#94A3B8]">0 / 4 단계</span>
+        </div>
+        <div id="rcLongSteps" class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]"></div>
+      </div>
+      <div class="bg-[#131722] border border-[#F23645]/40 rounded-xl p-4 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-extrabold text-[#F87171]">🔴 숏 (쌍봉 매도) 4단계 체크리스트</span>
+          <span id="rcShortStageBadge" class="px-2 py-0.5 rounded bg-[#1E222D] text-[11px] font-mono text-[#94A3B8]">0 / 4 단계</span>
+        </div>
+        <div id="rcShortSteps" class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]"></div>
+      </div>
+    </div>
+
+    <!-- Recent Detected Signals Table (with subsequent TP/SL outcome check) -->
+    <div class="max-w-[1800px] mx-auto bg-[#131722] border border-[#2A2E39] rounded-xl overflow-hidden">
+      <div class="px-4 py-2.5 bg-[#1E222D] border-b border-[#2A2E39] flex items-center justify-between">
+        <span class="text-xs font-bold text-white">📋 현재 차트에서 포착된 로스 카메론 4단계 타점 기록</span>
+        <span id="rcSignalStats" class="text-[11px] font-mono text-[#94A3B8]">탐지 0건</span>
+      </div>
+      <div class="overflow-x-auto max-h-56 overflow-y-auto tv-scroll">
+        <table class="w-full text-[11px] font-mono tabular-nums text-left border-collapse">
+          <thead class="sticky top-0 bg-[#131722] text-[#9CA3AF] text-[10px] font-sans border-b border-[#2A2E39]">
+            <tr>
+              <th class="py-2 px-3">시간</th>
+              <th class="py-2 px-3">방향</th>
+              <th class="py-2 px-3 text-right">진입가</th>
+              <th class="py-2 px-3 text-right">손절(SL)</th>
+              <th class="py-2 px-3 text-right">1차 익절(1:2)</th>
+              <th class="py-2 px-3 text-right">최종 익절(1:3)</th>
+              <th class="py-2 px-3 text-right">1차→2차 RSI</th>
+              <th class="py-2 px-3 text-center">이후 결과</th>
+            </tr>
+          </thead>
+          <tbody id="rcSignalBody" class="divide-y divide-[#2A2E39]/60">
+            <tr><td colspan="8" class="py-5 text-center text-[#787B86] font-sans">탐지된 4단계 신호가 없습니다. (15m / 1h 봉으로 바꾸면 더 자주 포착됩니다)</td></tr>
           </tbody>
         </table>
       </div>
@@ -3837,6 +3917,9 @@ function draw() {
 
   if (typeof window._drawChartAlertsAndSim === "function") {
     window._drawChartAlertsAndSim(ctx, yOf, padL, padT, plotW, plotH, candles);
+  }
+  if (typeof window._drawRossCameronOverlay === "function") {
+    window._drawRossCameronOverlay(ctx, xOf, yOf, padL, padT, plotW, plotH, candles, startBar, endBar);
   }
 
   // Live Bot Position Horizontal Lines (Avg Entry & TP Target)
@@ -8281,6 +8364,363 @@ document.getElementById("btnWhaleClearLog")?.addEventListener("click", () => {
 });
 setTimeout(() => loadWhaleRadar(), 2000);
 setInterval(() => loadWhaleRadar(), 15000);
+
+// ==================== ROSS CAMERON RSI DOUBLE BOTTOM / TOP 4-STEP ENGINE ====================
+function computeRossCameronSignals(candles) {
+  if (!Array.isArray(candles) || candles.length < 30) {
+    return { signals: [], longStage: 0, shortStage: 0, lastRsi: null, lastUpper: null, lastLower: null, longInfo: null, shortInfo: null };
+  }
+  const n = candles.length;
+  // 1. RSI(14) Wilder
+  const rsi = new Array(n).fill(null);
+  let avgG = 0, avgL = 0;
+  for (let i = 1; i <= 14; i++) {
+    const d = candles[i].c - candles[i - 1].c;
+    if (d >= 0) avgG += d; else avgL -= d;
+  }
+  avgG /= 14; avgL /= 14;
+  rsi[14] = avgL === 0 ? 100 : 100 - 100 / (1 + avgG / avgL);
+  for (let i = 15; i < n; i++) {
+    const d = candles[i].c - candles[i - 1].c;
+    avgG = (avgG * 13 + (d > 0 ? d : 0)) / 14;
+    avgL = (avgL * 13 + (d < 0 ? -d : 0)) / 14;
+    rsi[i] = avgL === 0 ? 100 : 100 - 100 / (1 + avgG / avgL);
+  }
+
+  // 2. Bollinger Bands(20, 2.0)
+  const bbUp = new Array(n).fill(null);
+  const bbLo = new Array(n).fill(null);
+  for (let i = 19; i < n; i++) {
+    let sum = 0;
+    for (let j = i - 19; j <= i; j++) sum += candles[j].c;
+    const mean = sum / 20;
+    let vSum = 0;
+    for (let j = i - 19; j <= i; j++) vSum += (candles[j].c - mean) ** 2;
+    const sd = Math.sqrt(vSum / 20);
+    bbUp[i] = mean + 2.0 * sd;
+    bbLo[i] = mean - 2.0 * sd;
+  }
+
+  const signals = [];
+  let lState = null; // { step, idx1, low1, rsi1, idx2, low2, rsi2 }
+  let sState = null; // { step, idx1, high1, rsi1, idx2, high2, rsi2 }
+
+  for (let i = 20; i < n; i++) {
+    const c = candles[i], p = candles[i - 1];
+    const r = rsi[i], up = bbUp[i], lo = bbLo[i];
+    if (r == null || up == null || lo == null) continue;
+
+    // --- LONG 4-STEP STATE MACHINE ---
+    if (lState && i - lState.idx1 > 45) lState = null;
+    if (c.l < lo && r <= 30) {
+      if (!lState || lState.step === 1) {
+        if (!lState || c.l <= lState.low1) {
+          lState = { step: 1, idx1: i, low1: c.l, rsi1: r, idx2: null, low2: null, rsi2: null };
+        }
+      }
+    } else if (lState && lState.step === 1 && c.c > lo && c.c > c.o) {
+      lState.step = 2;
+    } else if (lState && (lState.step === 2 || lState.step === 3)) {
+      const insideBand = c.c >= lo && c.l >= lo * 0.9985;
+      const isPullback = c.l <= Math.max(lState.low1 * 1.012, lo * 1.008) && r > lState.rsi1 && r <= 52;
+      if (insideBand && isPullback) {
+        lState.step = 3;
+        lState.idx2 = i;
+        lState.low2 = lState.low2 == null ? c.l : Math.min(lState.low2, c.l);
+        lState.rsi2 = r;
+      }
+      const isBullEngulf = p.c <= p.o && c.c > c.o && c.c >= p.o && c.o <= p.c * 1.0015;
+      if (lState.step === 3 && isBullEngulf && c.c >= lo) {
+        const entry = c.c;
+        const sl = Math.min(c.l, p.l, lState.low2 || c.l) * 0.999;
+        const risk = Math.max(entry - sl, entry * 0.001);
+        signals.push({
+          side: "LONG",
+          idx: i,
+          time_ms: c.t,
+          idx1: lState.idx1,
+          low1: lState.low1,
+          rsi1: lState.rsi1,
+          idx2: lState.idx2 || i - 1,
+          low2: lState.low2 || c.l,
+          rsi2: r,
+          entry,
+          sl,
+          tp2: entry + risk * 2,
+          tp3: entry + risk * 3,
+        });
+        lState = null;
+      }
+    }
+
+    // --- SHORT 4-STEP STATE MACHINE ---
+    if (sState && i - sState.idx1 > 45) sState = null;
+    if (c.h > up && r >= 70) {
+      if (!sState || sState.step === 1) {
+        if (!sState || c.h >= sState.high1) {
+          sState = { step: 1, idx1: i, high1: c.h, rsi1: r, idx2: null, high2: null, rsi2: null };
+        }
+      }
+    } else if (sState && sState.step === 1 && c.c < up && c.c < c.o) {
+      sState.step = 2;
+    } else if (sState && (sState.step === 2 || sState.step === 3)) {
+      const insideBand = c.c <= up && c.h <= up * 1.0015;
+      const isBounce = c.h >= Math.min(sState.high1 * 0.988, up * 0.992) && r < sState.rsi1 && r >= 48;
+      if (insideBand && isBounce) {
+        sState.step = 3;
+        sState.idx2 = i;
+        sState.high2 = sState.high2 == null ? c.h : Math.max(sState.high2, c.h);
+        sState.rsi2 = r;
+      }
+      const isBearEngulf = p.c >= p.o && c.c < c.o && c.c <= p.o && c.o >= p.c * 0.9985;
+      if (sState.step === 3 && isBearEngulf && c.c <= up) {
+        const entry = c.c;
+        const sl = Math.max(c.h, p.h, sState.high2 || c.h) * 1.001;
+        const risk = Math.max(sl - entry, entry * 0.001);
+        signals.push({
+          side: "SHORT",
+          idx: i,
+          time_ms: c.t,
+          idx1: sState.idx1,
+          high1: sState.high1,
+          rsi1: sState.rsi1,
+          idx2: sState.idx2 || i - 1,
+          high2: sState.high2 || c.h,
+          rsi2: r,
+          entry,
+          sl,
+          tp2: entry - risk * 2,
+          tp3: entry - risk * 3,
+        });
+        sState = null;
+      }
+    }
+  }
+
+  // Evaluate subsequent outcome for each historical signal
+  for (const sig of signals) {
+    let outcome = "진행중";
+    for (let j = sig.idx + 1; j < n; j++) {
+      const cj = candles[j];
+      if (sig.side === "LONG") {
+        if (cj.l <= sig.sl) { outcome = "SL 손절"; break; }
+        if (cj.h >= sig.tp3) { outcome = "TP 1:3 도달"; break; }
+        if (cj.h >= sig.tp2 && outcome === "진행중") outcome = "TP 1:2 도달";
+      } else {
+        if (cj.h >= sig.sl) { outcome = "SL 손절"; break; }
+        if (cj.l <= sig.tp3) { outcome = "TP 1:3 도달"; break; }
+        if (cj.l <= sig.tp2 && outcome === "진행중") outcome = "TP 1:2 도달";
+      }
+    }
+    sig.outcome = outcome;
+  }
+
+  const lastSig = signals[signals.length - 1];
+  const recentLong4 = lastSig && lastSig.side === "LONG" && (n - 1 - lastSig.idx) <= 3;
+  const recentShort4 = lastSig && lastSig.side === "SHORT" && (n - 1 - lastSig.idx) <= 3;
+
+  return {
+    signals,
+    longStage: recentLong4 ? 4 : (lState ? lState.step : 0),
+    shortStage: recentShort4 ? 4 : (sState ? sState.step : 0),
+    longInfo: lState,
+    shortInfo: sState,
+    lastRsi: rsi[n - 1],
+    lastUpper: bbUp[n - 1],
+    lastLower: bbLo[n - 1],
+  };
+}
+
+let _rcLastRenderKey = "";
+
+function updateRossCameronSection(rc, candles) {
+  const sym = (typeof state !== "undefined" && state.symbol) || "BTCUSDT";
+  const tf = (typeof state !== "undefined" && state.tf) || "5m";
+  const lastT = candles?.[candles.length - 1]?.t || 0;
+  const lastC = candles?.[candles.length - 1]?.c || 0;
+  const rKey = `${sym}:${tf}:${candles.length}:${lastT}:${lastC}`;
+  if (rKey === _rcLastRenderKey) return;
+  _rcLastRenderKey = rKey;
+
+  const badge = document.getElementById("rcSymTfBadge");
+  if (badge) badge.textContent = `${sym} · ${tf}`;
+  const fmtP = v => (v == null || !Number.isFinite(Number(v))) ? "-" : fmtPrice(Number(v), sym);
+
+  const metricsEl = document.getElementById("rcLiveMetrics");
+  if (metricsEl) {
+    const rTxt = rc.lastRsi != null ? rc.lastRsi.toFixed(1) : "-";
+    metricsEl.textContent = `현재 RSI(14): ${rTxt} · 볼린저 상단: $${fmtP(rc.lastUpper)} · 하단: $${fmtP(rc.lastLower)}`;
+  }
+
+  const vText = document.getElementById("rcVerdictText");
+  const setupBox = document.getElementById("rcSetupBox");
+  const lastSig = rc.signals[rc.signals.length - 1];
+  const isFreshSig = lastSig && (candles.length - 1 - lastSig.idx) <= 10;
+
+  if (vText) {
+    if (rc.longStage === 4) vText.textContent = "🟢 4단계 완료! 로스 카메론 RSI 쌍바닥 롱(매수) 진입 신호 발생";
+    else if (rc.shortStage === 4) vText.textContent = "🔴 4단계 완료! 로스 카메론 RSI 쌍봉 숏(매도) 진입 신호 발생";
+    else if (rc.longStage === 3) vText.textContent = "🟡 롱 3단계 완료 (밴드 안쪽 두 번째 바닥 형성) → 상승 장악형 양봉 대기";
+    else if (rc.shortStage === 3) vText.textContent = "🟡 숏 3단계 완료 (밴드 안쪽 두 번째 고점 형성) → 하락 장악형 음봉 대기";
+    else if (rc.longStage >= 1) vText.textContent = `🔵 롱 ${rc.longStage}단계 진행 중 (1차 RSI 30↓ 과매도 바닥 포착 · 쌍바닥 형성 감시 중)`;
+    else if (rc.shortStage >= 1) vText.textContent = `🟠 숏 ${rc.shortStage}단계 진행 중 (1차 RSI 70↑ 과매수 고점 포착 · 쌍봉 형성 감시 중)`;
+    else vText.textContent = "⚪ 대기 중 — RSI 30 이하(볼린저 하단 이탈) 또는 RSI 70 이상(상단 이탈) 1단계 출현 대기";
+  }
+
+  if (setupBox) {
+    if (isFreshSig) {
+      setupBox.innerHTML = `
+        <span class="px-2 py-1 rounded bg-[#1E222D] border border-[#2A2E39] text-white">최근 ${lastSig.side === "LONG" ? "🟢 롱" : "🔴 숏"} 진입: <strong>$${fmtP(lastSig.entry)}</strong></span>
+        <span class="px-2 py-1 rounded bg-[#F23645]/15 border border-[#F23645]/40 text-[#F87171]">손절(SL): <strong>$${fmtP(lastSig.sl)}</strong></span>
+        <span class="px-2 py-1 rounded bg-[#38BDF8]/15 border border-[#38BDF8]/40 text-[#38BDF8]">1:2 TP: <strong>$${fmtP(lastSig.tp2)}</strong></span>
+        <span class="px-2 py-1 rounded bg-[#089981]/15 border border-[#089981]/40 text-[#34D399]">1:3 TP: <strong>$${fmtP(lastSig.tp3)}</strong></span>
+      `;
+    } else {
+      setupBox.innerHTML = '<span class="text-[#787B86] font-sans">4단계 장악형 캔들이 완성되면 진입가·손절(SL)·1:2·1:3 익절가가 자동 표시됩니다.</span>';
+    }
+  }
+
+  const renderSteps = (stage, isLong) => {
+    const items = isLong
+      ? [
+          { n: 1, t: "1단계 · 첫 바닥 (대기)", d: "볼린저 하단 밖 이탈 + RSI 30 이하" },
+          { n: 2, t: "2단계 · 1차 반등", d: "볼린저 밴드 안쪽으로 종가 복귀" },
+          { n: 3, t: "3단계 · 두 번째 바닥", d: "밴드 안쪽 재하락 + RSI 다이버전스" },
+          { n: 4, t: "4단계 · 상승 장악형", d: "직전 음봉을 감싸는 양봉 마감 → 롱!" },
+        ]
+      : [
+          { n: 1, t: "1단계 · 첫 고점 (대기)", d: "볼린저 상단 밖 돌파 + RSI 70 이상" },
+          { n: 2, t: "2단계 · 1차 조정", d: "볼린저 밴드 안쪽으로 종가 복귀" },
+          { n: 3, t: "3단계 · 두 번째 고점", d: "밴드 안쪽 재상승 + RSI 다이버전스" },
+          { n: 4, t: "4단계 · 하락 장악형", d: "직전 양봉을 감싸는 음봉 마감 → 숏!" },
+        ];
+    return items.map(it => {
+      const done = stage >= it.n;
+      const cls = done
+        ? (isLong ? "bg-[#089981]/20 border-[#10B981] text-[#34D399]" : "bg-[#F23645]/20 border-[#F43F5E] text-[#F87171]")
+        : "bg-[#0B0F17] border-[#2A2E39] text-[#787B86]";
+      return `<div class="rounded-lg border p-2.5 ${cls}">
+        <div class="font-bold">${done ? "✅" : "⬜"} ${it.t}</div>
+        <div class="text-[10px] mt-0.5 opacity-90">${it.d}</div>
+      </div>`;
+    }).join("");
+  };
+
+  const lBadge = document.getElementById("rcLongStageBadge");
+  const sBadge = document.getElementById("rcShortStageBadge");
+  if (lBadge) lBadge.textContent = `${rc.longStage} / 4 단계`;
+  if (sBadge) sBadge.textContent = `${rc.shortStage} / 4 단계`;
+  const lSteps = document.getElementById("rcLongSteps");
+  const sSteps = document.getElementById("rcShortSteps");
+  if (lSteps) lSteps.innerHTML = renderSteps(rc.longStage, true);
+  if (sSteps) sSteps.innerHTML = renderSteps(rc.shortStage, false);
+
+  const statsEl = document.getElementById("rcSignalStats");
+  const tbody = document.getElementById("rcSignalBody");
+  const sigs = rc.signals || [];
+  const wins = sigs.filter(s => s.outcome.startsWith("TP")).length;
+  const losses = sigs.filter(s => s.outcome.startsWith("SL")).length;
+  if (statsEl) {
+    const wr = (wins + losses) > 0 ? ` · 승률 ${(wins / (wins + losses) * 100).toFixed(0)}% (${wins}승 ${losses}패)` : "";
+    statsEl.textContent = `탐지 ${sigs.length}건${wr}`;
+  }
+  if (tbody) {
+    if (!sigs.length) {
+      tbody.innerHTML = '<tr><td colspan="8" class="py-5 text-center text-[#787B86] font-sans">탐지된 4단계 신호가 없습니다. (15m / 1h 봉으로 바꾸면 더 자주 포착됩니다)</td></tr>';
+    } else {
+      tbody.innerHTML = [...sigs].reverse().map(s => {
+        const isLong = s.side === "LONG";
+        const sideCls = isLong ? "text-[#34D399]" : "text-[#F87171]";
+        const outCls = s.outcome.startsWith("TP") ? "bg-[#089981]/20 text-[#34D399]" : (s.outcome.startsWith("SL") ? "bg-[#F23645]/20 text-[#F87171]" : "bg-[#1E222D] text-[#94A3B8]");
+        const tm = new Date(s.time_ms).toLocaleString("ko-KR", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
+        return `<tr class="hover:bg-[#1E222D]/60">
+          <td class="py-2 px-3 text-[#CBD5E1]">${tm}</td>
+          <td class="py-2 px-3 font-bold ${sideCls}">${isLong ? "🟢 롱 (쌍바닥)" : "🔴 숏 (쌍봉)"}</td>
+          <td class="py-2 px-3 text-right text-white">$${fmtP(s.entry)}</td>
+          <td class="py-2 px-3 text-right text-[#F87171]">$${fmtP(s.sl)}</td>
+          <td class="py-2 px-3 text-right text-[#38BDF8]">$${fmtP(s.tp2)}</td>
+          <td class="py-2 px-3 text-right text-[#34D399]">$${fmtP(s.tp3)}</td>
+          <td class="py-2 px-3 text-right text-[#CBD5E1]">${Number(s.rsi1).toFixed(1)} → ${Number(s.rsi2).toFixed(1)}</td>
+          <td class="py-2 px-3 text-center"><span class="px-2 py-0.5 rounded text-[10px] font-sans font-bold ${outCls}">${s.outcome}</span></td>
+        </tr>`;
+      }).join("");
+    }
+  }
+}
+
+window._drawRossCameronOverlay = function(ctx, xOf, yOf, padL, padT, plotW, plotH, candles, startBar, endBar) {
+  const rc = computeRossCameronSignals(candles);
+  updateRossCameronSection(rc, candles);
+  if (!document.getElementById("chkRossCameron")?.checked) return;
+
+  ctx.save();
+  ctx.font = "bold 10px -apple-system, BlinkMacSystemFont, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  for (const s of rc.signals) {
+    if (s.idx < startBar || s.idx > endBar) continue;
+    const isLong = s.side === "LONG";
+    const x = xOf(s.idx);
+    const y = isLong ? Math.min(padT + plotH - 12, yOf(candles[s.idx].l) + 20) : Math.max(padT + 12, yOf(candles[s.idx].h) - 20);
+    const lbl = isLong ? "▲ 로스 롱" : "▼ 로스 숏";
+    const tw = ctx.measureText(lbl).width + 10;
+    ctx.fillStyle = isLong ? "rgba(16, 185, 129, 0.92)" : "rgba(236, 72, 153, 0.92)";
+    ctx.beginPath();
+    ctx.roundRect(x - tw / 2, y - 8, tw, 16, 4);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(lbl, x, y + 0.5);
+  }
+
+  // Draw SL / TP lines for the most recent signal if within last 25 bars
+  const lastSig = rc.signals[rc.signals.length - 1];
+  if (lastSig && (candles.length - 1 - lastSig.idx) <= 25) {
+    const xStart = Math.max(padL, xOf(lastSig.idx));
+    const lines = [
+      { p: lastSig.sl, lbl: `로스 SL ${fmtPrice(lastSig.sl, state.symbol)}`, col: "#f43f5e" },
+      { p: lastSig.tp2, lbl: `로스 1:2 ${fmtPrice(lastSig.tp2, state.symbol)}`, col: "#38bdf8" },
+      { p: lastSig.tp3, lbl: `로스 1:3 ${fmtPrice(lastSig.tp3, state.symbol)}`, col: "#10b981" },
+    ];
+    ctx.textAlign = "right";
+    for (const ln of lines) {
+      const y = yOf(ln.p);
+      if (y < padT || y > padT + plotH) continue;
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = ln.col;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(xStart, y);
+      ctx.lineTo(padL + plotW, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      const tw = ctx.measureText(ln.lbl).width + 8;
+      ctx.fillStyle = "rgba(11, 15, 23, 0.85)";
+      ctx.fillRect(padL + plotW - tw - 6, y - 8, tw, 16);
+      ctx.fillStyle = ln.col;
+      ctx.fillText(ln.lbl, padL + plotW - 10, y);
+    }
+  }
+  ctx.restore();
+};
+
+document.getElementById("btnScrollRoss")?.addEventListener("click", () => {
+  document.getElementById("rossCameronSection")?.scrollIntoView({ behavior: "smooth" });
+});
+document.getElementById("btnRcTop")?.addEventListener("click", () => {
+  window.scrollTo({ top: 0, behavior: "smooth" });
+});
+document.getElementById("chkRossCameron")?.addEventListener("change", () => {
+  if (typeof draw === "function") draw();
+});
+document.getElementById("btnRcEnableBB")?.addEventListener("click", () => {
+  const bb = document.getElementById("chkBB");
+  const rsi = document.getElementById("chkRSI");
+  if (bb && !bb.checked) { bb.checked = true; bb.dispatchEvent(new Event("change")); }
+  if (rsi && !rsi.checked) { rsi.checked = true; rsi.dispatchEvent(new Event("change")); }
+  if (typeof draw === "function") draw();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+});
 </script>
 </body>
 </html>
