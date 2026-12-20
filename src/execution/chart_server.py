@@ -49,6 +49,8 @@ def load_latest_bot_state(root: Path) -> dict[str, Any]:
         root / "paper_state.json",
         root / "logs" / "ai_regime_paper_state.json",
         root / "logs" / "ai_regime_safe_paper_state.json",
+        root / "logs" / "ross_1h_state.json",
+        root / "logs" / "ross_scanner_state.json",
     ]
     existing = [p for p in candidates if p.exists()]
     if not existing:

@@ -37,6 +37,14 @@ STRATEGY_PRESETS: dict[str, dict[str, str]] = {
         "label": "AI 장세 스위칭 (변동성+DD 브레이크 안전형 페이퍼)",
         "config": "ai-regime-safe",
     },
+    "ross_1h": {
+        "label": "로스 카메론 1H 안정형 (EMA200 · 1:3 · 12코인 멀티스캔)",
+        "config": "ross-1h",
+    },
+    "ross_scanner": {
+        "label": "로스 카메론 급등 스캐너 (거래량 2.5배↑ · 15m 불플래그/쌍바닥)",
+        "config": "ross-scanner",
+    },
 }
 
 NETWORK_URLS: dict[str, tuple[str, str]] = {
@@ -289,6 +297,13 @@ class BotProcessController:
             return ["ai-regime", "--state", "logs/ai_regime_safe_paper_state.json", "--capital", "10000", "--dd-brake"]
         if preset == "ai_regime":
             return ["ai-regime", "--state", "logs/ai_regime_paper_state.json", "--capital", "10000"]
+        if preset in ("ross_1h", "ross_scanner"):
+            variant = "1h_ema200" if preset == "ross_1h" else "scanner_15m"
+            mode = "paper" if network == "paper" else "live"
+            args = ["ross", "--variant", variant, "--mode", mode]
+            if mode == "live" and network == "mainnet":
+                args.append("--mainnet")
+            return args
 
         cfg = STRATEGY_PRESETS[preset]["config"]
         if network == "paper":

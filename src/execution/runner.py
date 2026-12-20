@@ -1712,6 +1712,15 @@ def build_parser() -> argparse.ArgumentParser:
     ar.add_argument("--vol-target", type=float, default=0.60, help="Annualized target volatility when --dd-brake is on")
     ar.add_argument("--max-leverage", type=float, default=2.5, help="Max dynamic leverage when --dd-brake is on")
 
+    # ross subcommand (Ross Cameron 1H EMA200 12-coin & 15m In-Play Scanner)
+    rc = sub.add_parser("ross", help="Run Ross Cameron auto-trading loop (1h_ema200 | scanner_15m)")
+    rc.add_argument("--variant", type=str, choices=["1h_ema200", "scanner_15m"], default="1h_ema200")
+    rc.add_argument("--mode", type=str, choices=["paper", "live"], default="paper")
+    rc.add_argument("--mainnet", action="store_true", help="Trade on Bybit mainnet when --mode live")
+    rc.add_argument("--state", type=str, default=None, help="Optional state JSON path")
+    rc.add_argument("--capital", type=float, default=10_000.0, help="Initial capital in paper mode")
+    rc.add_argument("--poll-seconds", type=float, default=60.0, help="Scan interval in seconds")
+
     return parser
 
 
@@ -1746,6 +1755,19 @@ def main(argv: Sequence[str] | None = None) -> int:
                 dd_brake=args.dd_brake,
                 vol_target=args.vol_target,
                 max_leverage=args.max_leverage,
+            )
+        )
+    if args.command == "ross":
+        from src.strategy.ross_cameron import run_ross_cameron_loop
+
+        return asyncio.run(
+            run_ross_cameron_loop(
+                variant=args.variant,
+                mode=args.mode,
+                state_path=args.state,
+                initial_capital=args.capital,
+                mainnet=args.mainnet,
+                poll_seconds=args.poll_seconds,
             )
         )
 
