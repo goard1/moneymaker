@@ -49,9 +49,11 @@ public class MainActivity extends AppCompatActivity {
             "공격형 (2.0배 스윕 · 1회차 AI 뉴스 게이트)",
             "방어형 (L2 부분 언와인드 · 1회차 AI 뉴스 게이트)",
             "AI 장세 스위칭 (A+B 하이브리드 · 기본 1배 페이퍼)",
-            "AI 장세 스위칭 (변동성+DD 브레이크 안전형 페이퍼)"
+            "AI 장세 스위칭 (변동성+DD 브레이크 안전형 페이퍼)",
+            "📈 로스 1H 안정형 (EMA200 · 1:3 · 12코인)",
+            "🔥 로스 급등 스캐너 (거래량 2.5배↑ · 15m)"
     };
-    private static final String[] PRESET_VALUES = {"preset1", "defensive", "ai_regime", "ai_regime_safe"};
+    private static final String[] PRESET_VALUES = {"preset1", "defensive", "ai_regime", "ai_regime_safe", "ross_1h", "ross_scanner"};
 
     private static final String[] COMP_LABELS = {
             "90/10 래칫 복리 (상한 없음 · 청산 시 남은 자산 10%)",
@@ -76,9 +78,23 @@ public class MainActivity extends AppCompatActivity {
     private EditText bybitKeyInput, bybitSecretInput, geminiKeyInput;
     private ScrollView setupPane;
     private LinearLayout chartPane;
+    private LinearLayout nativeHeader;
+    private LinearLayout webBar;
     private WebView webView;
     private Button tabSetupBtn, tabChartBtn;
     private boolean webLoaded = false;
+    private boolean isChartTab = false;
+    private int lastWebScrollY = 0;
+
+    private final Runnable autoHideBarsRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (isChartTab && lastWebScrollY > 20) {
+                if (nativeHeader != null) nativeHeader.setVisibility(View.GONE);
+                if (webBar != null) webBar.setVisibility(View.GONE);
+            }
+        }
+    };
 
     private final Runnable statusPoller = new Runnable() {
         @Override
@@ -102,6 +118,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         handler.removeCallbacks(statusPoller);
+        handler.removeCallbacks(autoHideBarsRunnable);
         super.onDestroy();
     }
 
@@ -112,7 +129,8 @@ public class MainActivity extends AppCompatActivity {
         root.setBackgroundColor(Color.parseColor("#0B0F17"));
 
         // Top Header + Tabs
-        LinearLayout header = new LinearLayout(this);
+        nativeHeader = new LinearLayout(this);
+        LinearLayout header = nativeHeader;
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setPadding(24, 32, 24, 20);
         header.setBackgroundColor(Color.parseColor("#131722"));
@@ -253,7 +271,7 @@ public class MainActivity extends AppCompatActivity {
         chartPane.setOrientation(LinearLayout.VERTICAL);
         chartPane.setVisibility(View.GONE);
 
-        LinearLayout webBar = new LinearLayout(this);
+        webBar = new LinearLayout(this);
         webBar.setOrientation(LinearLayout.HORIZONTAL);
         webBar.setBackgroundColor(Color.parseColor("#1E222D"));
         webBar.setPadding(12, 8, 12, 8);
@@ -274,7 +292,21 @@ public class MainActivity extends AppCompatActivity {
         ws.setDomStorageEnabled(true);
         ws.setUseWideViewPort(true);
         ws.setLoadWithOverviewMode(true);
+        ws.setBuiltInZoomControls(true);
+        ws.setDisplayZoomControls(false);
         webView.setWebViewClient(new WebViewClient());
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            webView.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) -> {
+                lastWebScrollY = scrollY;
+                handler.removeCallbacks(autoHideBarsRunnable);
+                if (scrollY <= 15) {
+                    if (nativeHeader != null) nativeHeader.setVisibility(View.VISIBLE);
+                    if (webBar != null) webBar.setVisibility(View.VISIBLE);
+                } else {
+                    handler.postDelayed(autoHideBarsRunnable, 3000);
+                }
+            });
+        }
         chartPane.addView(webView, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
@@ -285,13 +317,17 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void switchTab(boolean showSetup) {
+        isChartTab = !showSetup;
+        handler.removeCallbacks(autoHideBarsRunnable);
+        if (nativeHeader != null) nativeHeader.setVisibility(View.VISIBLE);
+        if (webBar != null) webBar.setVisibility(View.VISIBLE);
         setupPane.setVisibility(showSetup ? View.VISIBLE : View.GONE);
         chartPane.setVisibility(showSetup ? View.GONE : View.VISIBLE);
         tabSetupBtn.setBackgroundColor(Color.parseColor(showSetup ? "#2962FF" : "#1E222D"));
         tabChartBtn.setBackgroundColor(Color.parseColor(showSetup ? "#1E222D" : "#2962FF"));
         if (!showSetup && !webLoaded) {
             webLoaded = true;
-            webView.loadUrl("http://127.0.0.1:8765/mobile");
+            webView.loadUrl("http://127.0.0.1:8765/");
         }
     }
 

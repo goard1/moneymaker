@@ -57,12 +57,70 @@
     .tv-scroll::-webkit-scrollbar-thumb { background: #2A2E39; border-radius: 3px; }
     .tv-tool-btn.active { background: rgba(41, 98, 255, 0.18); color: #2962FF; }
     .tv-tab-btn.active { color: #D1D4DC; border-bottom: 2px solid #2962FF; }
+    #topHeader {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      transition: transform 0.25s ease, opacity 0.25s ease;
+      will-change: transform, opacity;
+    }
+    #topHeader.header-auto-hidden {
+      transform: translateY(-100%);
+      opacity: 0;
+      pointer-events: none;
+    }
+    @media (max-width: 768px) {
+      #topHeader > div {
+        flex-wrap: nowrap !important;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        gap: 6px !important;
+        padding-left: 8px !important;
+        padding-right: 8px !important;
+      }
+      #topHeader > div::-webkit-scrollbar { display: none; }
+      #topHeader > div > div {
+        flex-wrap: nowrap !important;
+        flex-shrink: 0;
+      }
+      #chartWorkspace {
+        height: 62vh !important;
+        min-height: 360px !important;
+      }
+      #leftDrawRail {
+        display: none !important;
+      }
+      #rightSidebar {
+        position: fixed !important;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        width: 88vw !important;
+        max-width: 340px !important;
+        z-index: 60;
+        box-shadow: -8px 0 24px rgba(0, 0, 0, 0.65);
+      }
+      #marketIntelHud {
+        flex-wrap: nowrap !important;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        white-space: nowrap;
+        padding: 4px 8px !important;
+      }
+      #marketIntelHud::-webkit-scrollbar { display: none; }
+      #marketIntelHud > div {
+        flex-wrap: nowrap !important;
+        flex-shrink: 0;
+      }
+    }
   </style>
 </head>
 <body class="bg-[#131722] text-[#D1D4DC] antialiased min-h-screen w-full flex flex-col overflow-x-hidden overflow-y-auto tv-scroll select-none">
 
   <!-- TOP TOOLBAR (2-Row TradingView Supercharts Header) -->
-  <header class="shrink-0 bg-[#1E222D] border-b border-[#2A2E39] text-xs">
+  <header id="topHeader" class="shrink-0 bg-[#1E222D] border-b border-[#2A2E39] text-xs">
     <!-- Row 1: Symbol, Price, Exchange/Live Status, Bot Controls, Window Actions -->
     <div class="px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 border-b border-[#2A2E39]/70">
       <div class="flex items-center gap-1.5 flex-wrap">
@@ -177,12 +235,13 @@
       </div>
     </div>
   </header>
+  <button id="btnShowTopHeader" class="hidden fixed top-2 right-2 z-50 px-2.5 py-1 rounded-full bg-[#1E222D]/95 border border-[#2962FF] text-[#93C5FD] text-xs font-bold shadow-lg backdrop-blur" title="상단 메뉴 다시 보이기">☰ 메뉴</button>
 
   <!-- MAIN SUPERCHARTS WORKSPACE -->
   <div id="chartWorkspace" class="h-[calc(100vh-76px)] min-h-[720px] flex min-h-0 overflow-hidden shrink-0">
 
     <!-- LEFT DRAWING TOOLBAR (TradingView Vertical Rail) -->
-    <aside class="w-11 shrink-0 bg-[#1E222D] border-r border-[#2A2E39] py-2 flex flex-col items-center gap-1 overflow-y-auto tv-scroll">
+    <aside id="leftDrawRail" class="w-11 shrink-0 bg-[#1E222D] border-r border-[#2A2E39] py-2 flex flex-col items-center gap-1 overflow-y-auto tv-scroll">
       <button data-tool="crosshair" class="tv-tool-btn active w-8 h-8 rounded flex items-center justify-center text-[#787B86] hover:bg-[#2A2E39] hover:text-white" title="십자선 / 이동 (Esc)">
         <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M12 2v20M2 12h20"/></svg>
       </button>
@@ -8735,6 +8794,120 @@ document.getElementById("btnRcEnableBB")?.addEventListener("click", () => {
   if (typeof draw === "function") draw();
   window.scrollTo({ top: 0, behavior: "smooth" });
 });
+
+// ==================== MOBILE PORTRAIT UX & AUTO-HIDE TOP MENU ====================
+(function initMobilePortraitAndAutoHideHeader() {
+  const header = document.getElementById("topHeader");
+  const showBtn = document.getElementById("btnShowTopHeader");
+  const sidebar = document.getElementById("rightSidebar");
+  const chartEl = document.getElementById("chartCanvas");
+  let hideTimer = null;
+
+  function showHeaderNow(scheduleRehide) {
+    if (!header) return;
+    header.classList.remove("header-auto-hidden");
+    showBtn?.classList.add("hidden");
+    if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+    if (scheduleRehide && window.scrollY > 20) {
+      hideTimer = setTimeout(hideHeaderNow, 3500);
+    }
+  }
+
+  function hideHeaderNow() {
+    if (!header || window.scrollY <= 15) return;
+    header.classList.add("header-auto-hidden");
+    showBtn?.classList.remove("hidden");
+  }
+
+  function handleHeaderScroll() {
+    if (!header) return;
+    if (window.scrollY <= 15) {
+      showHeaderNow(false);
+      return;
+    }
+    if (hideTimer) clearTimeout(hideTimer);
+    hideTimer = setTimeout(hideHeaderNow, 3000);
+  }
+
+  window.addEventListener("scroll", handleHeaderScroll, { passive: true });
+  header?.addEventListener("pointerdown", () => {
+    if (window.scrollY > 20) {
+      if (hideTimer) clearTimeout(hideTimer);
+      hideTimer = setTimeout(hideHeaderNow, 4000);
+    }
+  }, { passive: true });
+  showBtn?.addEventListener("click", () => showHeaderNow(true));
+
+  // Auto-collapse right sidebar on portrait mobile so chart uses 100% width
+  function syncPortraitLayout(initial) {
+    if (window.innerWidth <= 768) {
+      if (initial && sidebar && !sidebar.classList.contains("hidden")) {
+        sidebar.classList.add("hidden");
+      }
+    }
+    if (typeof draw === "function") setTimeout(draw, 60);
+  }
+  syncPortraitLayout(true);
+  window.addEventListener("orientationchange", () => syncPortraitLayout(false));
+
+  // Mobile touch pan (1-finger) & pinch zoom (2-finger) on #chartCanvas
+  if (chartEl) {
+    let pinchStartDist = 0;
+    let pinchStartVisible = 120;
+    let touchPanning = false;
+
+    const dispatchMouse = (target, type, touch) => {
+      target.dispatchEvent(new MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        clientX: touch.clientX,
+        clientY: touch.clientY,
+        button: 0,
+        buttons: type === "mouseup" ? 0 : 1,
+      }));
+    };
+
+    chartEl.addEventListener("touchstart", (e) => {
+      if (e.touches.length === 1) {
+        touchPanning = true;
+        dispatchMouse(chartEl, "mousedown", e.touches[0]);
+      } else if (e.touches.length === 2) {
+        touchPanning = false;
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        pinchStartDist = Math.hypot(dx, dy) || 1;
+        pinchStartVisible = (typeof state !== "undefined" && state.visibleCount) ? state.visibleCount : 120;
+      }
+    }, { passive: false });
+
+    chartEl.addEventListener("touchmove", (e) => {
+      if (e.touches.length === 1 && touchPanning) {
+        e.preventDefault();
+        dispatchMouse(window, "mousemove", e.touches[0]);
+      } else if (e.touches.length === 2 && pinchStartDist > 0 && typeof state !== "undefined") {
+        e.preventDefault();
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        const dist = Math.hypot(dx, dy) || 1;
+        const scale = pinchStartDist / dist;
+        state.visibleCount = Math.max(25, Math.min(400, Math.round(pinchStartVisible * scale)));
+        if (typeof draw === "function") draw();
+      }
+    }, { passive: false });
+
+    const endTouch = (e) => {
+      if (touchPanning && e.changedTouches && e.changedTouches.length > 0) {
+        dispatchMouse(window, "mouseup", e.changedTouches[0]);
+      }
+      if (e.touches.length === 0) {
+        touchPanning = false;
+        pinchStartDist = 0;
+      }
+    };
+    chartEl.addEventListener("touchend", endTouch, { passive: true });
+    chartEl.addEventListener("touchcancel", endTouch, { passive: true });
+  }
+})();
 </script>
 </body>
 </html>
