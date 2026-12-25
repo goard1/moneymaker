@@ -232,6 +232,7 @@
         <button id="btnScrollTopDown" class="px-2 py-0.5 rounded font-semibold bg-[#131722] border border-[#2A2E39] hover:border-[#38BDF8] text-[#38BDF8] transition-colors" title="주간·일간·4H·1H 탑다운 돌파 되돌림 분석기 보기">🎯 탑다운 ↓</button>
         <button id="btnScrollOiFlow" class="px-2 py-0.5 rounded font-semibold bg-[#131722] border border-[#2A2E39] hover:border-[#F59E0B] text-[#FBBF24] transition-colors" title="실시간 고래 체결·호가벽 레이더 및 미결제약정(OI) 수급표 보기">🐋 수급·고래 ↓</button>
         <button id="btnScrollRoss" class="px-2 py-0.5 rounded font-semibold bg-[#131722] border border-[#2A2E39] hover:border-[#EC4899] text-[#F472B6] transition-colors" title="로스 카메론 RSI 쌍바닥/쌍봉 4단계 전략 섹션 보기">📈 로스 ↓</button>
+        <button id="btnScrollMartin" class="px-2 py-0.5 rounded font-semibold bg-[#131722] border border-[#2A2E39] hover:border-[#F59E0B] text-[#FCD34D] transition-colors" title="마틴 룩 눌림목·파라볼릭 숏 참고자료 섹션 보기">🎯 마틴룩 ↓</button>
       </div>
     </div>
   </header>
@@ -1253,6 +1254,28 @@
       </div>
     </div>
 
+    <!-- Timeframe Quick-Switch & Highest Hit-Rate Scanner Bar -->
+    <div id="rcTfControlBar" class="max-w-[1800px] mx-auto bg-[#131722] border border-[#2A2E39] rounded-xl p-3 space-y-2.5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <span class="text-[11px] font-bold text-[#9CA3AF] mr-1">⏱️ 시간대별 바로보기:</span>
+          <div id="rcTfButtons" class="inline-flex items-center gap-1.5 flex-wrap">
+            <button data-rc-tf="1m" class="rc-tf-btn px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-[#1E222D] border border-[#2A2E39] hover:border-[#EC4899] text-[#D1D4DC] transition-colors">1m <span class="rc-tf-rate text-[10px] text-[#787B86] ml-0.5">-</span></button>
+            <button data-rc-tf="5m" class="rc-tf-btn px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-[#1E222D] border border-[#2A2E39] hover:border-[#EC4899] text-[#D1D4DC] transition-colors">5m <span class="rc-tf-rate text-[10px] text-[#787B86] ml-0.5">-</span></button>
+            <button data-rc-tf="15m" class="rc-tf-btn px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-[#1E222D] border border-[#2A2E39] hover:border-[#EC4899] text-[#D1D4DC] transition-colors">15m <span class="rc-tf-rate text-[10px] text-[#787B86] ml-0.5">-</span></button>
+            <button data-rc-tf="1h" class="rc-tf-btn px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-[#1E222D] border border-[#2A2E39] hover:border-[#EC4899] text-[#D1D4DC] transition-colors">1h <span class="rc-tf-rate text-[10px] text-[#787B86] ml-0.5">-</span></button>
+            <button data-rc-tf="4h" class="rc-tf-btn px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-[#1E222D] border border-[#2A2E39] hover:border-[#EC4899] text-[#D1D4DC] transition-colors">4h <span class="rc-tf-rate text-[10px] text-[#787B86] ml-0.5">-</span></button>
+            <button data-rc-tf="1d" class="rc-tf-btn px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-[#1E222D] border border-[#2A2E39] hover:border-[#EC4899] text-[#D1D4DC] transition-colors">1d <span class="rc-tf-rate text-[10px] text-[#787B86] ml-0.5">-</span></button>
+          </div>
+        </div>
+        <button id="btnRcScanAllTf" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#1E222D] border border-[#2A2E39] hover:border-[#38BDF8] text-[#38BDF8] transition-colors">🔄 전 시간대 적중률 스캔</button>
+      </div>
+      <div id="rcBestTfBanner" class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#0B0F17] border border-[#F59E0B]/40 text-xs">
+        <div id="rcBestTfText" class="text-[#CBD5E1] font-medium">🏆 전 시간대(1m~1d) 로스 카메론 적중률을 분석하는 중입니다...</div>
+        <button id="btnRcJumpBestTf" class="hidden px-2.5 py-1 rounded-md text-[11px] font-bold bg-[#F59E0B]/20 border border-[#F59E0B] text-[#FCD34D] hover:bg-[#F59E0B] hover:text-black transition-colors">🏆 최고 적중률 바로보기</button>
+      </div>
+    </div>
+
     <!-- Live Verdict & Setup Banner -->
     <div id="rcVerdictCard" class="max-w-[1800px] mx-auto bg-[#131722] border border-[#2A2E39] rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
       <div class="space-y-1">
@@ -1305,6 +1328,112 @@
             <tr><td colspan="8" class="py-5 text-center text-[#787B86] font-sans">탐지된 4단계 신호가 없습니다. (15m / 1h 봉으로 바꾸면 더 자주 포착됩니다)</td></tr>
           </tbody>
         </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- MARTIN LUK PULLBACK & PARABOLIC SHORT REFERENCE SECTION (READ-ONLY REFERENCE) -->
+  <section id="martinLukSection" class="w-full bg-[#0B0F17] border-t-2 border-[#2A2E39] px-4 py-6 lg:px-6 space-y-4">
+    <div class="max-w-[1800px] mx-auto flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#2A2E39]">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-[#F59E0B] to-[#EF4444] flex items-center justify-center shadow-lg shadow-[#F59E0B]/20 text-white font-black text-base">🎯</div>
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h2 class="text-base font-bold text-white tracking-tight">마틴 룩(Martin Luk) 눌림목 · 파라볼릭 숏 참고자료</h2>
+            <span class="px-2 py-0.5 rounded bg-[#F59E0B]/15 border border-[#F59E0B]/40 text-[10px] font-bold text-[#FCD34D]">참고용 · 자동매매 미연동</span>
+            <span id="mlSymTfBadge" class="px-2 py-0.5 rounded bg-[#1E222D] border border-[#2A2E39] text-[11px] font-mono text-[#38BDF8]">BTCUSDT · 5m</span>
+          </div>
+          <p class="text-[11px] text-[#787B86] mt-0.5">USIC 우승자(+969.8%) · 2026년 +2,115% 인터뷰 핵심 원칙 — 돌파 추격 대신 EMA 수렴 눌림목·VWAP 회복·0.3% 리스크·15%/85% 9 EMA 트레일링 참고 보드</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="btnMlTop" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#1E222D] border border-[#2A2E39] hover:border-[#2962FF] text-[#D1D4DC]">↑ 위로</button>
+      </div>
+    </div>
+
+    <!-- Live Chart Reference Radar (3 Cards) -->
+    <div class="max-w-[1800px] mx-auto grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <!-- Card 1: EMA 9/21/50 Cluster -->
+      <div class="bg-[#131722] border border-[#2A2E39] rounded-xl p-4 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-[#FCD34D]">📐 EMA 9 · 21 · 50 수렴(Cluster) 체크</span>
+          <span id="mlClusterBadge" class="px-2 py-0.5 rounded bg-[#1E222D] text-[10px] font-bold text-[#94A3B8]">분석 중</span>
+        </div>
+        <div id="mlEmaValues" class="text-[11px] font-mono text-[#CBD5E1] space-y-1">
+          <div>EMA 9: - · EMA 21: - · EMA 50: -</div>
+        </div>
+        <div id="mlClusterHint" class="text-[11px] text-[#94A3B8]">현재 차트의 9/21/50 EMA 밀집도와 추세 정렬을 자동 계산합니다.</div>
+      </div>
+
+      <!-- Card 2: VWAP Reclaim & Parabolic Extension -->
+      <div class="bg-[#131722] border border-[#2A2E39] rounded-xl p-4 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-[#38BDF8]">🌊 VWAP 회복 &amp; 파라볼릭 과열 경고</span>
+          <span id="mlVwapBadge" class="px-2 py-0.5 rounded bg-[#1E222D] text-[10px] font-bold text-[#94A3B8]">분석 중</span>
+        </div>
+        <div id="mlVwapMetrics" class="text-[11px] font-mono text-[#CBD5E1] space-y-1">
+          <div>세션 VWAP: - · 21 EMA 이격도: -</div>
+        </div>
+        <div id="mlParabolicHint" class="text-[11px] text-[#94A3B8]">VWAP 지지·회복 여부 및 21 EMA 대비 과열(파라볼릭 숏 참고 구간)을 점검합니다.</div>
+      </div>
+
+      <!-- Card 3: 0.3% Risk Position & 15%/85% Trailing Calculator -->
+      <div class="bg-[#131722] border border-[#F59E0B]/40 rounded-xl p-4 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-[#34D399]">🧮 0.3% 리스크 포지션 &amp; +4R 계산기</span>
+          <button id="btnMlAutoFill" class="px-2 py-0.5 rounded bg-[#1E222D] border border-[#2A2E39] hover:border-[#34D399] text-[10px] text-[#34D399] font-semibold">현재가 자동채움</button>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[11px]">
+          <label class="block">
+            <span class="text-[10px] text-[#787B86]">시드($)</span>
+            <input id="mlEquity" type="number" value="10000" step="100" class="w-full mt-0.5 px-2 py-1 rounded bg-[#0B0F17] border border-[#2A2E39] text-white font-mono text-[11px]">
+          </label>
+          <label class="block">
+            <span class="text-[10px] text-[#787B86]">리스크(%)</span>
+            <input id="mlRiskPct" type="number" value="0.3" step="0.1" min="0.05" max="5" class="w-full mt-0.5 px-2 py-1 rounded bg-[#0B0F17] border border-[#2A2E39] text-[#FCD34D] font-mono text-[11px]">
+          </label>
+          <label class="block">
+            <span class="text-[10px] text-[#787B86]">진입가</span>
+            <input id="mlEntry" type="number" step="any" placeholder="현재가" class="w-full mt-0.5 px-2 py-1 rounded bg-[#0B0F17] border border-[#2A2E39] text-white font-mono text-[11px]">
+          </label>
+          <label class="block">
+            <span class="text-[10px] text-[#787B86]">손절가(SL)</span>
+            <input id="mlStop" type="number" step="any" placeholder="손절가" class="w-full mt-0.5 px-2 py-1 rounded bg-[#0B0F17] border border-[#2A2E39] text-[#F87171] font-mono text-[11px]">
+          </label>
+        </div>
+        <div id="mlCalcOutput" class="p-2 rounded-lg bg-[#0B0F17] border border-[#2A2E39] text-[11px] font-mono text-[#CBD5E1] space-y-0.5">
+          진입가와 손절가를 입력하면 적정 포지션과 +4R(15% 본절 확보가)을 계산합니다.
+        </div>
+      </div>
+    </div>
+
+    <!-- 4-Card Core Playbook Summary -->
+    <div class="max-w-[1800px] mx-auto grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 text-xs">
+      <div class="bg-[#131722] border border-[#2A2E39] rounded-xl p-3.5 space-y-1.5">
+        <div class="font-bold text-[#FCD34D]">1️⃣ 돌파 대신 눌림목 (80%+)</div>
+        <p class="text-[11px] text-[#94A3B8] leading-relaxed">
+          깔끔한 돌파보다 <strong>털기(Shakeout)</strong>가 많은 장에서는 돌파 추격을 피하고, <strong>9·21·50 EMA 수렴 구간</strong>이나 <strong>VWAP 회복(Reclaim)</strong>에서 진입합니다. 손절폭을 3% → 1~1.5%로 절반 줄여 <strong>같은 리스크로 2배 비중</strong>을 확보합니다.
+        </p>
+      </div>
+      <div class="bg-[#131722] border border-[#2A2E39] rounded-xl p-3.5 space-y-1.5">
+        <div class="font-bold text-[#F87171]">2️⃣ 파라볼릭 숏 (과열 급등)</div>
+        <p class="text-[11px] text-[#94A3B8] leading-relaxed">
+          단기 수직 급등으로 21 EMA에서 과도하게 벌어진 종목이 <strong>고점 페이크아웃·첫 하락 파동</strong>을 만들 때 타이트한 손절로 숏 진입. 하락은 상승보다 훨씬 빠르므로 2~3일 단기 급락 구간에서 약세 분할 청산합니다.
+        </p>
+      </div>
+      <div class="bg-[#131722] border border-[#2A2E39] rounded-xl p-3.5 space-y-1.5">
+        <div class="font-bold text-[#34D399]">3️⃣ 15% 본절 확보 + 85% 9 EMA 트레일링</div>
+        <p class="text-[11px] text-[#94A3B8] leading-relaxed">
+          초반 +2R에 절반을 팔면 20R+ 대시세를 놓칩니다. <strong>+3R~+5R에서 10~15%만 부분 익절</strong>해 손절 비용을 메우고(본절 확보), <strong>나머지 85%는 상위봉 9 EMA(또는 21 EMA) 종가 이탈 전까지</strong> 끝까지 추세를 탑니다.
+        </p>
+      </div>
+      <div class="bg-[#131722] border border-[#2A2E39] rounded-xl p-3.5 space-y-1.5">
+        <div class="font-bold text-[#38BDF8]">4️⃣ 연패를 버티는 3대 리스크 원칙</div>
+        <p class="text-[11px] text-[#94A3B8] leading-relaxed">
+          ① 1회 리스크 <strong>0.3% 고정</strong> (20~30연패도 버티는 구조)<br>
+          ② 계좌 성장보다 <strong>포지션 크기를 천천히 증액</strong><br>
+          ③ 큰 수익 직후 <strong>수익금 출금·격리</strong> (우리 봇의 금고 스윕과 동일 철학)
+        </p>
       </div>
     </div>
   </section>
@@ -8907,6 +9036,414 @@ document.getElementById("btnRcEnableBB")?.addEventListener("click", () => {
     chartEl.addEventListener("touchend", endTouch, { passive: true });
     chartEl.addEventListener("touchcancel", endTouch, { passive: true });
   }
+})();
+
+// ==================== ROSS CAMERON MULTI-TF QUICK-SWITCH & HIT-RATE SCANNER ====================
+(function initRossMultiTfAndMartinLukRef() {
+  const RC_TFS = ["1m", "5m", "15m", "1h", "4h", "1d"];
+  const _rcScanCache = new Map(); // key: `${ex}:${sym}:${tf}` -> { ts, candles }
+  let _rcScanResults = {}; // tf -> { wins, tp3, losses, total, sigCount, hitRate }
+  let _rcBestTf = null;
+  let _rcLastScanKey = "";
+  let _rcScanning = false;
+
+  function switchRossTimeframe(tf) {
+    if (!RC_TFS.includes(tf) || typeof state === "undefined") return;
+    const wasLive = state.liveMode;
+    state.tf = tf;
+    try { localStorage.setItem("mm_tv_last_sym_tf", JSON.stringify({ symbol: state.symbol, tf: state.tf })); } catch {}
+    if (typeof syncActiveButtons === "function") syncActiveButtons();
+    syncRcTfButtons();
+    const hasSeed = typeof SEED_DATA !== "undefined" && Boolean(SEED_DATA[state.symbol]?.[state.tf]?.length);
+    if (wasLive || !hasSeed) {
+      if (typeof connectLive === "function") connectLive();
+    } else if (typeof loadSeedData === "function") {
+      loadSeedData();
+    }
+  }
+
+  function syncRcTfButtons() {
+    const curTf = (typeof state !== "undefined" && state.tf) || "5m";
+    document.querySelectorAll(".rc-tf-btn").forEach(btn => {
+      const tf = btn.dataset.rcTf;
+      const isCur = tf === curTf;
+      const isBest = _rcBestTf && tf === _rcBestTf;
+      btn.style.borderColor = isCur ? "#EC4899" : (isBest ? "#F59E0B" : "#2A2E39");
+      btn.style.backgroundColor = isCur ? "rgba(236, 72, 153, 0.22)" : (isBest ? "rgba(245, 158, 11, 0.14)" : "#1E222D");
+      btn.style.color = isCur ? "#FFFFFF" : (isBest ? "#FCD34D" : "#D1D4DC");
+      const rateEl = btn.querySelector(".rc-tf-rate");
+      const r = _rcScanResults[tf];
+      if (rateEl && r) {
+        if (r.total > 0) {
+          const crown = isBest ? "🏆" : "";
+          rateEl.textContent = `${crown}${r.hitRate.toFixed(0)}% (${r.wins}/${r.total})`;
+          rateEl.style.color = r.hitRate >= 60 ? "#34D399" : (r.hitRate >= 40 ? "#FCD34D" : "#F87171");
+        } else if (r.sigCount > 0) {
+          rateEl.textContent = `진행중(${r.sigCount})`;
+          rateEl.style.color = "#38BDF8";
+        } else {
+          rateEl.textContent = "0건";
+          rateEl.style.color = "#64748B";
+        }
+      }
+    });
+  }
+
+  async function fetchCandlesForRcScan(sym, tf, force) {
+    const ex = document.getElementById("exchangeSelect")?.value || "okx";
+    const key = `${ex}:${sym}:${tf}`;
+    const cached = _rcScanCache.get(key);
+    if (!force && cached && (Date.now() - cached.ts) < 90000) return cached.candles;
+
+    // If current chart already holds this exact symbol+tf with >= 80 bars, reuse immediately
+    if (!force && typeof state !== "undefined" && state.symbol === sym && state.tf === tf && Array.isArray(state.candles) && state.candles.length >= 80) {
+      _rcScanCache.set(key, { ts: Date.now(), candles: state.candles.slice() });
+      return state.candles;
+    }
+
+    try {
+      let candles = [];
+      if (ex === "okx") {
+        const inst = sym.replace("USDT", "-USDT-SWAP");
+        const barMap = { "1m": "1m", "5m": "5m", "15m": "15m", "1h": "1H", "4h": "4H", "1d": "1D" };
+        const res = await fetch(`https://www.okx.com/api/v5/market/candles?instId=${inst}&bar=${barMap[tf]}&limit=300`);
+        const json = await res.json();
+        if (json.code === "0" && Array.isArray(json.data) && json.data.length) {
+          candles = json.data.slice().reverse().map(r => ({
+            t: Number(r[0]), o: Number(r[1]), h: Number(r[2]), l: Number(r[3]), c: Number(r[4]), v: Number(r[5])
+          }));
+        }
+      } else if (ex === "binance") {
+        const res = await fetch(`https://fapi.binance.com/fapi/v1/klines?symbol=${sym}&interval=${tf}&limit=500`);
+        const arr = await res.json();
+        if (Array.isArray(arr) && arr.length) {
+          candles = arr.map(r => ({
+            t: Number(r[0]), o: Number(r[1]), h: Number(r[2]), l: Number(r[3]), c: Number(r[4]), v: Number(r[5])
+          }));
+        }
+      } else {
+        const ivMap = { "1m": "1", "5m": "5", "15m": "15", "1h": "60", "4h": "240", "1d": "D" };
+        const res = await fetch(`https://api.bybit.com/v5/market/kline?category=linear&symbol=${sym}&interval=${ivMap[tf]}&limit=500`);
+        const json = await res.json();
+        const list = json?.result?.list;
+        if (Array.isArray(list) && list.length) {
+          candles = list.slice().reverse().map(r => ({
+            t: Number(r[0]), o: Number(r[1]), h: Number(r[2]), l: Number(r[3]), c: Number(r[4]), v: Number(r[5])
+          }));
+        }
+      }
+      if (!candles.length && typeof SEED_DATA !== "undefined" && SEED_DATA[sym]?.[tf]?.length) {
+        candles = SEED_DATA[sym][tf];
+      }
+      if (candles.length) _rcScanCache.set(key, { ts: Date.now(), candles });
+      return candles;
+    } catch (_) {
+      return (typeof SEED_DATA !== "undefined" && SEED_DATA[sym]?.[tf]) ? SEED_DATA[sym][tf] : [];
+    }
+  }
+
+  async function scanRossCameronAllTfs(force) {
+    if (_rcScanning || typeof computeRossCameronSignals !== "function") return;
+    const sym = (typeof state !== "undefined" && state.symbol) || "BTCUSDT";
+    const ex = document.getElementById("exchangeSelect")?.value || "okx";
+    const scanKey = `${ex}:${sym}`;
+    if (!force && scanKey === _rcLastScanKey) return;
+    _rcLastScanKey = scanKey;
+    _rcScanning = true;
+
+    const bannerText = document.getElementById("rcBestTfText");
+    const jumpBtn = document.getElementById("btnRcJumpBestTf");
+    if (bannerText) bannerText.textContent = `🔄 [${sym}] 전 시간대(1m~1d) 로스 카메론 적중률 스캔 중...`;
+    jumpBtn?.classList.add("hidden");
+
+    const results = {};
+    try {
+      for (const tf of RC_TFS) {
+        const candles = await fetchCandlesForRcScan(sym, tf, force);
+        if (candles && candles.length >= 30) {
+          const rc = computeRossCameronSignals(candles);
+          const wins = rc.signals.filter(s => s.outcome.startsWith("TP")).length;
+          const tp3 = rc.signals.filter(s => s.outcome === "TP 1:3 도달").length;
+          const losses = rc.signals.filter(s => s.outcome === "SL 손절").length;
+          const total = wins + losses;
+          results[tf] = {
+            wins, tp3, losses, total,
+            sigCount: rc.signals.length,
+            hitRate: total > 0 ? (wins / total) * 100 : -1,
+          };
+        } else {
+          results[tf] = { wins: 0, tp3: 0, losses: 0, total: 0, sigCount: 0, hitRate: -1 };
+        }
+        _rcScanResults = results;
+        syncRcTfButtons();
+        await new Promise(r => setTimeout(r, 110));
+      }
+
+      // Rank best timeframe: prefer TFs with >= 2 decided trades if available
+      const allDecided = RC_TFS.filter(tf => results[tf] && results[tf].total > 0);
+      const qualified = allDecided.filter(tf => results[tf].total >= 2);
+      const pool = qualified.length ? qualified : allDecided;
+      pool.sort((a, b) => {
+        const ra = results[a], rb = results[b];
+        if (rb.hitRate !== ra.hitRate) return rb.hitRate - ra.hitRate;
+        if (rb.wins !== ra.wins) return rb.wins - ra.wins;
+        return rb.tp3 - ra.tp3;
+      });
+
+      _rcBestTf = pool.length ? pool[0] : null;
+      syncRcTfButtons();
+
+      if (_rcBestTf && bannerText) {
+        const b = results[_rcBestTf];
+        bannerText.innerHTML = `🏆 <strong class="text-[#FCD34D]">[${sym}] 최고 적중률 타임프레임: ${_rcBestTf}</strong> — 적중률 <strong class="text-[#34D399]">${b.hitRate.toFixed(1)}%</strong> (${b.wins}승 ${b.losses}패 · 1:3 도달 ${b.tp3}건 / 최근 ${b.sigCount}신호)`;
+        if (jumpBtn) {
+          jumpBtn.textContent = `🏆 ${_rcBestTf} 바로보기`;
+          jumpBtn.classList.remove("hidden");
+        }
+      } else if (bannerText) {
+        bannerText.textContent = `ℹ️ [${sym}] 최근 300봉 기준 완료된 로스 카메론 4단계 신호가 아직 없습니다. (다른 종목으로 전환해 확인해 보세요)`;
+      }
+    } finally {
+      _rcScanning = false;
+    }
+  }
+
+  document.querySelectorAll(".rc-tf-btn").forEach(btn => {
+    btn.addEventListener("click", () => switchRossTimeframe(btn.dataset.rcTf));
+  });
+  document.getElementById("btnRcScanAllTf")?.addEventListener("click", () => scanRossCameronAllTfs(true));
+  document.getElementById("btnRcJumpBestTf")?.addEventListener("click", () => {
+    if (_rcBestTf) switchRossTimeframe(_rcBestTf);
+  });
+
+  // ==================== MARTIN LUK REFERENCE RADAR & 0.3% RISK CALCULATOR ====================
+  let _mlLastKey = "";
+  let _mlLatestEma9 = null;
+  let _mlLatestEma21 = null;
+  let _mlLatestClose = null;
+  let _mlLatestLow = null;
+
+  function calcEmaSeries(values, period) {
+    const out = new Array(values.length).fill(null);
+    if (values.length < period) return out;
+    let sum = 0;
+    for (let i = 0; i < period; i++) sum += values[i];
+    let prev = sum / period;
+    out[period - 1] = prev;
+    const k = 2 / (period + 1);
+    for (let i = period; i < values.length; i++) {
+      prev = values[i] * k + prev * (1 - k);
+      out[i] = prev;
+    }
+    return out;
+  }
+
+  function recalcMartinLukSizing() {
+    const outEl = document.getElementById("mlCalcOutput");
+    if (!outEl) return;
+    const sym = (typeof state !== "undefined" && state.symbol) || "BTCUSDT";
+    const fmtP = v => (v == null || !Number.isFinite(v)) ? "-" : fmtPrice(v, sym);
+    const eq = Number(document.getElementById("mlEquity")?.value || 0);
+    const riskPct = Number(document.getElementById("mlRiskPct")?.value || 0.3);
+    const entry = Number(document.getElementById("mlEntry")?.value || 0);
+    const stop = Number(document.getElementById("mlStop")?.value || 0);
+
+    if (!(eq > 0 && riskPct > 0 && entry > 0 && stop > 0 && entry !== stop)) {
+      outEl.textContent = "시드 · 리스크(%) · 진입가 · 손절가(진입가와 다르게)를 입력해 주세요.";
+      return;
+    }
+    const isLong = entry > stop;
+    const riskUsd = eq * (riskPct / 100);
+    const stopDist = Math.abs(entry - stop);
+    const stopDistPct = (stopDist / entry) * 100;
+    const qty = riskUsd / stopDist;
+    const notional = qty * entry;
+    const lev = notional / eq;
+    const tp4r = isLong ? (entry + stopDist * 4) : (entry - stopDist * 4);
+    const trailTxt = (_mlLatestEma9 && _mlLatestEma21)
+      ? `9 EMA $${fmtP(_mlLatestEma9)} · 21 EMA $${fmtP(_mlLatestEma21)}`
+      : "-";
+
+    outEl.innerHTML = `
+      <div>${isLong ? '<span class="text-[#34D399] font-bold">🟢 롱</span>' : '<span class="text-[#F87171] font-bold">🔴 숏</span>'} · 손절폭 <strong>${stopDistPct.toFixed(2)}%</strong> · 1R 손실 <strong class="text-[#F87171]">$${riskUsd.toFixed(1)}</strong></div>
+      <div>적정 포지션: <strong class="text-white">$${notional.toLocaleString(undefined, { maximumFractionDigits: 0 })}</strong> (${qty.toFixed(4)} · ${lev.toFixed(2)}x)</div>
+      <div>+4R (15% 본절 확보가): <strong class="text-[#34D399]">$${fmtP(tp4r)}</strong> · 85% 트레일링: <span class="text-[#38BDF8]">${trailTxt}</span></div>
+    `;
+  }
+
+  function autoFillMartinLukInputs(candles) {
+    if (!candles || candles.length < 5) return;
+    const last = candles[candles.length - 1];
+    const recentLow = Math.min(...candles.slice(-6).map(c => c.l));
+    const entryEl = document.getElementById("mlEntry");
+    const stopEl = document.getElementById("mlStop");
+    const stopPrice = recentLow < last.c * 0.997 ? recentLow * 0.999 : last.c * 0.985;
+    if (entryEl) entryEl.value = Number(last.c.toPrecision(6));
+    if (stopEl) stopEl.value = Number(stopPrice.toPrecision(6));
+    recalcMartinLukSizing();
+  }
+
+  function updateMartinLukReference(candles) {
+    if (!candles || candles.length < 55) return;
+    const sym = (typeof state !== "undefined" && state.symbol) || "BTCUSDT";
+    const tf = (typeof state !== "undefined" && state.tf) || "5m";
+    const last = candles[candles.length - 1];
+    const prev = candles[candles.length - 2];
+    const key = `${sym}:${tf}:${candles.length}:${last.t}:${last.c}`;
+    if (key === _mlLastKey) return;
+    const symChanged = !_mlLastKey.startsWith(`${sym}:`);
+    _mlLastKey = key;
+
+    const badge = document.getElementById("mlSymTfBadge");
+    if (badge) badge.textContent = `${sym} · ${tf}`;
+    const fmtP = v => (v == null || !Number.isFinite(v)) ? "-" : fmtPrice(v, sym);
+
+    const closes = candles.map(c => c.c);
+    const ema9Arr = calcEmaSeries(closes, 9);
+    const ema21Arr = calcEmaSeries(closes, 21);
+    const ema50Arr = calcEmaSeries(closes, 50);
+    const n = candles.length;
+    const e9 = ema9Arr[n - 1], e21 = ema21Arr[n - 1], e50 = ema50Arr[n - 1];
+    _mlLatestEma9 = e9;
+    _mlLatestEma21 = e21;
+    _mlLatestClose = last.c;
+    _mlLatestLow = last.l;
+
+    // 1. EMA Cluster & Alignment
+    const spreadPct = (Math.max(e9, e21, e50) - Math.min(e9, e21, e50)) / last.c * 100;
+    const isBullAlign = e9 > e21 && e21 > e50;
+    const isBearAlign = e9 < e21 && e21 < e50;
+    const isCluster = spreadPct <= 1.2;
+
+    const emaValEl = document.getElementById("mlEmaValues");
+    const clusterBadge = document.getElementById("mlClusterBadge");
+    const clusterHint = document.getElementById("mlClusterHint");
+    if (emaValEl) {
+      emaValEl.innerHTML = `
+        <div>EMA 9: <strong class="text-[#38BDF8]">$${fmtP(e9)}</strong> · EMA 21: <strong class="text-[#FCD34D]">$${fmtP(e21)}</strong> · EMA 50: <strong class="text-[#A78BFA]">$${fmtP(e50)}</strong></div>
+        <div>수렴 폭: <strong class="text-white">${spreadPct.toFixed(2)}%</strong> · 정렬: <strong>${isBullAlign ? "🟢 정배열" : (isBearAlign ? "🔴 역배열" : "⚪ 혼조")}</strong></div>
+      `;
+    }
+    if (clusterBadge) {
+      if (isCluster) {
+        clusterBadge.textContent = "🔥 수렴 밀집 (눌림목 주목)";
+        clusterBadge.className = "px-2 py-0.5 rounded bg-[#F59E0B]/20 border border-[#F59E0B]/50 text-[10px] font-bold text-[#FCD34D]";
+      } else if (isBullAlign) {
+        clusterBadge.textContent = "🟢 상승 추세 확산";
+        clusterBadge.className = "px-2 py-0.5 rounded bg-[#089981]/20 border border-[#089981]/50 text-[10px] font-bold text-[#34D399]";
+      } else if (isBearAlign) {
+        clusterBadge.textContent = "🔴 하락 추세 확산";
+        clusterBadge.className = "px-2 py-0.5 rounded bg-[#F23645]/20 border border-[#F23645]/50 text-[10px] font-bold text-[#F87171]";
+      } else {
+        clusterBadge.textContent = "⚪ 횡보 / 혼조";
+        clusterBadge.className = "px-2 py-0.5 rounded bg-[#1E222D] text-[10px] font-bold text-[#94A3B8]";
+      }
+    }
+    if (clusterHint) {
+      if (isCluster) {
+        clusterHint.textContent = "9·21·50 EMA가 1.2% 이내로 밀집했습니다. 마틴 룩이 선호하는 타이트 손절 눌림목/재돌파 관찰 구간입니다.";
+      } else if (isBullAlign) {
+        clusterHint.textContent = "상승 정배열 상태입니다. 추격 매수보다 9 EMA 또는 21 EMA 눌림목 회복(Reclaim) 시점이 손익비에 유리합니다.";
+      } else if (isBearAlign) {
+        clusterHint.textContent = "하락 역배열 상태입니다. 9/21 EMA 약세 반등 저항 확인 시 숏 참고 구간입니다.";
+      } else {
+        clusterHint.textContent = "이평선이 혼조 상태입니다. 방향성이 명확해지거나 EMA가 수렴할 때까지 관망이 유리합니다.";
+      }
+    }
+
+    // 2. Rolling Session VWAP (last 48 bars) & Parabolic Extension vs 21 EMA
+    const win = candles.slice(-48);
+    let pvSum = 0, vSum = 0;
+    for (const c of win) {
+      const tp = (c.h + c.l + c.c) / 3;
+      const vol = Math.max(c.v || 1, 1e-9);
+      pvSum += tp * vol;
+      vSum += vol;
+    }
+    const vwap = vSum > 0 ? pvSum / vSum : last.c;
+    const ext21Pct = ((last.c - e21) / e21) * 100;
+    const vwapReclaim = prev.c < vwap && last.c >= vwap;
+    const vwapReject = prev.c > vwap && last.c <= vwap;
+
+    const vwapMetrics = document.getElementById("mlVwapMetrics");
+    const vwapBadge = document.getElementById("mlVwapBadge");
+    const paraHint = document.getElementById("mlParabolicHint");
+    if (vwapMetrics) {
+      vwapMetrics.innerHTML = `
+        <div>세션 VWAP: <strong class="text-[#38BDF8]">$${fmtP(vwap)}</strong> (${last.c >= vwap ? "가격 위 ▲" : "가격 아래 ▼"})</div>
+        <div>21 EMA 이격도: <strong class="${Math.abs(ext21Pct) >= 3.5 ? "text-[#F87171]" : "text-white"}">${ext21Pct >= 0 ? "+" : ""}${ext21Pct.toFixed(2)}%</strong></div>
+      `;
+    }
+    if (vwapBadge) {
+      if (ext21Pct >= 3.5) {
+        vwapBadge.textContent = "⚠️ 파라볼릭 과열 (숏 참고)";
+        vwapBadge.className = "px-2 py-0.5 rounded bg-[#F23645]/20 border border-[#F23645]/50 text-[10px] font-bold text-[#F87171]";
+      } else if (ext21Pct <= -3.5) {
+        vwapBadge.textContent = "⚡ 과매도 급락 (반등 참고)";
+        vwapBadge.className = "px-2 py-0.5 rounded bg-[#089981]/20 border border-[#089981]/50 text-[10px] font-bold text-[#34D399]";
+      } else if (vwapReclaim) {
+        vwapBadge.textContent = "🟢 VWAP 회복 (Reclaim)";
+        vwapBadge.className = "px-2 py-0.5 rounded bg-[#089981]/20 border border-[#089981]/50 text-[10px] font-bold text-[#34D399]";
+      } else if (vwapReject) {
+        vwapBadge.textContent = "🔴 VWAP 이탈 (Reject)";
+        vwapBadge.className = "px-2 py-0.5 rounded bg-[#F23645]/20 border border-[#F23645]/50 text-[10px] font-bold text-[#F87171]";
+      } else {
+        vwapBadge.textContent = "정상 이격 범위";
+        vwapBadge.className = "px-2 py-0.5 rounded bg-[#1E222D] text-[10px] font-bold text-[#94A3B8]";
+      }
+    }
+    if (paraHint) {
+      if (ext21Pct >= 3.5) {
+        paraHint.textContent = "21 EMA 대비 단기 과열(+3.5%↑) 상태입니다. 추격 롱은 위험하며, 고점 페이크아웃 시 파라볼릭 숏 참고 구간입니다.";
+      } else if (ext21Pct <= -3.5) {
+        paraHint.textContent = "21 EMA 대비 과도하게 하락(-3.5%↓)했습니다. 추격 숏을 자제하고 평균회귀 반등 여부를 체크하세요.";
+      } else if (vwapReclaim) {
+        paraHint.textContent = "직전 봉에서 VWAP 아래였다가 현재 VWAP을 회복(Reclaim)했습니다. 마틴 룩 최빈 진입 트리거(29.6%) 중 하나입니다.";
+      } else {
+        paraHint.textContent = "이격도가 정상 범위입니다. VWAP 회복/이탈 여부와 EMA 수렴을 함께 참고하세요.";
+      }
+    }
+
+    // Auto-fill calculator on first load or symbol switch
+    const entryEl = document.getElementById("mlEntry");
+    if (symChanged || !entryEl?.value) {
+      autoFillMartinLukInputs(candles);
+    } else {
+      recalcMartinLukSizing();
+    }
+  }
+
+  ["mlEquity", "mlRiskPct", "mlEntry", "mlStop"].forEach(id => {
+    document.getElementById(id)?.addEventListener("input", recalcMartinLukSizing);
+  });
+  document.getElementById("btnMlAutoFill")?.addEventListener("click", () => {
+    if (typeof state !== "undefined" && state.candles?.length) autoFillMartinLukInputs(state.candles);
+  });
+  document.getElementById("btnScrollMartin")?.addEventListener("click", () => {
+    document.getElementById("martinLukSection")?.scrollIntoView({ behavior: "smooth" });
+  });
+  document.getElementById("btnMlTop")?.addEventListener("click", () => {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+
+  // Hook into _drawRossCameronOverlay so live updates stay in sync
+  const _origDrawRc = window._drawRossCameronOverlay;
+  if (typeof _origDrawRc === "function") {
+    window._drawRossCameronOverlay = function(...args) {
+      const res = _origDrawRc.apply(this, args);
+      const candles = args[7];
+      syncRcTfButtons();
+      updateMartinLukReference(candles);
+      const sym = (typeof state !== "undefined" && state.symbol) || "BTCUSDT";
+      const ex = document.getElementById("exchangeSelect")?.value || "okx";
+      if (`${ex}:${sym}` !== _rcLastScanKey && !_rcScanning) {
+        scanRossCameronAllTfs(false);
+      }
+      return res;
+    };
+  }
+  syncRcTfButtons();
+  setTimeout(() => scanRossCameronAllTfs(false), 1200);
 })();
 </script>
 </body>
