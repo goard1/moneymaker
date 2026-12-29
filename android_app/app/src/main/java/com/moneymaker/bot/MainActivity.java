@@ -128,24 +128,24 @@ public class MainActivity extends AppCompatActivity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.parseColor("#0B0F17"));
 
-        // Top Header + Tabs
+        // Top Header + Tabs (slimmed so chart gets maximum vertical space)
         nativeHeader = new LinearLayout(this);
         LinearLayout header = nativeHeader;
         header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setPadding(24, 32, 24, 20);
+        header.setPadding(16, 14, 16, 10);
         header.setBackgroundColor(Color.parseColor("#131722"));
         header.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView title = new TextView(this);
-        title.setText("🚀 MONEYMAKER 24/7");
+        title.setText("🚀 MONEYMAKER");
         title.setTextColor(Color.WHITE);
-        title.setTextSize(17);
+        title.setTextSize(14);
         title.setTypeface(null, Typeface.BOLD);
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         header.addView(title, titleLp);
 
-        tabSetupBtn = makeSmallBtn("⚙️ 설정/제어", "#2962FF");
-        tabChartBtn = makeSmallBtn("📊 차트/로그", "#1E222D");
+        tabSetupBtn = makeSmallBtn("⚙️ 설정", "#2962FF");
+        tabChartBtn = makeSmallBtn("📊 차트", "#1E222D");
         tabSetupBtn.setOnClickListener(v -> switchTab(true));
         tabChartBtn.setOnClickListener(v -> switchTab(false));
         header.addView(tabSetupBtn);
@@ -274,9 +274,9 @@ public class MainActivity extends AppCompatActivity {
         webBar = new LinearLayout(this);
         webBar.setOrientation(LinearLayout.HORIZONTAL);
         webBar.setBackgroundColor(Color.parseColor("#1E222D"));
-        webBar.setPadding(12, 8, 12, 8);
-        Button btnMob = makeSmallBtn("📱 모바일 뷰", "#2962FF");
-        Button btnFull = makeSmallBtn("📈 전체 Supercharts", "#131722");
+        webBar.setPadding(8, 4, 8, 4);
+        Button btnMob = makeSmallBtn("📱 모바일", "#2962FF");
+        Button btnFull = makeSmallBtn("📈 차트", "#131722");
         Button btnReload = makeSmallBtn("↻ 새로고침", "#131722");
         btnMob.setOnClickListener(v -> webView.loadUrl("http://127.0.0.1:8765/mobile"));
         btnFull.setOnClickListener(v -> webView.loadUrl("http://127.0.0.1:8765/"));
@@ -291,8 +291,10 @@ public class MainActivity extends AppCompatActivity {
         ws.setJavaScriptEnabled(true);
         ws.setDomStorageEnabled(true);
         ws.setUseWideViewPort(true);
-        ws.setLoadWithOverviewMode(true);
-        ws.setBuiltInZoomControls(true);
+        ws.setLoadWithOverviewMode(false);
+        // Disable WebView page-level zoom so 2-finger pinch & 1-finger drag go directly to #chartCanvas
+        ws.setSupportZoom(false);
+        ws.setBuiltInZoomControls(false);
         ws.setDisplayZoomControls(false);
         webView.setWebViewClient(new WebViewClient());
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
